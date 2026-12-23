@@ -381,6 +381,36 @@ QLabel[class="PlaceholderHint"] {
     color: $text_muted;
 }
 
+/* ── Splash ─────────────────────────────────────────────────────────────── */
+
+QWidget[class="Splash"] {
+    background: $panel;
+    border: 2px solid $border;
+}
+
+QLabel[class="SplashTitle"] {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 3px;
+}
+
+QLabel[class="SplashStatus"] {
+    font-size: 12px;
+    color: $text_muted;
+    letter-spacing: 1px;
+}
+
+QProgressBar[class="SplashBar"] {
+    border: 1px solid $border_soft;
+    background: $panel_alt;
+    min-height: 10px;
+    max-height: 10px;
+}
+
+QProgressBar[class="SplashBar"]::chunk {
+    background: $accent;
+}
+
 /* ── Scroll areas & scrollbars ─────────────────────────────────────────── */
 
 QScrollArea {

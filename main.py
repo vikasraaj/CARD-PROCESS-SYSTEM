@@ -10,23 +10,38 @@ from PyQt6.QtWidgets import QApplication
 
 from app.theme import STYLESHEET
 from app.ui.main_window import MainWindow
+from app.ui.splash import SplashScreen, StartupFlow
 
 
 def _smoke_test(app: QApplication) -> int:
-    """Headless self-check used after a build: render the window and exit.
+    """Headless self-check used after a build: render splash + window, exit.
 
     Run with ``QT_QPA_PLATFORM=offscreen`` so it works without a display.
-    Returns 0 when the window renders, 1 otherwise.
+    Returns 0 when both render, 1 otherwise.
     """
+    out_dir = tempfile.gettempdir()
+    results = []
+
+    splash = SplashScreen()
+    splash.set_progress(70, "Building interface…")
+    splash.show()
+    app.processEvents()
+    results.append(
+        splash.grab().save(os.path.join(out_dir, "card_process_system_splash.png"))
+    )
+    splash.close()
+
     window = MainWindow()
     window.resize(1366, 860)
     window.show()
     for _ in range(3):
         app.processEvents()
+    results.append(
+        window.grab().save(os.path.join(out_dir, "card_process_system_smoke.png"))
+    )
 
-    out = os.path.join(tempfile.gettempdir(), "card_process_system_smoke.png")
-    ok = window.grab().save(out)
-    print(f"smoke test: {'OK' if ok else 'FAILED'} ({out})")
+    ok = all(results)
+    print(f"smoke test: {'OK' if ok else 'FAILED'}")
     return 0 if ok else 1
 
 
@@ -38,8 +53,13 @@ def main() -> int:
     if "--smoke-test" in sys.argv:
         return _smoke_test(app)
 
-    window = MainWindow()
-    window.showMaximized()
+    # Splash first: the window is built while it is on screen, then it opens.
+    splash = SplashScreen()
+    splash.show()
+    app.processEvents()
+
+    flow = StartupFlow(app, splash, MainWindow)
+    flow.start()
     return app.exec()
 
 

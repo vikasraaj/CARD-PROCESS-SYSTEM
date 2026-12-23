@@ -17,7 +17,9 @@ a = Analysis(
     ["main.py"],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[
+        ("assets/techware_logo.jpg", "assets"),
+    ],
     hiddenimports=[
         "PyQt6.QtWidgets",
         "PyQt6.QtCore",
