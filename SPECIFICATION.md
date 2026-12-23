@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.3.2 · Platform: Windows · Status: first window implemented
+Version: 0.4.0 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -225,6 +225,10 @@ CMD:80CA00004600
 
 ### 5.4 PLC MANUAL CONTROL
 
+Machine mode is the PLC bit `MR000`: **OFF = MANUAL**, **ON = AUTO**. The
+AUTO / MANUAL buttons at the top switch it per the operator's choice and
+the current mode is shown next to them.
+
 12 buttons for OUT17–OUT28, with the signal name shown over each button.
 The manual control bits on the PLC are `R200`–`R211` respectively (the
 PLC program drives the real outputs from them):
@@ -234,8 +238,9 @@ PLC program drives the real outputs from them):
 - Button state follows the real PLC bits (polled every 400 ms while the
   page is visible); a bit with a write in flight is not overwritten.
 - **ALL OFF** switches all 12 bits off.
-- Everything is disabled while the PLC is not connected; write failures go
-  to the LOGS panel.
+- Output buttons and ALL OFF are enabled only when the PLC is connected
+  **and** the machine is in MANUAL mode (safety interlock).
+- Write failures go to the LOGS panel.
 
 ### 5.5 Placeholder pages
 

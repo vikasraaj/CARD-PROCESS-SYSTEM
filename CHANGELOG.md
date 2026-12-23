@@ -7,6 +7,15 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+### Added
+
+- PLC MANUAL CONTROL: machine mode switch. `MR000` OFF = MANUAL, ON = AUTO;
+  AUTO / MANUAL buttons write the operator's choice and the current mode is
+  displayed. Manual output control (buttons + ALL OFF) is interlocked to
+  MANUAL mode.
+
 ## [0.3.2] - 2026-12-24
 
 ### Fixed
