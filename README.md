@@ -63,7 +63,7 @@ app/
     laser.py                LASER CONTROLLER (TCP server the laser dials into)
     nfc.py                  NFC READER      (RapidRadio RRHFOEM04 over TCP)
     contact.py              CONTACT READER  (PC/SC via pyscard)
-  keyence_kv/               Keyence KV Host Link client library
+  plc/                      Keyence KV Host Link client library
   ui/
     main_window.py          window assembly (composition root)
     splash.py               splash screen + staged startup flow
