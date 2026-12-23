@@ -6,11 +6,15 @@ import os
 import sys
 import tempfile
 
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication
 
+from app.resources import resource_path
 from app.theme import STYLESHEET
 from app.ui.main_window import MainWindow
 from app.ui.splash import SplashScreen, StartupFlow
+
+ICON_FILE = ("assets", "app_icon.ico")
 
 
 def _smoke_test(app: QApplication) -> int:
@@ -21,6 +25,8 @@ def _smoke_test(app: QApplication) -> int:
     """
     out_dir = tempfile.gettempdir()
     results = []
+    # The title-bar/taskbar icon must resolve from the bundled data.
+    results.append(not app.windowIcon().isNull())
 
     splash = SplashScreen()
     splash.set_progress(70, "Building interface…")
@@ -48,6 +54,8 @@ def _smoke_test(app: QApplication) -> int:
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Card Process System")
+    # Title-bar / taskbar logo for every window (main window and splash).
+    app.setWindowIcon(QIcon(resource_path(*ICON_FILE)))
     app.setStyleSheet(STYLESHEET)
 
     if "--smoke-test" in sys.argv:

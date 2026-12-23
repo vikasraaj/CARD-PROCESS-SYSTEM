@@ -19,6 +19,7 @@ a = Analysis(
     binaries=[],
     datas=[
         ("assets/techware_logo.jpg", "assets"),
+        ("assets/app_icon.ico", "assets"),
     ],
     hiddenimports=[
         "PyQt6.QtWidgets",
@@ -69,6 +70,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,          # GUI application - no console window
+    icon="assets/app_icon.ico",
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
