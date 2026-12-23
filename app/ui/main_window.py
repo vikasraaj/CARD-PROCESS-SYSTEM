@@ -33,6 +33,7 @@ from ..state import (
 from .devices_modes import DevicesModesPage
 from .error_panel import ErrorPanel
 from .placeholder import PlaceholderPage
+from .plc_io import PlcIoPage
 from .tab_bar import TabBar
 from .testing import TestingPage
 from .toolbar import Toolbar
@@ -100,7 +101,9 @@ class MainWindow(QMainWindow):
             self._plc, self._laser, self._nfc, self._contact
         )
         self._stack.addWidget(self._testing_page)
-        for title in TAB_TITLES[2:]:
+        self._plc_io_page = PlcIoPage(self._plc)
+        self._stack.addWidget(self._plc_io_page)
+        for title in TAB_TITLES[3:]:
             self._stack.addWidget(PlaceholderPage(title))
         root.addWidget(self._stack, stretch=1)
 
@@ -127,6 +130,7 @@ class MainWindow(QMainWindow):
             device.logged.connect(self._errors.add)
         self._devices_page.log_message.connect(self._errors.add)
         self._testing_page.log_message.connect(self._errors.add)
+        self._plc_io_page.log_message.connect(self._errors.add)
 
         self._toolbar.apply_state(self._state.machine_state)
         self._errors.add("INFO", f"{APP_NAME} ready.")

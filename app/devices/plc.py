@@ -102,3 +102,10 @@ class PlcController(Device):
         if client is None:
             raise RuntimeError("PLC is not connected")
         client.write(device, value)
+
+    def read_bits(self, device: str, count: int) -> list:
+        """Read *count* consecutive bit devices (e.g. ``R0000``, 32)."""
+        client = self.client
+        if client is None:
+            raise RuntimeError("PLC is not connected")
+        return client.read_many(device, count)

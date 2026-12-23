@@ -347,6 +347,61 @@ QPushButton[class="ModeButton"]:checked {
     color: $accent;
 }
 
+/* ── PLC IO page ───────────────────────────────────────────────────────── */
+
+QFrame[class="IoTile"] {
+    background: $panel;
+    border: 1px solid $border_soft;
+}
+
+QFrame[class="IoTile"][active="true"] {
+    border: 1px solid $accent;
+    background: $accent_soft;
+}
+
+QLabel[class="IoLamp"] {
+    background: $disabled_bg;
+    border: 1px solid $border_soft;
+    border-radius: 8px;
+}
+
+QLabel[class="IoLamp"][active="true"] {
+    background: $accent;
+    border: 1px solid $accent;
+}
+
+QLabel[class="IoIndex"] {
+    font-family: Consolas;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+QLabel[class="IoState"] {
+    font-size: 10px;
+    color: $text_muted;
+    letter-spacing: 1px;
+}
+
+QPushButton[class="IoBankButton"] {
+    background: $panel;
+    border: 2px solid $border;
+    padding: 5px 18px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    min-height: 20px;
+}
+
+QPushButton[class="IoBankButton"]:hover {
+    background: $button_hover;
+}
+
+QPushButton[class="IoBankButton"]:checked {
+    background: $accent_soft;
+    border-color: $accent;
+    color: $accent;
+}
+
 /* ── Errors / log panel ────────────────────────────────────────────────── */
 
 QFrame[class="Panel"] {
