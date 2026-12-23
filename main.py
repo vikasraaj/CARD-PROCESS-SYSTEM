@@ -39,7 +39,7 @@ def main() -> int:
         return _smoke_test(app)
 
     window = MainWindow()
-    window.show()
+    window.showMaximized()
     return app.exec()
 
 

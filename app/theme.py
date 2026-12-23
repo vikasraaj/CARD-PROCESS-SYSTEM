@@ -3,6 +3,12 @@
 Every colour, border and font size used by the window lives here, so the
 look stays consistent: widgets are styled through a ``class`` property
 (see :func:`set_class`), never with per-widget ad-hoc stylesheets.
+
+Colours carry meaning:
+    accent (blue)   selected / active / navigation
+    green           connected / start / ok
+    amber           waiting / paused / warning
+    red             error / stop / disconnect
 """
 
 from __future__ import annotations
@@ -11,26 +17,26 @@ from PyQt6.QtWidgets import QWidget
 
 # ── Palette ────────────────────────────────────────────────────────────────────
 PALETTE: dict[str, str] = {
-    "bg":            "#eef0f2",
+    "bg":            "#eef1f5",
     "panel":         "#ffffff",
-    "panel_alt":     "#f7f8f9",
-    "border":        "#23272b",
-    "border_soft":   "#b9bfc6",
-    "text":          "#1b1f23",
-    "text_muted":    "#66707a",
-    "accent":        "#1f6feb",
-    "accent_soft":   "#e8f0fe",
-    "green":         "#1a7f37",
-    "green_soft":    "#e6f4ea",
-    "amber":         "#9a6700",
-    "amber_soft":    "#fff4d6",
-    "red":           "#c62828",
-    "red_soft":      "#fdecea",
+    "panel_alt":     "#f5f7f9",
+    "border":        "#2e3a44",
+    "border_soft":   "#c4cbd3",
+    "text":          "#17222c",
+    "text_muted":    "#5e6a75",
+    "accent":        "#1467c4",
+    "accent_soft":   "#e6f0fb",
+    "green":         "#157a3c",
+    "green_soft":    "#e5f4ea",
+    "amber":         "#a96600",
+    "amber_soft":    "#fdf0d2",
+    "red":           "#b53a2f",
+    "red_soft":      "#fbe8e6",
     "button":        "#ffffff",
-    "button_hover":  "#f0f3f6",
-    "button_press":  "#e2e7ec",
-    "disabled_bg":   "#f1f2f4",
-    "disabled_text": "#a6adb5",
+    "button_hover":  "#eef2f6",
+    "button_press":  "#e0e6ec",
+    "disabled_bg":   "#f2f3f5",
+    "disabled_text": "#a3abb3",
 }
 
 # ── Property helpers ──────────────────────────────────────────────────────────
@@ -47,8 +53,8 @@ def set_status(widget: QWidget, status: str) -> None:
     _repolish(widget)
 
 
-def set_flag(widget: QWidget, name: str, value: bool) -> None:
-    """Set a boolean QSS property and repolish the widget."""
+def set_flag(widget: QWidget, name: str, value) -> None:
+    """Set a boolean/text QSS property and repolish the widget."""
     widget.setProperty(name, value)
     _repolish(widget)
 
@@ -96,16 +102,17 @@ QFrame[class="TabBar"] {
 QPushButton[class="Tab"] {
     background: $panel;
     border: none;
-    border-right: 1px solid $border;
-    padding: 12px 6px;
+    border-right: 1px solid $border_soft;
+    padding: 10px 4px;
     font-size: 13px;
     font-weight: 600;
     letter-spacing: 1px;
-    color: $text;
+    color: $text_muted;
 }
 
 QPushButton[class="Tab"]:hover {
     background: $button_hover;
+    color: $text;
 }
 
 QPushButton[class="Tab"]:checked {
@@ -151,18 +158,19 @@ QPushButton[class="ToolButton"]:disabled {
     background: $disabled_bg;
 }
 
-QPushButton[class="ToolButton"][accent="true"] {
-    border-color: $accent;
-    color: $accent;
-}
+QPushButton[class="ToolButton"][tone="green"]  { border-color: $green;  color: $green;  }
+QPushButton[class="ToolButton"][tone="amber"]  { border-color: $amber;  color: $amber;  }
+QPushButton[class="ToolButton"][tone="accent"] { border-color: $accent; color: $accent; }
+QPushButton[class="ToolButton"][tone="red"]    { border-color: $red;    color: $red;    }
 
-QPushButton[class="ToolButton"][accent="true"]:hover {
-    background: $accent_soft;
-}
+QPushButton[class="ToolButton"][tone="green"]:hover  { background: $green_soft;  }
+QPushButton[class="ToolButton"][tone="amber"]:hover  { background: $amber_soft;  }
+QPushButton[class="ToolButton"][tone="accent"]:hover { background: $accent_soft; }
+QPushButton[class="ToolButton"][tone="red"]:hover    { background: $red_soft;    }
 
-QPushButton[class="ToolButton"][accent="true"]:disabled {
-    border-color: $border_soft;
+QPushButton[class="ToolButton"][tone]:disabled {
     color: $disabled_text;
+    border-color: $border_soft;
     background: $disabled_bg;
 }
 
@@ -185,24 +193,14 @@ QSpinBox[class="SpeedInput"] {
     font-family: Consolas;
 }
 
-QSpinBox[class="SpeedInput"]::up-button,
-QSpinBox[class="SpeedInput"]::down-button {
-    width: 16px;
-    border-left: 1px solid $border_soft;
-    background: transparent;
-}
-
-QSpinBox[class="SpeedInput"]::up-button:hover,
-QSpinBox[class="SpeedInput"]::down-button:hover {
-    background: $button_hover;
-}
-
 /* ── Section labels ─────────────────────────────────────────────────────── */
 
 QLabel[class="SectionLabel"] {
     font-size: 13px;
     font-weight: 800;
     letter-spacing: 2px;
+    border-left: 4px solid $accent;
+    padding-left: 8px;
 }
 
 /* ── Device cards ───────────────────────────────────────────────────────── */
@@ -211,6 +209,10 @@ QFrame[class="DeviceCard"] {
     background: $panel;
     border: 2px solid $border;
 }
+
+QFrame[class="DeviceCard"][status="waiting"]   { border-color: $amber;  }
+QFrame[class="DeviceCard"][status="connected"] { border-color: $green;  }
+QFrame[class="DeviceCard"][status="error"]     { border-color: $red;    }
 
 QLabel[class="DeviceTitle"] {
     font-size: 15px;
@@ -286,7 +288,8 @@ QLabel[class="Status"][status="error"]     { color: $red;   }
 
 QPushButton[class="ConnectButton"] {
     background: $panel;
-    border: 2px solid $border;
+    border: 2px solid $green;
+    color: $green;
     padding: 4px 16px;
     font-size: 12px;
     font-weight: 700;
@@ -296,7 +299,7 @@ QPushButton[class="ConnectButton"] {
 }
 
 QPushButton[class="ConnectButton"]:hover {
-    background: $button_hover;
+    background: $green_soft;
 }
 
 QPushButton[class="ConnectButton"]:checked {
@@ -306,7 +309,7 @@ QPushButton[class="ConnectButton"]:checked {
 }
 
 QPushButton[class="ConnectButton"]:checked:hover {
-    background: #fbdcd8;
+    background: #f6d9d5;
 }
 
 /* ── Mode buttons ───────────────────────────────────────────────────────── */
@@ -378,7 +381,16 @@ QLabel[class="PlaceholderHint"] {
     color: $text_muted;
 }
 
-/* ── Scrollbars ────────────────────────────────────────────────────────── */
+/* ── Scroll areas & scrollbars ─────────────────────────────────────────── */
+
+QScrollArea {
+    background: transparent;
+    border: none;
+}
+
+QScrollArea > QWidget > QWidget {
+    background: transparent;
+}
 
 QScrollBar:vertical {
     background: $panel_alt;

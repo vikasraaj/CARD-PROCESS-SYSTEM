@@ -9,11 +9,13 @@ from PyQt6.QtGui import QIntValidator
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QComboBox,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -29,7 +31,7 @@ from ..devices import (
     local_ip,
 )
 from ..state import MODES, AppState
-from ..theme import set_class
+from ..theme import set_class, set_flag
 from .widgets import (
     Card,
     DetailLabel,
@@ -49,8 +51,15 @@ MODE_LABELS = {
 }
 
 
-def _input(text: str = "", validator: QIntValidator | None = None) -> QLineEdit:
+def _input(
+    text: str = "",
+    validator: QIntValidator | None = None,
+    read_only: bool = False,
+) -> QLineEdit:
     field = QLineEdit(text)
+    # readOnly must be set before the class property is polished, so the
+    # QSS [readOnly="true"] rule applies.
+    field.setReadOnly(read_only)
     set_class(field, "DeviceInput")
     field.setAlignment(Qt.AlignmentFlag.AlignCenter)
     if validator is not None:
@@ -88,6 +97,8 @@ class DeviceCard(Card):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
 
+        layout.addStretch(1)
+
         field_row = QHBoxLayout()
         field_row.setSpacing(24)
         field_row.addStretch(1)
@@ -96,8 +107,6 @@ class DeviceCard(Card):
             field_row.addWidget(FieldColumn(caption, widget))
         field_row.addStretch(1)
         layout.addLayout(field_row)
-
-        layout.addStretch(1)
 
         self._status = StatusLabel()
         layout.addWidget(self._status)
@@ -114,6 +123,8 @@ class DeviceCard(Card):
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
 
+        layout.addStretch(1)
+
     # ── Behaviour ─────────────────────────────────────────────────────────
     def _toggle(self) -> None:
         if self.device.status in (STATUS_CONNECTED, STATUS_WAITING):
@@ -126,6 +137,7 @@ class DeviceCard(Card):
         self._connect_cb(self)
 
     def _on_status(self, name: str, status: str, detail: str) -> None:
+        set_flag(self, "status", status)
         self._status.set_status(status, detail)
         self._detail.show_detail(detail)
         active = status in (STATUS_CONNECTED, STATUS_WAITING)
@@ -159,7 +171,18 @@ class DevicesModesPage(QWidget):
 
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self) -> None:
-        layout = QVBoxLayout(self)
+        # Scrollable so the page never clips on a short panel (1366x768 is the
+        # smallest screen this runs on); scrollbars appear only when needed.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        container = QWidget()
+        scroll.setWidget(container)
+        outer.addWidget(scroll)
+
+        layout = QVBoxLayout(container)
         layout.setContentsMargins(18, 12, 18, 12)
         layout.setSpacing(10)
 
@@ -176,9 +199,8 @@ class DevicesModesPage(QWidget):
         plc_ip.setToolTip("Keyence KV PLC · Host Link over TCP (port 8501)")
         plc_card = DeviceCard(self._plc, [("IP ADDRESS", plc_ip)], self._connect_plc)
 
-        laser_ip = _input(local_ip())
+        laser_ip = _input(local_ip(), read_only=True)
         laser_ip.setMinimumWidth(190)
-        laser_ip.setReadOnly(True)
         laser_ip.setToolTip(
             "Address of this PC. The laser software connects to this machine; "
             "only the port is used."

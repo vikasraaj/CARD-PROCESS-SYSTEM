@@ -54,16 +54,16 @@ class Toolbar(QFrame):
 
         self._buttons: dict[str, QPushButton] = {}
         specs = [
-            ("initialize", "INITIALIZE", self.initialize_requested, False),
-            ("start", "START", self.start_requested, True),
-            ("pause", "PAUSE", self.pause_requested, False),
-            ("final", "FINAL", self.final_requested, False),
-            ("reset", "RESET", self.reset_requested, False),
+            ("initialize", "INITIALIZE", self.initialize_requested, None),
+            ("start", "START", self.start_requested, "green"),
+            ("pause", "PAUSE", self.pause_requested, "amber"),
+            ("final", "FINAL", self.final_requested, "accent"),
+            ("reset", "RESET", self.reset_requested, "red"),
         ]
-        for key, text, signal, accent in specs:
+        for key, text, signal, tone in specs:
             btn = button(text, "ToolButton")
-            if accent:
-                btn.setProperty("accent", True)
+            if tone is not None:
+                btn.setProperty("tone", tone)
             btn.clicked.connect(signal)
             layout.addWidget(btn, stretch=1)
             self._buttons[key] = btn

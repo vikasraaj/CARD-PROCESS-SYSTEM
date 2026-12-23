@@ -37,7 +37,7 @@ class ErrorPanel(QWidget):
 
         self._list = QListWidget()
         set_class(self._list, "ErrorList")
-        self._list.setFixedHeight(96)
+        self._list.setFixedHeight(78)
         self._list.setFocusPolicy(self._list.focusPolicy())
         box_layout.addWidget(self._list)
 
