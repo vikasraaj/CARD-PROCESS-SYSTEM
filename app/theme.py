@@ -27,11 +27,13 @@ PALETTE: dict[str, str] = {
     "accent":         "#1d5fa8",
     "accent_strong":  "#164a85",
     "accent_soft":    "#e3edf9",
-    "connected":      "#1f6fce",
-    "connected_soft": "#e4eefb",
+    "connected":      "#157a3c",
+    "connected_strong": "#0f5f2d",
+    "connected_soft": "#e6f4ea",
     "waiting":        "#5b6b7c",
     "waiting_soft":   "#eef1f5",
     "error":          "#b53a2f",
+    "error_strong":   "#8f2a22",
     "error_soft":     "#fbe8e6",
     "button":         "#ffffff",
     "button_hover":   "#eef3f9",
@@ -159,25 +161,49 @@ QPushButton[class="ToolButton"]:disabled {
     background: $disabled_bg;
 }
 
-QPushButton[class="ToolButton"][tone="primary"] {
-    background: $accent;
-    border-color: $accent;
+QPushButton[class="ToolButton"][tone="start"] {
+    background: $connected;
+    border-color: $connected;
     color: $panel;
 }
 
-QPushButton[class="ToolButton"][tone="primary"]:hover {
-    background: $accent_strong;
-    border-color: $accent_strong;
+QPushButton[class="ToolButton"][tone="start"]:hover {
+    background: $connected_strong;
+    border-color: $connected_strong;
 }
 
-QPushButton[class="ToolButton"][tone="primary"]:pressed {
-    background: $accent_strong;
+QPushButton[class="ToolButton"][tone="start"]:pressed {
+    background: $connected_strong;
 }
 
-QPushButton[class="ToolButton"][tone="primary"]:disabled {
+QPushButton[class="ToolButton"][tone="start"]:disabled {
     background: $disabled_bg;
     border-color: $border_soft;
     color: $disabled_text;
+}
+
+QPushButton[class="ToolButton"][tone="info"] {
+    border-color: $accent;
+    color: $accent;
+}
+
+QPushButton[class="ToolButton"][tone="info"]:hover {
+    background: $accent_soft;
+}
+
+QPushButton[class="ToolButton"][tone="danger"] {
+    border-color: $error;
+    color: $error;
+}
+
+QPushButton[class="ToolButton"][tone="danger"]:hover {
+    background: $error_soft;
+}
+
+QPushButton[class="ToolButton"][tone]:disabled {
+    color: $disabled_text;
+    border-color: $border_soft;
+    background: $disabled_bg;
 }
 
 QFrame[class="SpeedBox"] {
@@ -310,13 +336,13 @@ QPushButton[class="ConnectButton"]:hover {
 }
 
 QPushButton[class="ConnectButton"]:checked {
-    border-color: $waiting;
-    color: $waiting;
-    background: $waiting_soft;
+    border-color: $error;
+    color: $error;
+    background: $error_soft;
 }
 
 QPushButton[class="ConnectButton"]:checked:hover {
-    background: $button_press;
+    background: #f6d9d5;
 }
 
 /* ── Mode buttons ───────────────────────────────────────────────────────── */
@@ -355,8 +381,8 @@ QFrame[class="IoTile"] {
 }
 
 QFrame[class="IoTile"][active="true"] {
-    border: 1px solid $accent;
-    background: $accent_soft;
+    border: 1px solid $connected;
+    background: $connected_soft;
 }
 
 QLabel[class="IoLamp"] {
@@ -366,8 +392,8 @@ QLabel[class="IoLamp"] {
 }
 
 QLabel[class="IoLamp"][active="true"] {
-    background: $accent;
-    border: 1px solid $accent;
+    background: $connected;
+    border: 1px solid $connected;
 }
 
 QLabel[class="IoIndex"] {

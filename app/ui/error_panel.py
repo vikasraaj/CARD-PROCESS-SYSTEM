@@ -13,7 +13,7 @@ from .widgets import Card, SectionLabel
 _LEVEL_COLORS = {
     "INFO": PALETTE["text_muted"],
     "OK": PALETTE["connected"],
-    "WARN": PALETTE["waiting"],
+    "WARN": PALETTE["error"],
     "ERROR": PALETTE["error"],
 }
 
@@ -48,6 +48,10 @@ class ErrorPanel(QWidget):
         stamp = datetime.datetime.now().strftime("%H:%M:%S")
         item = QListWidgetItem(f"[{stamp}] {level:<5} {message}")
         item.setForeground(QColor(_LEVEL_COLORS.get(level, PALETTE["text"])))
+        if level == "ERROR":
+            font = item.font()
+            font.setBold(True)
+            item.setFont(font)
         self._list.addItem(item)
 
         while self._list.count() > self.MAX_ROWS:

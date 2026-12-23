@@ -54,11 +54,11 @@ class Toolbar(QFrame):
 
         self._buttons: dict[str, QPushButton] = {}
         specs = [
-            ("initialize", "INITIALIZE", self.initialize_requested, None),
-            ("start", "START", self.start_requested, "primary"),
+            ("initialize", "INITIALIZE", self.initialize_requested, "info"),
+            ("start", "START", self.start_requested, "start"),
             ("pause", "PAUSE", self.pause_requested, None),
             ("final", "FINAL", self.final_requested, None),
-            ("reset", "RESET", self.reset_requested, None),
+            ("reset", "RESET", self.reset_requested, "danger"),
         ]
         for key, text, signal, tone in specs:
             btn = button(text, "ToolButton")

@@ -399,7 +399,7 @@ class TestingPage(QWidget):
         layout.setSpacing(8)
 
         self._start_btn = button("START TEST", "ToolButton")
-        self._start_btn.setProperty("tone", "primary")
+        self._start_btn.setProperty("tone", "start")
         self._start_btn.clicked.connect(self._on_start)
         layout.addWidget(self._start_btn)
 
