@@ -7,6 +7,16 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+### Added
+
+- Signal names for every PLC IO point on the PLC INPUT & OUTPUT page
+  (inputs: EMERGENCY PB, START PB, PAUSE PB, feeder/flip/ATR/outfeeder
+  sensors…; outputs: MAIN AIR, cylinders, flip sides, feeder blowing…;
+  unused points are marked SPARE). The full table is in `SPECIFICATION.md`
+  §3.3 and defined in `app/ui/plc_io.py`.
+
 ## [0.1.0] - 2026-12-23
 
 First documented release: the main window with the device layer.

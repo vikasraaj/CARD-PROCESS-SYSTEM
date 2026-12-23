@@ -408,6 +408,11 @@ QLabel[class="IoState"] {
     letter-spacing: 1px;
 }
 
+QLabel[class="IoName"] {
+    font-size: 10px;
+    color: $text_muted;
+}
+
 QPushButton[class="IoBankButton"] {
     background: $panel;
     border: 2px solid $border;

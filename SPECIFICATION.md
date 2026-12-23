@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.1.0 · Platform: Windows · Status: first window implemented
+Version: 0.2.0 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -61,6 +61,53 @@ software must dial. Only the port matters.
 
 Mode lamps are one-hot: the selected mode's lamp is ON, the other four are
 OFF. They are written when the mode changes and when the PLC connects.
+
+### 3.3 IO point names
+
+Defined in `app/ui/plc_io.py` (`INPUT_NAMES`, `OUTPUT_NAMES`) and shown on
+each indicator tile.
+
+#### Inputs
+
+| Point | Signal | Point | Signal |
+|---|---|---|---|
+| IN1 | EMERGENCY PB | IN17 | CARD AT LASER |
+| IN2 | START PB | IN18 | SPARE |
+| IN3 | PAUSE PB | IN19 | SPARE |
+| IN4 | FEEDER DOWN | IN20 | OUTFEEDER DOWN |
+| IN5 | FEEDER UP | IN21 | OUTFEED UP |
+| IN6 | FEEDER VACCUM | IN22 | CARD AT ATR |
+| IN7 | CARD PRESENCE AT DOUBLE CARD | IN23 | SPARE |
+| IN8 | DOUBLE CARD SENSOR | IN24 | SPARE |
+| IN9 | CARD AT COLOR SENSOR | IN25 | SPARE |
+| IN10 | COLOR SENSOR | IN26 | SPARE |
+| IN11 | SPARE | IN27 | SPARE |
+| IN12 | ATR UP | IN28 | SPARE |
+| IN13 | ATR DOWN | IN29 | SPARE |
+| IN14 | CARD AT FLIP | IN30 | LASER DONE |
+| IN15 | FLIP DOWN | IN31 | SPARE |
+| IN16 | FLIP UP | IN32 | SPARE |
+
+#### Outputs
+
+| Point | Signal | Point | Signal |
+|---|---|---|---|
+| OUT1 | SPARE | OUT17 | MAIN AIR |
+| OUT2 | SPARE | OUT18 | FEEDER UP DOWN CYLINDER |
+| OUT3 | SPARE | OUT19 | FEEDER VACCUM CYLINDER |
+| OUT4 | SPARE | OUT20 | FLIP CENTERING |
+| OUT5 | SPARE | OUT21 | ATR UP DOWN CYLINDER |
+| OUT6 | SPARE | OUT22 | CENTERING |
+| OUT7 | SPARE | OUT23 | FLIP UP DOWN CYLINDER |
+| OUT8 | SPARE | OUT24 | OUTFEEDER UP DOWN CYLINDER |
+| OUT9 | SPARE | OUT25 | OUTFEEDER VACCUM CYLINDER |
+| OUT10 | SPARE | OUT26 | FLIP SIDE 1 |
+| OUT11 | SPARE | OUT27 | FLIP SIDE 2 |
+| OUT12 | SPARE | OUT28 | FEEDER BLOWING |
+| OUT13 | SPARE | OUT29 | SPARE |
+| OUT14 | SPARE | OUT30 | SPARE |
+| OUT15 | SPARE | OUT31 | SPARE |
+| OUT16 | SPARE | OUT32 | SPARE |
 
 ---
 

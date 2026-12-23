@@ -39,40 +39,122 @@ INPUT_DEVICES = ("R30000", "R33000")   # IN 1-16, IN 17-32
 OUTPUT_DEVICES = ("R30100", "R33100")  # OUT 1-16, OUT 17-32
 IO_COUNT = BITS_PER_GROUP * 2
 
+#: Signal name of every IO point (index 0 = IN1 / OUT1).
+INPUT_NAMES = (
+    "EMERGENCY PB",                 # 1
+    "START PB",                     # 2
+    "PAUSE PB",                     # 3
+    "FEEDER DOWN",                  # 4
+    "FEEDER UP",                    # 5
+    "FEEDER VACCUM",                # 6
+    "CARD PRESENCE AT DOUBLE CARD",  # 7
+    "DOUBLE CARD SENSOR",           # 8
+    "CARD AT COLOR SENSOR",         # 9
+    "COLOR SENSOR",                 # 10
+    "SPARE",                        # 11
+    "ATR UP",                       # 12
+    "ATR DOWN",                     # 13
+    "CARD AT FLIP",                 # 14
+    "FLIP DOWN",                    # 15
+    "FLIP UP",                      # 16
+    "CARD AT LASER",                # 17
+    "SPARE",                        # 18
+    "SPARE",                        # 19
+    "OUTFEEDER DOWN",               # 20
+    "OUTFEED UP",                   # 21
+    "CARD AT ATR",                  # 22
+    "SPARE",                        # 23
+    "SPARE",                        # 24
+    "SPARE",                        # 25
+    "SPARE",                        # 26
+    "SPARE",                        # 27
+    "SPARE",                        # 28
+    "SPARE",                        # 29
+    "LASER DONE",                   # 30
+    "SPARE",                        # 31
+    "SPARE",                        # 32
+)
+
+OUTPUT_NAMES = (
+    "SPARE",                        # 1
+    "SPARE",                        # 2
+    "SPARE",                        # 3
+    "SPARE",                        # 4
+    "SPARE",                        # 5
+    "SPARE",                        # 6
+    "SPARE",                        # 7
+    "SPARE",                        # 8
+    "SPARE",                        # 9
+    "SPARE",                        # 10
+    "SPARE",                        # 11
+    "SPARE",                        # 12
+    "SPARE",                        # 13
+    "SPARE",                        # 14
+    "SPARE",                        # 15
+    "SPARE",                        # 16
+    "MAIN AIR",                     # 17
+    "FEEDER UP DOWN CYLINDER",       # 18
+    "FEEDER VACCUM CYLINDER",        # 19
+    "FLIP CENTERING",               # 20
+    "ATR UP DOWN CYLINDER",          # 21
+    "CENTERING",                    # 22
+    "FLIP UP DOWN CYLINDER",         # 23
+    "OUTFEEDER UP DOWN CYLINDER",    # 24
+    "OUTFEEDER VACCUM CYLINDER",     # 25
+    "FLIP SIDE 1",                  # 26
+    "FLIP SIDE 2",                  # 27
+    "FEEDER BLOWING",               # 28
+    "SPARE",                        # 29
+    "SPARE",                        # 30
+    "SPARE",                        # 31
+    "SPARE",                        # 32
+)
+
 POLL_INTERVAL_MS = 400
 COLUMNS = 8
 
 
 class IoTile(QFrame):
-    """One IO point: indicator lamp + index + state."""
+    """One IO point: indicator lamp, index, signal name and state."""
 
-    def __init__(self, label: str, parent: QWidget | None = None) -> None:
+    def __init__(self, label: str, name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         set_class(self, "IoTile")
+        self.setToolTip(f"{label} · {name}")
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 6)
-        layout.setSpacing(8)
+        layout.setContentsMargins(6, 5, 6, 5)
+        layout.setSpacing(6)
 
         self._lamp = QLabel()
         set_class(self._lamp, "IoLamp")
         self._lamp.setFixedSize(16, 16)
-        layout.addWidget(self._lamp)
+        layout.addWidget(self._lamp, alignment=Qt.AlignmentFlag.AlignTop)
 
         text_layout = QVBoxLayout()
         text_layout.setContentsMargins(0, 0, 0, 0)
-        text_layout.setSpacing(0)
+        text_layout.setSpacing(1)
+
+        first_line = QHBoxLayout()
+        first_line.setContentsMargins(0, 0, 0, 0)
+        first_line.setSpacing(4)
 
         self._index = QLabel(label)
         set_class(self._index, "IoIndex")
-        text_layout.addWidget(self._index)
+        first_line.addWidget(self._index)
+        first_line.addStretch(1)
 
         self._state = QLabel("--")
         set_class(self._state, "IoState")
-        text_layout.addWidget(self._state)
+        first_line.addWidget(self._state)
+        text_layout.addLayout(first_line)
 
-        layout.addLayout(text_layout)
-        layout.addStretch(1)
+        self._name = QLabel(name)
+        set_class(self._name, "IoName")
+        self._name.setWordWrap(True)
+        text_layout.addWidget(self._name)
+
+        layout.addLayout(text_layout, stretch=1)
         self.set_active(None)
 
     def set_active(self, active: bool | None) -> None:
@@ -85,7 +167,8 @@ class IoTile(QFrame):
 class IoBank(QWidget):
     """A grid of IO_COUNT indicators for one bank (inputs or outputs)."""
 
-    def __init__(self, prefix: str, parent: QWidget | None = None) -> None:
+    def __init__(self, prefix: str, names: tuple[str, ...],
+                 parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._bits: list[bool] | None = None
 
@@ -95,7 +178,7 @@ class IoBank(QWidget):
 
         self._tiles: list[IoTile] = []
         for index in range(IO_COUNT):
-            tile = IoTile(f"{prefix} {index + 1:02d}")
+            tile = IoTile(f"{prefix} {index + 1:02d}", names[index])
             self._tiles.append(tile)
             grid.addWidget(tile, index // COLUMNS, index % COLUMNS)
 
@@ -184,8 +267,8 @@ class PlcIoPage(QWidget):
 
         self._stack = QStackedWidget()
         self._banks: dict[str, IoBank] = {
-            "INPUT": IoBank("IN"),
-            "OUTPUT": IoBank("OUT"),
+            "INPUT": IoBank("IN", INPUT_NAMES),
+            "OUTPUT": IoBank("OUT", OUTPUT_NAMES),
         }
         for bank in self.BANKS:
             self._stack.addWidget(self._banks[bank])
