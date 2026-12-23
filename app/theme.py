@@ -410,7 +410,8 @@ QLabel[class="IoState"] {
 
 QLabel[class="IoName"] {
     font-size: 10px;
-    color: $text_muted;
+    color: $text;
+    font-weight: 700;
 }
 
 QPushButton[class="IoBankButton"] {
