@@ -1,12 +1,12 @@
-"""Drive the mode indicator lamps (L1-L5) on the PLC.
+"""Drive the mode indicator lamps (LR1-LR5) on the PLC.
 
-The five working modes are one-hot on the link relays L1-L5:
+The five working modes are one-hot on the link relays LR1-LR5:
 
-    CONTACT MODE ONLY     -> L1
-    NFC MODE ONLY         -> L2
-    LASER MODE ONLY       -> L3
-    CONTACT + LASER MODE  -> L4
-    NFC + LASER MODE      -> L5
+    CONTACT MODE ONLY     -> LR1
+    NFC MODE ONLY         -> LR2
+    LASER MODE ONLY       -> LR3
+    CONTACT + LASER MODE  -> LR4
+    NFC + LASER MODE      -> LR5
 
 The selected lamp is ON and all others are OFF.  Writes run on a worker
 thread (never on the GUI thread) and only the newest mode is applied, so
@@ -25,15 +25,15 @@ from .state import AppState
 
 #: Working mode -> the lamp that is ON in that mode.
 MODE_LAMPS: dict[str, str] = {
-    "CONTACT MODE ONLY": "L1",
-    "NFC MODE ONLY": "L2",
-    "LASER MODE ONLY": "L3",
-    "CONTACT + LASER MODE": "L4",
-    "NFC + LASER MODE": "L5",
+    "CONTACT MODE ONLY": "LR1",
+    "NFC MODE ONLY": "LR2",
+    "LASER MODE ONLY": "LR3",
+    "CONTACT + LASER MODE": "LR4",
+    "NFC + LASER MODE": "LR5",
 }
 
 #: First lamp and how many consecutive lamps are written in one command.
-FIRST_LAMP = "L1"
+FIRST_LAMP = "LR1"
 LAMP_COUNT = 5
 
 
