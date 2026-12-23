@@ -7,6 +7,14 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+### Changed
+
+- PLC MANUAL CONTROL: the last row of buttons is removed (12 buttons for
+  OUT17–OUT28), and the manual control bits are now `MR200`–`MR211`
+  instead of the output relays.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

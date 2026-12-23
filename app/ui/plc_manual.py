@@ -1,14 +1,15 @@
-"""PLC Manual Control page: 16 output buttons with their signal names.
+"""PLC Manual Control page: 12 output buttons with their signal names.
 
-Each button toggles one output of the second output group
-(OUT17-OUT32 = R33100-R33115). The signal name (metadata) sits over the
-button; the button text shows the point and its state.
+Each button toggles one output, OUT17-OUT28.  The manual control bits on
+the PLC are MR200-MR211 (the PLC program drives the real outputs from
+them).  The signal name (metadata) sits over the button; the button text
+shows the point and its state.
 
 Safety rules:
 - Buttons are enabled only while the PLC is connected.
-- Button state is kept in sync with the real PLC outputs by polling while
-  the page is visible; a bit being written is not overwritten by a poll.
-- ALL OFF switches every one of the 16 outputs off.
+- Button state is kept in sync with the real PLC bits by polling while the
+  page is visible; a bit being written is not overwritten by a poll.
+- ALL OFF switches every one of the 12 bits off.
 """
 
 from __future__ import annotations
@@ -30,11 +31,12 @@ from ..theme import set_class, set_status
 from .plc_io import OUTPUT_NAMES
 from .widgets import SectionLabel, button
 
-#: OUT17 is the first manual output: R33100 bit 0 ... OUT32 = R33115.
-BASE_ADDRESS = 33100
-BASE_DEVICE = f"R{BASE_ADDRESS}"
+#: Manual control bits: OUT17-OUT28 are driven by MR200-MR211.
+BASE_PREFIX = "MR"
+BASE_ADDRESS = 200
+BASE_DEVICE = f"{BASE_PREFIX}{BASE_ADDRESS}"
 BASE_OUTPUT_NUMBER = 17
-OUTPUT_COUNT = 16
+OUTPUT_COUNT = 12
 
 POLL_INTERVAL_MS = 400
 COLUMNS = 4
@@ -143,7 +145,8 @@ class PlcManualPage(QWidget):
 
         hint = QLabel(
             f"Manual output control · OUT{BASE_OUTPUT_NUMBER}-OUT{BASE_OUTPUT_NUMBER + OUTPUT_COUNT - 1} "
-            f"(R{BASE_ADDRESS}-R{BASE_ADDRESS + OUTPUT_COUNT - 1}) · use with care"
+            f"· PLC devices {BASE_PREFIX}{BASE_ADDRESS}-{BASE_PREFIX}{BASE_ADDRESS + OUTPUT_COUNT - 1} "
+            f"· use with care"
         )
         set_class(hint, "Hint")
         root.addWidget(hint)
@@ -155,6 +158,8 @@ class PlcManualPage(QWidget):
             output.toggled.connect(self._queue_write)
             self._outputs.append(output)
             grid.addWidget(output, bit // COLUMNS, bit % COLUMNS)
+        for row in range((OUTPUT_COUNT + COLUMNS - 1) // COLUMNS):
+            grid.setRowStretch(row, 0)
         for column in range(COLUMNS):
             grid.setColumnStretch(column, 1)
         root.addLayout(grid)
@@ -178,7 +183,7 @@ class PlcManualPage(QWidget):
                     return
                 bit, on = self._pending.popitem()
             try:
-                self._plc.write_device(f"R{BASE_ADDRESS + bit}", on)
+                self._plc.write_device(f"{BASE_PREFIX}{BASE_ADDRESS + bit}", on)
             except Exception as exc:
                 self._write_done.emit(bit, False, str(exc))
             else:
