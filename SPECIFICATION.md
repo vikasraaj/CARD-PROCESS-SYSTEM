@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.5.0 · Platform: Windows · Status: first window implemented
+Version: 0.5.1 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -244,19 +244,19 @@ PLC program drives the real outputs from them):
 
 ### 5.5 PLC CONTROL
 
-A compact card-transport overview: 12 station boxes (left to right,
-outfeed → infeed) with a state lamp each, and a legend:
+A compact card-transport overview: 12 station boxes from **INFEED to
+REJECTION** (left to right), each lighting itself with its state, and a
+legend:
 
-| State | Colour | Meaning |
+| State | Box | Meaning |
 |---|---|---|
-| idle | grey | nothing at the station |
-| active | blue | card at / station working |
+| idle | neutral white | nothing at the station |
 | good | green | good card passed |
 | bad | red | bad card passed |
 
 Hovering a station shows `STATION nn · NAME` as a tooltip. Station names,
-left to right: REJECTION BUFFER, REJECTION BUFFER, OUTFEEDER, BUFFER,
-LASER, NFC, BUFFER, FLIPPER, ATR, COLOR SENSE, DOUBLE CARD, INFEEDER.
+left to right: INFEEDER, DOUBLE CARD, COLOR SENSE, ATR, FLIPPER, BUFFER,
+NFC, LASER, BUFFER, OUTFEEDER, REJECTION BUFFER, REJECTION BUFFER.
 
 States are set through `PlcControlPage.set_station_state(index, state)` and
 `reset_stations()`, ready for the PLC signal layer.

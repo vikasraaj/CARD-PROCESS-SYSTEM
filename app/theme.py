@@ -477,6 +477,14 @@ QFrame[class="Station"][last="true"] {
     border-right: none;
 }
 
+QFrame[class="Station"][station_state="good"] {
+    background: $connected;
+}
+
+QFrame[class="Station"][station_state="bad"] {
+    background: $error;
+}
+
 QLabel[class="StationIndex"] {
     font-family: Consolas;
     font-size: 11px;
@@ -484,23 +492,22 @@ QLabel[class="StationIndex"] {
     color: $text_muted;
 }
 
-QLabel[class="StationLamp"] {
-    background: $border_soft;
-    border: 1px solid $border_soft;
-    border-radius: 6px;
+QFrame[class="Station"][station_state="good"] QLabel[class="StationIndex"],
+QFrame[class="Station"][station_state="bad"] QLabel[class="StationIndex"] {
+    color: $panel;
 }
 
-QLabel[class="StationLamp"][station_state="active"] {
-    background: $accent;
-    border-color: $accent;
+QFrame[class="StationSwatch"] {
+    background: $panel;
+    border: 2px solid $border_soft;
 }
 
-QLabel[class="StationLamp"][station_state="good"] {
+QFrame[class="StationSwatch"][station_state="good"] {
     background: $connected;
     border-color: $connected;
 }
 
-QLabel[class="StationLamp"][station_state="bad"] {
+QFrame[class="StationSwatch"][station_state="bad"] {
     background: $error;
     border-color: $error;
 }

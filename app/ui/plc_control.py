@@ -1,11 +1,10 @@
 """PLC Control page: the card transport station strip.
 
-The machine is drawn as a row of stations, left to right (outfeed side to
-infeed side), matching the operator's sketch. Each station box carries the
-station name as a tooltip and a state indicator:
+The machine is drawn as a row of stations from INFEED to REJECTION,
+matching the operator's sketch.  Each station box carries the station name
+as a tooltip and lights itself with its state:
 
-    idle    grey    nothing at the station
-    active  blue    a card is at / the station is working
+    idle    neutral white
     good    green   a good card passed
     bad     red     a bad card passed
 
@@ -28,53 +27,38 @@ from PyQt6.QtWidgets import (
 from ..theme import set_class, set_flag
 from .widgets import Card, SectionLabel
 
-#: Transport stations, left to right as drawn (outfeed -> infeed).
+#: Transport stations, left to right: infeed -> rejection.
 STATIONS: tuple[str, ...] = (
-    "REJECTION BUFFER",
-    "REJECTION BUFFER",
-    "OUTFEEDER",
-    "BUFFER",
-    "LASER",
-    "NFC",
-    "BUFFER",
-    "FLIPPER",
-    "ATR",
-    "COLOR SENSE",
-    "DOUBLE CARD",
     "INFEEDER",
+    "DOUBLE CARD",
+    "COLOR SENSE",
+    "ATR",
+    "FLIPPER",
+    "BUFFER",
+    "NFC",
+    "LASER",
+    "BUFFER",
+    "OUTFEEDER",
+    "REJECTION BUFFER",
+    "REJECTION BUFFER",
 )
 
 #: Station state values.
 STATION_IDLE = "idle"
-STATION_ACTIVE = "active"
 STATION_GOOD = "good"
 STATION_BAD = "bad"
-STATION_STATES = (STATION_IDLE, STATION_ACTIVE, STATION_GOOD, STATION_BAD)
+STATION_STATES = (STATION_IDLE, STATION_GOOD, STATION_BAD)
 
 #: Legend entries: state, caption.
 LEGEND = (
     (STATION_IDLE, "IDLE"),
-    (STATION_ACTIVE, "ACTIVE"),
     (STATION_GOOD, "GOOD CARD"),
     (STATION_BAD, "BAD CARD"),
 )
 
 
-class StationLamp(QLabel):
-    """Small round indicator coloured by the station state."""
-
-    def __init__(self, state: str = STATION_IDLE, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        set_class(self, "StationLamp")
-        self.setFixedSize(12, 12)
-        self.set_state(state)
-
-    def set_state(self, state: str) -> None:
-        set_flag(self, "station_state", state)
-
-
 class Station(QFrame):
-    """One box of the transport strip: index, lamp and name tooltip."""
+    """One box of the transport strip; the box itself is the lamp."""
 
     def __init__(self, index: int, name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -88,7 +72,6 @@ class Station(QFrame):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 6, 4, 6)
-        layout.setSpacing(4)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         number = QLabel(f"{index + 1:02d}")
@@ -97,20 +80,14 @@ class Station(QFrame):
         number.setToolTip(tooltip)
         layout.addWidget(number)
 
-        self._lamp = StationLamp()
-        self._lamp.setToolTip(tooltip)
-        lamp_row = QHBoxLayout()
-        lamp_row.addStretch(1)
-        lamp_row.addWidget(self._lamp)
-        lamp_row.addStretch(1)
-        layout.addLayout(lamp_row)
+        self.set_state(STATION_IDLE)
 
     @property
     def name(self) -> str:
         return self._name
 
     def set_state(self, state: str) -> None:
-        self._lamp.set_state(state)
+        set_flag(self, "station_state", state)
 
 
 class PlcControlPage(QWidget):
@@ -130,8 +107,8 @@ class PlcControlPage(QWidget):
         root.addWidget(SectionLabel("PLC CONTROL"))
 
         hint = QLabel(
-            "Card transport overview · hover a station for its name · "
-            "states follow the machine and card results"
+            "Card transport overview · INFEED → REJECTION · "
+            "hover a station for its name · a station lights for a good or bad card"
         )
         set_class(hint, "Hint")
         root.addWidget(hint)
@@ -156,14 +133,18 @@ class PlcControlPage(QWidget):
 
         # Legend
         legend_row = QHBoxLayout()
-        legend_row.setSpacing(16)
+        legend_row.setSpacing(10)
         legend_row.addStretch(1)
         for state, caption in LEGEND:
-            lamp = StationLamp(state)
+            swatch = QFrame()
+            set_class(swatch, "StationSwatch")
+            set_flag(swatch, "station_state", state)
+            swatch.setFixedSize(18, 12)
             text = QLabel(caption)
             set_class(text, "Hint")
-            legend_row.addWidget(lamp)
+            legend_row.addWidget(swatch)
             legend_row.addWidget(text)
+            legend_row.addSpacing(14)
         legend_row.addStretch(1)
         panel_layout.addLayout(legend_row)
 
@@ -172,7 +153,7 @@ class PlcControlPage(QWidget):
 
     # ── Public API (for the PLC signal layer) ────────────────────────────
     def set_station_state(self, index: int, state: str) -> None:
-        """Set one station's state (idle / active / good / bad)."""
+        """Set one station's state (idle / good / bad)."""
         if not 0 <= index < len(self._stations):
             raise IndexError(f"station index out of range: {index}")
         if state not in STATION_STATES:

@@ -7,6 +7,13 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-24
+
+### Changed
+
+- PLC CONTROL: stations run INFEED → REJECTION; only IDLE / GOOD / BAD
+  states; the station box itself lights (no separate dot lamps).
+
 ## [0.5.0] - 2026-12-24
 
 ### Added
