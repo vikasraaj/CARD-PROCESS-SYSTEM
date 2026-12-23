@@ -99,6 +99,10 @@ app/
 | NFC READER | `192.168.1.200:9090` | This PC connects out |
 | CONTACT READER | any PC/SC reader | Selected from the dropdown |
 
+Connections are automatic: the laser listener starts with the app, the
+contact reader attaches itself when detected, and the PLC / NFC reader
+reconnect after a lost link unless you disconnect them.
+
 ## Testing page
 
 - **Module test run** — START TEST performs one exchange per selected module

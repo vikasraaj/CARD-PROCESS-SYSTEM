@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.5.2 · Platform: Windows · Status: first window implemented
+Version: 0.6.0 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -283,6 +283,16 @@ built.
 
 Connection attempts and all hardware I/O run on worker threads; the UI
 thread is never blocked. Errors always surface in the LOGS panel.
+
+### Automatic connection (`app/auto_connect.py`)
+
+- **LASER CONTROLLER** listens from launch and stays in WAITING TO CONNECT;
+  an explicit DISCONNECT stops it.
+- **CONTACT READER** connects itself as soon as a PC/SC reader is detected.
+- **PLC CONTROLLER and NFC READER** reconnect after a lost link (two failed
+  liveness checks in a row), as long as the operator did not disconnect
+  them.
+- Manual DISCONNECT always wins: it disarms the automatic retry.
 
 ---
 

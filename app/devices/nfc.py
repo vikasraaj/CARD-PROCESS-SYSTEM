@@ -14,6 +14,7 @@ Ported from the existing Card Perso System driver.
 
 from __future__ import annotations
 
+import select
 import socket
 import threading
 
@@ -66,6 +67,8 @@ class NfcReader(Device):
         self._lock = threading.Lock()
         self._io_lock = threading.Lock()
         self._generation = 0
+        self._address: tuple[str, int] | None = None
+        self._last_error = ""
 
     @property
     def socket(self):
@@ -78,6 +81,8 @@ class NfcReader(Device):
             self._set_status(STATUS_ERROR, "IP address is empty")
             self._log("ERROR", "Enter the NFC reader IP address first.")
             return
+        self._address = (ip, port)
+        self.set_desired(True)
         with self._lock:
             self._generation += 1
             generation = self._generation
@@ -86,6 +91,11 @@ class NfcReader(Device):
         threading.Thread(
             target=self._run_connect, args=(generation, ip, port), daemon=True
         ).start()
+
+    def reconnect(self) -> None:
+        """Retry the last address after a lost connection."""
+        if self._address is not None:
+            self.connect(*self._address)
 
     def _run_connect(self, generation: int, ip: str, port: int) -> None:
         try:
@@ -99,7 +109,10 @@ class NfcReader(Device):
             if cancelled:
                 return
             self._set_status(STATUS_ERROR, str(exc))
-            self._log("ERROR", f"Connection to {ip}:{port} failed: {exc}")
+            # Auto-retries must not flood the log: report a message once.
+            if str(exc) != self._last_error:
+                self._last_error = str(exc)
+                self._log("ERROR", f"Connection to {ip}:{port} failed: {exc}")
             return
 
         with self._lock:
@@ -107,6 +120,7 @@ class NfcReader(Device):
                 sock.close()
                 return
             self._sock = sock
+        self._last_error = ""
 
         if len(response) >= 6 and response[3] == 0x00 and response[4] == 0x00:
             detail = "RRHFOEM04 reader"
@@ -126,6 +140,7 @@ class NfcReader(Device):
             )
 
     def disconnect(self) -> None:
+        self.set_desired(False)
         with self._lock:
             self._generation += 1
             sock, self._sock = self._sock, None
@@ -136,6 +151,36 @@ class NfcReader(Device):
                 pass
             self._log("INFO", "Disconnected.")
         self._set_status(STATUS_DISCONNECTED)
+
+    def handle_connection_lost(self) -> None:
+        """Drop a dead socket but keep the operator's wish to be connected."""
+        with self._lock:
+            self._generation += 1
+            sock, self._sock = self._sock, None
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+        if self.desired:
+            self._set_status(STATUS_WAITING, "Connection lost — reconnecting…")
+            self._log("WARN", "Connection lost — reconnecting…")
+        else:
+            self._set_status(STATUS_DISCONNECTED)
+
+    def is_alive(self) -> bool:
+        """Check the socket without sending anything: readable + empty = dead."""
+        with self._lock:
+            sock = self._sock
+        if sock is None:
+            return False
+        try:
+            readable, _, _ = select.select([sock], [], [], 0)
+            if not readable:
+                return True  # quiet socket is a healthy idle socket
+            return bool(sock.recv(1, socket.MSG_PEEK))
+        except (OSError, ValueError):
+            return False
 
     # ── Command access used by the testing page ──────────────────────────
     def send_command(self, *cmd_bytes: int, buf_size: int = 64) -> bytes | None:

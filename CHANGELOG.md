@@ -7,6 +7,16 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+### Added
+
+- Automatic device connection: the contact reader connects itself whenever
+  a reader is detected, the PLC and NFC reader reconnect after a lost link
+  (two failed liveness checks), and the laser listener is always waiting
+  from launch. Manual DISCONNECT disarms the retry. Retries are throttled
+  and duplicate error messages are logged once.
+
 ## [0.5.2] - 2026-12-24
 
 ### Fixed

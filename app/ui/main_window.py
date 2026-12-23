@@ -21,6 +21,7 @@ from ..devices import (
     NfcReader,
     PlcController,
 )
+from ..auto_connect import AutoConnector
 from ..mode_lamps import ModeLampController
 from ..state import (
     APP_NAME,
@@ -116,6 +117,12 @@ class MainWindow(QMainWindow):
             self._stack.addWidget(PlaceholderPage(title))
         root.addWidget(self._stack, stretch=1)
 
+        self._auto_connector = AutoConnector(
+            self._plc, self._laser, self._nfc, self._contact,
+            contact_picker=self._devices_page.selected_contact_reader,
+            parent=self,
+        )
+
         self._logs = LogPanel()
         root.addWidget(self._logs)
 
@@ -147,6 +154,7 @@ class MainWindow(QMainWindow):
 
         self._toolbar.apply_state(self._state.machine_state)
         self._logs.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
+        self._auto_connector.start()
 
     # ── Toolbar actions ──────────────────────────────────────────────────
     def _on_initialize(self) -> None:
@@ -176,6 +184,7 @@ class MainWindow(QMainWindow):
 
     # ── Lifecycle ─────────────────────────────────────────────────────────
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        self._auto_connector.stop()
         self._testing_page.stop()
         for device in self._devices:
             device.disconnect()

@@ -53,6 +53,7 @@ class ContactReader(Device):
             self._set_status(STATUS_ERROR, "No reader selected")
             self._log("ERROR", "Select a contact reader first.")
             return
+        self.set_desired(True)
         self._set_status(STATUS_WAITING, f"Opening {reader_name} …")
         threading.Thread(
             target=self._run_connect, args=(reader_name,), daemon=True
@@ -89,6 +90,7 @@ class ContactReader(Device):
         self._log(level, message)
 
     def disconnect(self) -> None:
+        self.set_desired(False)
         with self._lock:
             connection, self._connection = self._connection, None
         if connection is not None:
@@ -97,6 +99,17 @@ class ContactReader(Device):
             except Exception:
                 pass
             self._log("INFO", "Disconnected.")
+        self._set_status(STATUS_DISCONNECTED)
+
+    def handle_connection_lost(self) -> None:
+        """Close a dead card connection; auto-reconnect may open it again."""
+        with self._lock:
+            connection, self._connection = self._connection, None
+        if connection is not None:
+            try:
+                connection.disconnect()
+            except Exception:
+                pass
         self._set_status(STATUS_DISCONNECTED)
 
     # ── Card access used by the testing page ─────────────────────────────

@@ -53,9 +53,19 @@ class LaserController(Device):
             self._server = server
             self._running = True
             self._port = int(port)
+        self.set_desired(True)
         threading.Thread(target=self._accept_loop, daemon=True).start()
         self._set_status(STATUS_WAITING, f"Listening on port {port}")
         self._log("INFO", f"Listening on port {port} — waiting for the laser to connect.")
+
+    @property
+    def listening(self) -> bool:
+        with self._lock:
+            return self._server is not None
+
+    @property
+    def port(self) -> int:
+        return self._port
 
     def _accept_loop(self) -> None:
         while True:
@@ -121,6 +131,7 @@ class LaserController(Device):
             except OSError:
                 pass
         if not quiet:
+            self.set_desired(False)
             self._log("INFO", "Laser server stopped.")
             self._set_status(STATUS_DISCONNECTED)
 

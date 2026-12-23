@@ -33,6 +33,8 @@ class PlcController(Device):
         self._client = None
         self._lock = threading.Lock()
         self._generation = 0
+        self._address: tuple[str, int] | None = None
+        self._last_error = ""
 
     @property
     def client(self):
@@ -46,6 +48,8 @@ class PlcController(Device):
             self._set_status(STATUS_ERROR, "IP address is empty")
             self._log("ERROR", "Enter the PLC IP address first.")
             return
+        self._address = (ip, port)
+        self.set_desired(True)
         with self._lock:
             self._generation += 1
             generation = self._generation
@@ -54,6 +58,11 @@ class PlcController(Device):
         threading.Thread(
             target=self._run_connect, args=(generation, ip, port), daemon=True
         ).start()
+
+    def reconnect(self) -> None:
+        """Retry the last address after a lost connection."""
+        if self._address is not None:
+            self.connect(*self._address)
 
     def _run_connect(self, generation: int, ip: str, port: int) -> None:
         try:
@@ -68,7 +77,10 @@ class PlcController(Device):
             if cancelled:
                 return
             self._set_status(STATUS_ERROR, str(exc))
-            self._log("ERROR", f"Connection to {ip}:{port} failed: {exc}")
+            # Auto-retries must not flood the log: report a message once.
+            if str(exc) != self._last_error:
+                self._last_error = str(exc)
+                self._log("ERROR", f"Connection to {ip}:{port} failed: {exc}")
             return
 
         with self._lock:
@@ -76,10 +88,33 @@ class PlcController(Device):
                 client.close()
                 return
             self._client = client
+        self._last_error = ""
         self._set_status(STATUS_CONNECTED, f"{model} · {ip}:{port}")
         self._log("OK", f"Connected to {model} at {ip}:{port}.")
 
+    def handle_connection_lost(self) -> None:
+        """Drop a dead client but keep the operator's wish to be connected."""
+        with self._lock:
+            self._generation += 1
+            client, self._client = self._client, None
+        if client is not None:
+            client.close()
+        if self.desired:
+            self._set_status(STATUS_WAITING, "Connection lost — reconnecting…")
+            self._log("WARN", "Connection lost — reconnecting…")
+        else:
+            self._set_status(STATUS_DISCONNECTED)
+
+    def is_alive(self) -> bool:
+        """Cheap liveness check: read one always-present device."""
+        try:
+            self.read_device("DM0")
+            return True
+        except Exception:
+            return False
+
     def disconnect(self) -> None:
+        self.set_desired(False)
         with self._lock:
             self._generation += 1
             client, self._client = self._client, None

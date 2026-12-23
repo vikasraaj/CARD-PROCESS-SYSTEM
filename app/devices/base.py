@@ -29,6 +29,10 @@ class Device(QObject):
         super().__init__(parent)
         self._status = STATUS_DISCONNECTED
         self._detail = ""
+        # Operator intent: True while the device should stay up. Manual
+        # connect sets it, manual disconnect clears it, and a lost
+        # connection keeps it so the auto-connector may retry.
+        self._desired = False
 
     @property
     def status(self) -> str:
@@ -37,6 +41,22 @@ class Device(QObject):
     @property
     def detail(self) -> str:
         return self._detail
+
+    @property
+    def desired(self) -> bool:
+        return self._desired
+
+    def set_desired(self, value: bool) -> None:
+        """Record the operator's intent (True = keep this device up)."""
+        self._desired = bool(value)
+
+    def is_alive(self) -> bool:
+        """Liveness check; devices with a transport override this."""
+        return self._status == STATUS_CONNECTED
+
+    def reconnect(self) -> None:
+        """Retry the last connection; devices with an address override this."""
+        return None
 
     def _set_status(self, status: str, detail: str = "") -> None:
         self._status = status

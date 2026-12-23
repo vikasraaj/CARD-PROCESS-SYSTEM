@@ -168,6 +168,7 @@ class DevicesModesPage(QWidget):
         self._cards: list[DeviceCard] = []
         self._mode_buttons: dict[str, QPushButton] = {}
         self._build()
+        self._contact.status_changed.connect(self._on_contact_status)
 
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self) -> None:
@@ -311,6 +312,22 @@ class DevicesModesPage(QWidget):
         self._reader_combo.addItems(names)
         if current in names:
             self._reader_combo.setCurrentText(current)
+
+    def _on_contact_status(self, name: str, status: str, detail: str) -> None:
+        """Keep the dropdown in step with a self-connected reader."""
+        if status != STATUS_CONNECTED:
+            return
+        reader = self._contact.reader_name
+        if not reader:
+            return
+        if self._reader_combo.findText(reader) < 0:
+            self._reader_combo.addItem(reader)
+        self._reader_combo.setCurrentText(reader)
+
+    def selected_contact_reader(self, readers: list[str]) -> str:
+        """The reader chosen in the dropdown, if it is still attached."""
+        current = self._reader_combo.currentText().strip()
+        return current if current in readers else ""
 
     def _on_mode_changed(self, mode: str) -> None:
         btn = self._mode_buttons.get(mode)
