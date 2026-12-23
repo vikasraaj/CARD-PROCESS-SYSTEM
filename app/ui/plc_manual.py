@@ -29,6 +29,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QIntValidator
 from PyQt6.QtWidgets import (
     QButtonGroup,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -41,7 +42,7 @@ from PyQt6.QtWidgets import (
 from ..devices import STATUS_CONNECTED, PlcController
 from ..theme import set_class, set_status
 from .plc_io import OUTPUT_NAMES
-from .widgets import Card, SectionLabel, button
+from .widgets import Card, FieldColumn, SectionLabel, button
 
 #: Machine mode bit: OFF = manual, ON = automatic.
 MODE_DEVICE = "MR000"
@@ -56,6 +57,7 @@ OUTPUT_COUNT = 12
 #: Transport devices.
 POSITION_DEVICE = "DM10.L"   # actual transport position (32-bit signed)
 OFFSET_DEVICE = "DM20.L"     # transport offset (32-bit signed)
+SPEED_DEVICE = "DM30.L"      # transport step speed
 JOG_PLUS_DEVICE = "R000"
 JOG_MINUS_DEVICE = "R001"
 HOME_DEVICE = "R010"
@@ -216,57 +218,59 @@ class PlcManualPage(QWidget):
     def _build_transport_panel(self) -> QWidget:
         panel = Card("Panel")
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(12, 10, 12, 12)
+        layout.setSpacing(10)
 
-        # Row 1: actual position
-        title_row = QHBoxLayout()
-        title_row.setSpacing(8)
         title = QLabel("TRANSPORT")
         set_class(title, "PanelTitle")
-        title_row.addWidget(title)
-        title_row.addStretch(1)
-        device_label = QLabel(f"POSITION {POSITION_DEVICE}")
-        set_class(device_label, "Hint")
-        title_row.addWidget(device_label)
+        layout.addWidget(title)
+
+        # Row 1: position readout | offset | step speed
+        body = QHBoxLayout()
+        body.setSpacing(16)
+
+        readout = QFrame()
+        set_class(readout, "PositionBox")
+        readout_layout = QVBoxLayout(readout)
+        readout_layout.setContentsMargins(10, 6, 10, 6)
+        readout_layout.setSpacing(0)
+
+        position_caption = QLabel("ACTUAL POSITION · DM10.L")
+        set_class(position_caption, "Hint")
+        readout_layout.addWidget(position_caption)
+
         self._position = QLabel("--")
         set_class(self._position, "PositionValue")
-        title_row.addWidget(self._position)
-        layout.addLayout(title_row)
+        self._position.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        readout_layout.addWidget(self._position)
+        body.addWidget(readout, stretch=2)
 
-        # Row 2: offset + step speed
-        settings_row = QHBoxLayout()
-        settings_row.setSpacing(8)
-
-        offset_label = QLabel(f"OFFSET ({OFFSET_DEVICE})")
-        set_class(offset_label, "Hint")
+        offset_row = QWidget()
+        offset_layout = QHBoxLayout(offset_row)
+        offset_layout.setContentsMargins(0, 0, 0, 0)
+        offset_layout.setSpacing(6)
         self._offset_input = QLineEdit("0")
         set_class(self._offset_input, "DeviceInput")
         self._offset_input.setValidator(
             QIntValidator(-2147483648, 2147483647, self)
         )
-        self._offset_input.setMaximumWidth(160)
         self._offset_set = button("SET", "ToolButton")
         self._offset_set.clicked.connect(self._write_offset)
+        offset_layout.addWidget(self._offset_input, stretch=1)
+        offset_layout.addWidget(self._offset_set)
+        body.addWidget(FieldColumn("OFFSET · DM20.L", offset_row), stretch=1)
 
-        speed_label = QLabel("STEP SPEED")
-        set_class(speed_label, "Hint")
         self._speed_input = QLineEdit("1000")
         set_class(self._speed_input, "DeviceInput")
         self._speed_input.setValidator(QIntValidator(0, 999999, self))
-        self._speed_input.setMaximumWidth(120)
         self._speed_input.editingFinished.connect(self._speed_changed)
+        body.addWidget(FieldColumn("STEP SPEED · DM30.L", self._speed_input), stretch=1)
 
-        settings_row.addWidget(offset_label)
-        settings_row.addWidget(self._offset_input)
-        settings_row.addWidget(self._offset_set)
-        settings_row.addSpacing(18)
-        settings_row.addWidget(speed_label)
-        settings_row.addWidget(self._speed_input)
-        settings_row.addStretch(1)
-        layout.addLayout(settings_row)
+        layout.addLayout(body)
 
-        # Row 3: jog / home / step
+        # Row 2: jog / home / step
         jog_row = QHBoxLayout()
         jog_row.setSpacing(8)
         self._jog_minus = button("JOG -", "ManualButton")
@@ -274,8 +278,8 @@ class PlcManualPage(QWidget):
         self._home = button("TRANSPORT HOME", "ManualButton")
         self._step = button("STEP", "ManualButton")
         for widget in (self._jog_minus, self._jog_plus, self._home, self._step):
-            jog_row.addWidget(widget)
-        jog_row.addStretch(1)
+            widget.setMinimumHeight(32)
+            jog_row.addWidget(widget, stretch=1)
         layout.addLayout(jog_row)
 
         # Jog is momentary (ON while held); HOME / STEP are 0.4 s pulses.
@@ -308,12 +312,19 @@ class PlcManualPage(QWidget):
         )
 
     def _speed_changed(self) -> None:
-        """Keep the transport step speed (not yet mapped to a PLC device)."""
+        """Write the transport step speed to the PLC when it changed."""
         text = self._speed_input.text().strip()
         try:
-            self._step_speed = int(text)
+            value = int(text)
         except ValueError:
             return
+        if value == self._step_speed:
+            return
+        self._step_speed = value
+        self._queue_write(SPEED_DEVICE, value)
+        self.log_message.emit(
+            "INFO", f"Transport step speed set to {value} ({SPEED_DEVICE})."
+        )
 
     # ── Mode switch ──────────────────────────────────────────────────────
     def _on_mode_clicked(self, label: str) -> None:

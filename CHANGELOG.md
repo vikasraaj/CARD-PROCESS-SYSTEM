@@ -7,6 +7,15 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-24
+
+### Changed
+
+- Transport step speed is written to `DM30.L` when it changes.
+- Transport section redesigned for clarity: a prominent position readout
+  box, captioned OFFSET / STEP SPEED fields, and full-width jog / home /
+  step buttons.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

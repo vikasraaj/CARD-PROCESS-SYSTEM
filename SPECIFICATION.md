@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.7.0 · Platform: Windows · Status: first window implemented
+Version: 0.7.1 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -248,7 +248,7 @@ PLC program drives the real outputs from them):
 |---|---|---|
 | POSITION (display) | `DM10.L` | Actual transport position, read live (32-bit signed) |
 | OFFSET (editable) + SET | `DM20.L` | Writes the entered 32-bit offset |
-| STEP SPEED (editable) | — | Kept in the application (no PLC device assigned yet) |
+| STEP SPEED (editable) | `DM30.L` | Writes the entered speed when it changes |
 | JOG - | `R001` | Momentary: ON while held, OFF on release |
 | JOG + | `R000` | Momentary: ON while held, OFF on release |
 | TRANSPORT HOME | `R010` | 0.4 s pulse |
