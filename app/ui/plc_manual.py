@@ -1,7 +1,7 @@
 """PLC Manual Control page: 12 output buttons with their signal names.
 
 Each button toggles one output, OUT17-OUT28.  The manual control bits on
-the PLC are MR200-MR211 (the PLC program drives the real outputs from
+the PLC are R200-R211 (the PLC program drives the real outputs from
 them).  The signal name (metadata) sits over the button; the button text
 shows the point and its state.
 
@@ -31,8 +31,8 @@ from ..theme import set_class, set_status
 from .plc_io import OUTPUT_NAMES
 from .widgets import SectionLabel, button
 
-#: Manual control bits: OUT17-OUT28 are driven by MR200-MR211.
-BASE_PREFIX = "MR"
+#: Manual control bits: OUT17-OUT28 are driven by R200-R211.
+BASE_PREFIX = "R"
 BASE_ADDRESS = 200
 BASE_DEVICE = f"{BASE_PREFIX}{BASE_ADDRESS}"
 BASE_OUTPUT_NUMBER = 17

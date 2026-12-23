@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.3.1 · Platform: Windows · Status: first window implemented
+Version: 0.3.2 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -226,7 +226,7 @@ CMD:80CA00004600
 ### 5.4 PLC MANUAL CONTROL
 
 12 buttons for OUT17–OUT28, with the signal name shown over each button.
-The manual control bits on the PLC are `MR200`–`MR211` respectively (the
+The manual control bits on the PLC are `R200`–`R211` respectively (the
 PLC program drives the real outputs from them):
 
 - A button toggles its bit ON/OFF (written to the PLC on a worker thread;

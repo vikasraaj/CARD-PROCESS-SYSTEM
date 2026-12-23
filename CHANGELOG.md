@@ -7,6 +7,12 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
+### Fixed
+
+- PLC MANUAL CONTROL: the manual bits are `R200`–`R211` (not `MR200`–`MR211`).
+
 ## [0.3.1] - 2026-12-24
 
 ### Changed
