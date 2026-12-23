@@ -161,3 +161,18 @@ class NfcReader(Device):
         uid_len = max(0, response[0] - 6)
         uid = response[6:6 + uid_len]
         return uid.hex().upper() if uid else None
+
+    def beep(self) -> bool:
+        """Trigger the reader buzzer (0xF0 0x01). True on success."""
+        response = self.send_command(0xF0, 0x01)
+        return bool(response) and len(response) >= 5 and response[3] == 0x00 and response[4] == 0x00
+
+    def reader_info(self) -> str | None:
+        """Reader information string (0xF0 0x00), or None on failure."""
+        response = self.send_command(0xF0, 0x00)
+        if not response or len(response) < 6 or response[3] != 0x00 or response[4] != 0x00:
+            return None
+        if len(response) >= 22:
+            serial = (response[19] << 16) | (response[20] << 8) | response[21]
+            return f"RRHFOEM04 · S/N {serial:05d}"
+        return "RRHFOEM04"

@@ -122,6 +122,9 @@ class TestingPage(QWidget):
         upper.addWidget(self._build_laser_panel(), stretch=2)
         root.addLayout(upper)
 
+        # ── Quick device actions (like the Config window's test panels) ──
+        root.addWidget(self._build_quick_actions())
+
         # ── Control row ──────────────────────────────────────────────────
         root.addWidget(self._build_controls())
 
@@ -216,6 +219,78 @@ class TestingPage(QWidget):
             self._laser_send.setEnabled
         )
         return panel
+
+    # ── Quick device actions ────────────────────────────────────────────
+    def _build_quick_actions(self) -> QWidget:
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        label = QLabel("QUICK TEST")
+        set_class(label, "PanelTitle")
+        layout.addWidget(label)
+
+        specs = [
+            ("NFC SCAN", self._nfc_scan_action),
+            ("NFC BEEP", self._nfc_beep_action),
+            ("NFC INFO", self._nfc_info_action),
+            ("CONTACT ATR", self._contact_atr_action),
+            ("CONTACT READERS", self._contact_list_action),
+            ("PLC READ", self._plc_read_action),
+        ]
+        for text, slot in specs:
+            btn = button(text, "ToolButton")
+            btn.clicked.connect(slot)
+            layout.addWidget(btn)
+        layout.addStretch(1)
+        return row
+
+    def _run_action(self, fn) -> None:
+        """Run one device action off the GUI thread (it emits log rows)."""
+        threading.Thread(target=fn, daemon=True).start()
+
+    def _nfc_scan_action(self) -> None:
+        self._run_action(self._test_nfc)
+
+    def _nfc_beep_action(self) -> None:
+        def task() -> None:
+            ok = self._devices["NFC READER"].beep()
+            self._row.emit(
+                self._now(), "NFC READER", "BEEP",
+                "buzzer OK" if ok else "no response",
+                "OK" if ok else "ERROR",
+            )
+        self._run_action(task)
+
+    def _nfc_info_action(self) -> None:
+        def task() -> None:
+            info = self._devices["NFC READER"].reader_info()
+            self._row.emit(
+                self._now(), "NFC READER", "READER INFO",
+                info or "no response",
+                "OK" if info else "ERROR",
+            )
+        self._run_action(task)
+
+    def _contact_atr_action(self) -> None:
+        self._run_action(self._test_contact)
+
+    def _contact_list_action(self) -> None:
+        def task() -> None:
+            names = ContactReader.list_readers()
+            response = f"{len(names)} reader(s)" if names else "none found"
+            if names:
+                response += ": " + "; ".join(names)
+            self._row.emit(
+                self._now(), "CONTACT READER", "LIST READERS", response,
+                "OK" if names else "INFO",
+            )
+        self._run_action(task)
+
+    def _plc_read_action(self) -> None:
+        device = self._plc_device.text().strip() or DEFAULT_PLC_DEVICE
+        self._run_action(lambda: self._test_plc(device))
 
     # ── Controls ────────────────────────────────────────────────────────
     def _build_controls(self) -> QWidget:
