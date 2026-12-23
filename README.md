@@ -49,6 +49,7 @@ Start-Process .\dist\CardProcessSystem.exe -ArgumentList "--smoke-test" -Wait -P
 main.py                     entry point (splash -> window)
 CardProcessSystem.spec      PyInstaller build spec (single-file EXE)
 build.bat                   builds dist\CardProcessSystem.exe
+requirements.txt            Python dependencies (PyQt6, pyscard)
 assets/
   techware_logo.jpg         splash logo
   app_icon.ico              EXE and window icon
@@ -102,9 +103,37 @@ app/
 
 The code follows SOLID: every device implements the `Device` abstraction,
 pages depend on signals instead of concrete widgets, and each module owns a
-single responsibility (hardware, state, styling, layout). New hardware is a
-new `Device` subclass; new pages are new widgets registered in
-`main_window.py`.
+single responsibility (hardware, state, styling, layout).
+
+Extending it:
+
+- **New hardware** → a new `Device` subclass in `app/devices/` (connect on a
+  worker thread, report through `status_changed` / `logged`), then add it to
+  `app/devices/__init__.py` and to the page that shows it.
+- **New page** → a new widget in `app/ui/`, registered in `TAB_TITLES` and the
+  page stack in `main_window.py`.
+- **New styling** → palette/stylesheet only, in `app/theme.py`.
+
+## Sharing with a contributor
+
+1. On GitHub: repo → **Settings → Collaborators and teams → Add people**
+   (needed for a private repo; also lets them push to a public one).
+2. They clone and set up:
+   ```bash
+   git clone https://github.com/vikasraaj/CARD-PROCESS-SYSTEM.git
+   cd CARD-PROCESS-SYSTEM
+   pip install -r requirements.txt
+   python main.py
+   ```
+3. Workflow:
+   ```bash
+   git pull
+   git checkout -b feature/my-change
+   git add -A
+   git commit -m "describe the change"
+   git push -u origin feature/my-change
+   ```
+   Then open a Pull Request on GitHub for review before it lands on `main`.
 
 ## Git workflow
 
