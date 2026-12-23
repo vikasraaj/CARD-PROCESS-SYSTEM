@@ -16,10 +16,21 @@ NFC reader.
 python main.py
 ```
 
+## Build the EXE
+
+Double-click `build.bat` (or run
+`python -m PyInstaller --noconfirm --clean CardProcessSystem.spec`).
+
+Output: `dist\CardProcessSystem.exe` — one file containing Python, PyQt6,
+pyscard and the vendored `keyence_kv` package. Copy that single file to the
+target PC and run it; no Python installation is needed there.
+
 ## Structure
 
 ```
 main.py                     entry point
+CardProcessSystem.spec      PyInstaller build spec (single-file EXE)
+build.bat                   builds dist\CardProcessSystem.exe
 app/
   state.py                  operator selections (mode, speed, machine state) + signals
   theme.py                  single palette + QSS stylesheet
