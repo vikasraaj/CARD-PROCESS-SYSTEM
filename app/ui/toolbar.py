@@ -1,0 +1,99 @@
+"""Machine toolbar: INITIALIZE / START / PAUSE / FINAL / RESET + speed.
+
+The toolbar is self-contained: it owns the button enable matrix for the
+current machine state and emits intent signals.  It never calls the window
+or the devices directly (dependency inversion).
+"""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+)
+
+from ..state import (
+    MACHINE_FINISHED,
+    MACHINE_IDLE,
+    MACHINE_PAUSED,
+    MACHINE_READY,
+    MACHINE_RUNNING,
+)
+from ..theme import set_class
+from .widgets import button
+
+#: Which toolbar buttons are enabled in each machine state.
+_ENABLED = {
+    MACHINE_IDLE:     {"initialize", "reset"},
+    MACHINE_READY:    {"initialize", "start", "final", "reset"},
+    MACHINE_RUNNING:  {"pause", "final"},
+    MACHINE_PAUSED:   {"start", "final", "reset"},
+    MACHINE_FINISHED: {"initialize", "reset"},
+}
+
+
+class Toolbar(QFrame):
+    initialize_requested = pyqtSignal()
+    start_requested = pyqtSignal()
+    pause_requested = pyqtSignal()
+    final_requested = pyqtSignal()
+    reset_requested = pyqtSignal()
+    speed_changed = pyqtSignal(int)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        set_class(self, "Toolbar")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 10, 0, 12)
+        layout.setSpacing(10)
+
+        self._buttons: dict[str, QPushButton] = {}
+        specs = [
+            ("initialize", "INITIALIZE", self.initialize_requested, False),
+            ("start", "START", self.start_requested, True),
+            ("pause", "PAUSE", self.pause_requested, False),
+            ("final", "FINAL", self.final_requested, False),
+            ("reset", "RESET", self.reset_requested, False),
+        ]
+        for key, text, signal, accent in specs:
+            btn = button(text, "ToolButton")
+            if accent:
+                btn.setProperty("accent", True)
+            btn.clicked.connect(signal)
+            layout.addWidget(btn, stretch=1)
+            self._buttons[key] = btn
+
+        # ── SPEED box ───────────────────────────────────────────────────
+        speed_box = QFrame()
+        set_class(speed_box, "SpeedBox")
+        speed_layout = QHBoxLayout(speed_box)
+        speed_layout.setContentsMargins(12, 4, 8, 4)
+        speed_layout.setSpacing(8)
+
+        speed_label = QLabel("SPEED :")
+        self._speed_input = QSpinBox()
+        set_class(self._speed_input, "SpeedInput")
+        self._speed_input.setRange(0, 9999)
+        self._speed_input.setValue(1000)
+        self._speed_input.setButtonSymbols(
+            QAbstractSpinBox.ButtonSymbols.NoButtons
+        )
+        self._speed_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._speed_input.valueChanged.connect(self.speed_changed)
+
+        speed_layout.addWidget(speed_label)
+        speed_layout.addWidget(self._speed_input, stretch=1)
+        layout.addWidget(speed_box, stretch=1)
+
+    def speed(self) -> int:
+        return self._speed_input.value()
+
+    def apply_state(self, machine_state: str) -> None:
+        enabled = _ENABLED.get(machine_state, set())
+        for key, btn in self._buttons.items():
+            btn.setEnabled(key in enabled)

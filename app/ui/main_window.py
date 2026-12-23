@@ -1,0 +1,158 @@
+"""Main application window.
+
+Assembles the tab bar, machine toolbar, page stack and errors panel, and
+wires the device layer to them.  This is the composition root of the UI:
+pages and widgets stay unaware of each other.
+"""
+
+from __future__ import annotations
+
+from PyQt6.QtWidgets import (
+    QApplication,
+    QMainWindow,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..devices import (
+    ContactReader,
+    LaserController,
+    NfcReader,
+    PlcController,
+)
+from ..state import (
+    APP_NAME,
+    MACHINE_FINISHED,
+    MACHINE_IDLE,
+    MACHINE_PAUSED,
+    MACHINE_READY,
+    MACHINE_RUNNING,
+    AppState,
+)
+from .devices_modes import DevicesModesPage
+from .error_panel import ErrorPanel
+from .placeholder import PlaceholderPage
+from .tab_bar import TabBar
+from .toolbar import Toolbar
+
+TAB_TITLES = [
+    "DEVICES & MODES",
+    "DEVICES TESTING",
+    "PLC INPUT & OUTPUT",
+    "PLC MANUAL CONTROL",
+    "PLC CONTROL",
+    "CONTROLS",
+    "PRODUCTION",
+]
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle(APP_NAME)
+
+        self._state = AppState(self)
+        self._plc = PlcController(self)
+        self._laser = LaserController(self)
+        self._nfc = NfcReader(self)
+        self._contact = ContactReader(self)
+        self._devices = [self._plc, self._laser, self._nfc, self._contact]
+
+        self._build()
+        self._wire()
+
+        screen = self.screen() or QApplication.primaryScreen()
+        available = screen.availableGeometry() if screen is not None else None
+        min_w, min_h = 1100, 700
+        start_w, start_h = 1366, 860
+        if available is not None:
+            min_w = min(min_w, max(1, available.width() - 16))
+            min_h = min(min_h, max(1, available.height() - 16))
+            start_w = min(start_w, available.width())
+            start_h = min(start_h, available.height())
+        self.setMinimumSize(min_w, min_h)
+        self.resize(start_w, start_h)
+
+    # ── Build ─────────────────────────────────────────────────────────────
+    def _build(self) -> None:
+        central = QWidget()
+        central.setObjectName("CentralWidget")
+        self.setCentralWidget(central)
+
+        root = QVBoxLayout(central)
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(10)
+
+        self._tab_bar = TabBar(TAB_TITLES)
+        root.addWidget(self._tab_bar)
+
+        self._toolbar = Toolbar()
+        root.addWidget(self._toolbar)
+
+        self._stack = QStackedWidget()
+        self._devices_page = DevicesModesPage(
+            self._state, self._plc, self._laser, self._nfc, self._contact
+        )
+        self._stack.addWidget(self._devices_page)
+        for title in TAB_TITLES[1:]:
+            self._stack.addWidget(PlaceholderPage(title))
+        root.addWidget(self._stack, stretch=1)
+
+        self._errors = ErrorPanel()
+        root.addWidget(self._errors)
+
+    # ── Wiring ────────────────────────────────────────────────────────────
+    def _wire(self) -> None:
+        self._tab_bar.tab_changed.connect(self._stack.setCurrentIndex)
+
+        self._toolbar.initialize_requested.connect(self._on_initialize)
+        self._toolbar.start_requested.connect(self._on_start)
+        self._toolbar.pause_requested.connect(self._on_pause)
+        self._toolbar.final_requested.connect(self._on_final)
+        self._toolbar.reset_requested.connect(self._on_reset)
+        self._toolbar.speed_changed.connect(self._state.set_speed)
+
+        self._state.machine_state_changed.connect(self._on_machine_state)
+        self._state.mode_changed.connect(
+            lambda mode: self._errors.add("INFO", f"Working mode: {mode}")
+        )
+
+        for device in self._devices:
+            device.logged.connect(self._errors.add)
+        self._devices_page.log_message.connect(self._errors.add)
+
+        self._toolbar.apply_state(self._state.machine_state)
+        self._errors.add("INFO", f"{APP_NAME} ready.")
+
+    # ── Toolbar actions ──────────────────────────────────────────────────
+    def _on_initialize(self) -> None:
+        self._errors.add("INFO", "INITIALIZE requested — connecting devices.")
+        self._devices_page.connect_all()
+        self._state.set_machine_state(MACHINE_READY)
+
+    def _on_start(self) -> None:
+        self._errors.add("INFO", f"START requested. Mode: {self._state.mode}.")
+        self._state.set_machine_state(MACHINE_RUNNING)
+
+    def _on_pause(self) -> None:
+        self._errors.add("WARN", "PAUSE requested.")
+        self._state.set_machine_state(MACHINE_PAUSED)
+
+    def _on_final(self) -> None:
+        self._errors.add("INFO", "FINAL requested.")
+        self._state.set_machine_state(MACHINE_FINISHED)
+
+    def _on_reset(self) -> None:
+        self._errors.add("INFO", "RESET requested.")
+        self._state.set_machine_state(MACHINE_IDLE)
+
+    def _on_machine_state(self, machine_state: str) -> None:
+        self._toolbar.apply_state(machine_state)
+        self._errors.add("INFO", f"Machine state: {machine_state}")
+
+    # ── Lifecycle ─────────────────────────────────────────────────────────
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        for device in self._devices:
+            device.disconnect()
+        super().closeEvent(event)

@@ -1,17 +1,66 @@
 # CARD-PROCESS-SYSTEM
 
-Software project managed with Git.
+Industrial card personalisation station. One operator window drives the
+Keyence KV PLC, the laser controller, the contact smart-card reader and the
+NFC reader.
 
-## Getting started
+## Requirements
+
+- Python 3.12+
+- Windows (PC/SC readers, laser software)
+- `pip install -r requirements.txt`
+
+## Run
 
 ```bash
-git status          # see changes
-git add <files>     # stage changes
-git commit -m "..." # save a snapshot
-git log --oneline   # history
+python main.py
 ```
 
-## Conventions
+## Structure
 
-- Default branch: `main`
-- Keep secrets out of the repo (see `.gitignore`); commit `.env.example`, never `.env`.
+```
+main.py                     entry point
+app/
+  state.py                  operator selections (mode, speed, machine state) + signals
+  theme.py                  single palette + QSS stylesheet
+  devices/                  hardware layer, one module per device
+    base.py                 Device abstraction (status/log signals)
+    plc.py                  PLC CONTROLLER  (Keyence KV Host Link, keyence_kv)
+    laser.py                LASER CONTROLLER (TCP server the laser dials into)
+    nfc.py                  NFC READER      (RapidRadio RRHFOEM04 over TCP)
+    contact.py              CONTACT READER  (PC/SC via pyscard)
+  ui/
+    main_window.py          window assembly (composition root)
+    tab_bar.py              segmented page tabs
+    toolbar.py              INITIALIZE / START / PAUSE / FINAL / RESET + speed
+    devices_modes.py        first page: device cards + working modes
+    error_panel.py          shared errors/log panel
+    placeholder.py          pages not implemented yet
+    widgets.py              shared small widgets
+keyence_kv/                 vendored Keyence KV Host Link client
+```
+
+## Hardware defaults
+
+| Device | Address | Notes |
+|---|---|---|
+| PLC CONTROLLER | `192.168.0.10:8501` | This PC connects out (Host Link TCP) |
+| LASER CONTROLLER | port `1000` | Laser software connects to this PC |
+| NFC READER | `192.168.1.200:9090` | This PC connects out |
+| CONTACT READER | any PC/SC reader | Selected from the dropdown |
+
+## Design
+
+The code follows SOLID: every device implements the `Device` abstraction,
+pages depend on signals instead of concrete widgets, and each module owns a
+single responsibility (hardware, state, styling, layout). New hardware is a
+new `Device` subclass; new pages are new widgets registered in
+`main_window.py`.
+
+## Git workflow
+
+```bash
+git add -A
+git commit -m "message"
+git push
+```
