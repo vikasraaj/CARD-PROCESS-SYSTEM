@@ -24,6 +24,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -37,6 +38,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..apdu import APDUScript, APDUScriptRunner
 from ..devices import (
     STATUS_CONNECTED,
     ContactReader,
@@ -89,6 +91,7 @@ class TestingPage(QWidget):
         self._rows = 0
         self._ok = 0
         self._errors = 0
+        self._apdu_script: APDUScript | None = None
 
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -124,6 +127,9 @@ class TestingPage(QWidget):
 
         # ── Quick device actions (like the Config window's test panels) ──
         root.addWidget(self._build_quick_actions())
+
+        # ── ATR test with an optional APDU script ────────────────────────
+        root.addWidget(self._build_contact_script_row())
 
         # ── Control row ──────────────────────────────────────────────────
         root.addWidget(self._build_controls())
@@ -235,7 +241,6 @@ class TestingPage(QWidget):
             ("NFC SCAN", self._nfc_scan_action),
             ("NFC BEEP", self._nfc_beep_action),
             ("NFC INFO", self._nfc_info_action),
-            ("CONTACT ATR", self._contact_atr_action),
             ("CONTACT READERS", self._contact_list_action),
             ("PLC READ", self._plc_read_action),
         ]
@@ -275,6 +280,100 @@ class TestingPage(QWidget):
 
     def _contact_atr_action(self) -> None:
         self._run_action(self._test_contact)
+
+    # ── ATR test with an optional APDU script ───────────────────────────
+    def _build_contact_script_row(self) -> QWidget:
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        label = QLabel("ATR TEST SCRIPT")
+        set_class(label, "PanelTitle")
+        layout.addWidget(label)
+
+        self._script_field = QLineEdit()
+        set_class(self._script_field, "DeviceInput")
+        self._script_field.setReadOnly(True)
+        self._script_field.setPlaceholderText("No APDU script — ATR only")
+        layout.addWidget(self._script_field, stretch=1)
+
+        load_btn = button("LOAD SCRIPT", "ToolButton")
+        load_btn.clicked.connect(self._load_script)
+        layout.addWidget(load_btn)
+
+        clear_btn = button("CLEAR", "ToolButton")
+        clear_btn.clicked.connect(self._clear_script)
+        layout.addWidget(clear_btn)
+
+        atr_btn = button("ATR TEST", "ToolButton")
+        atr_btn.clicked.connect(self._atr_test_action)
+        layout.addWidget(atr_btn)
+        return row
+
+    def _load_script(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select APDU script",
+            "",
+            "APDU scripts (*.txt *.apdu);;All files (*)",
+        )
+        if not path:
+            return
+        try:
+            script = APDUScript.load(path)
+        except Exception as exc:
+            self.log_message.emit("ERROR", f"APDU script could not be loaded: {exc}")
+            return
+        self._apdu_script = script
+        self._script_field.setText(path)
+        self._script_field.setToolTip(path)
+        self.log_message.emit(
+            "INFO", f"APDU script loaded: {script.name} ({len(script)} steps)."
+        )
+
+    def _clear_script(self) -> None:
+        self._apdu_script = None
+        self._script_field.clear()
+        self._script_field.setToolTip("")
+
+    def _atr_test_action(self) -> None:
+        """Read the ATR, then run the loaded APDU script (if any) against the card."""
+        def task() -> None:
+            contact = self._devices["CONTACT READER"]
+            atr = contact.get_atr()
+            if not atr:
+                self._row.emit(self._now(), "CONTACT READER", "GET ATR", "no card", "INFO")
+                return
+            self._row.emit(self._now(), "CONTACT READER", "ATR", atr, "OK")
+
+            script = self._apdu_script
+            if script is None:
+                return
+            connection = contact.connection
+            if connection is None:
+                self._row.emit(
+                    self._now(), "CONTACT READER", "RUN SCRIPT",
+                    "no card connection", "ERROR",
+                )
+                return
+
+            runner = APDUScriptRunner()
+            for result in runner.iter_steps(connection, script):
+                if result.apdu_hex:
+                    command = f"{result.label.split(' ')[0]} {result.apdu_hex}"
+                    response = result.response_hex or "(none)"
+                    response += f"  SW {result.status_word}"
+                    if result.note:
+                        response += f"  [{result.note}]"
+                else:
+                    command = "VALIDATE"
+                    response = result.note
+                self._row.emit(
+                    self._now(), "CONTACT READER", command, response,
+                    "OK" if result.ok else "ERROR",
+                )
+        self._run_action(task)
 
     def _contact_list_action(self) -> None:
         def task() -> None:
@@ -335,7 +434,7 @@ class TestingPage(QWidget):
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setAlternatingRowColors(True)
         table.setShowGrid(True)
-        table.setMinimumHeight(220)
+        table.setMinimumHeight(160)
 
         header = table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)

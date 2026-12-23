@@ -41,6 +41,12 @@ class ContactReader(Device):
     def reader_name(self) -> str:
         return self._reader_name
 
+    @property
+    def connection(self):
+        """The open pyscard CardConnection, or None."""
+        with self._lock:
+            return self._connection
+
     # ── Connection ───────────────────────────────────────────────────────
     def connect(self, reader_name: str) -> None:  # noqa: A003
         if not reader_name:
