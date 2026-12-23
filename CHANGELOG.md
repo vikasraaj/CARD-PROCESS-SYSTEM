@@ -7,6 +7,15 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+### Added
+
+- PLC MANUAL CONTROL page: 16 ON/OFF buttons for OUT17–OUT32
+  (`R33100`–`R33115`) with the signal name over each button, ALL OFF, live
+  state sync from the PLC, writes on a worker thread, and everything
+  disabled while the PLC is disconnected.
+
 ## [0.2.1] - 2026-12-23
 
 ### Changed

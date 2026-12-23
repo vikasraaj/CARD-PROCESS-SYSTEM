@@ -434,6 +434,32 @@ QPushButton[class="IoBankButton"]:checked {
     color: $accent;
 }
 
+QPushButton[class="ManualButton"] {
+    background: $panel;
+    border: 2px solid $border;
+    padding: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    min-height: 24px;
+}
+
+QPushButton[class="ManualButton"]:hover {
+    background: $button_hover;
+}
+
+QPushButton[class="ManualButton"]:checked {
+    background: $connected_soft;
+    border-color: $connected;
+    color: $connected;
+}
+
+QPushButton[class="ManualButton"]:disabled {
+    color: $disabled_text;
+    border-color: $border_soft;
+    background: $disabled_bg;
+}
+
 /* ── Errors / log panel ────────────────────────────────────────────────── */
 
 QFrame[class="Panel"] {

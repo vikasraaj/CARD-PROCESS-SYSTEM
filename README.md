@@ -49,7 +49,9 @@ Start-Process .\dist\CardProcessSystem.exe -ArgumentList "--smoke-test" -Wait -P
 |---|---|
 | DEVICES & MODES | Device cards (connect/disconnect), mode selector |
 | DEVICES TESTING | Module test runs, quick device tests, laser print test, ATR test with APDU script |
-| PLC INPUT & OUTPUT, PLC MANUAL CONTROL, PLC CONTROL, CONTROLS, PRODUCTION | Placeholder pages |
+| PLC INPUT & OUTPUT | 32 inputs + 32 outputs with named indicators, live polling |
+| PLC MANUAL CONTROL | 16 manual output buttons (OUT17–OUT32) with names, ALL OFF |
+| PLC CONTROL, CONTROLS, PRODUCTION | Placeholder pages |
 
 ## Structure
 

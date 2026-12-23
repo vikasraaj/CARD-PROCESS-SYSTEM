@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.2.1 · Platform: Windows · Status: first window implemented
+Version: 0.3.0 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -223,10 +223,23 @@ CMD:80CA00004600
 - Read errors go to the LOGS panel once per distinct message.
 - Summary shows `ON x / 32` and the device addresses being read.
 
-### 5.4 Placeholder pages
+### 5.4 PLC MANUAL CONTROL
 
-PLC MANUAL CONTROL, PLC CONTROL, CONTROLS, PRODUCTION show a consistent
-"will be implemented" panel until built.
+16 buttons for the second output group, OUT17–OUT32 (`R33100`–`R33115`),
+with the signal name shown over each button:
+
+- A button toggles its output ON/OFF (written to the PLC on a worker
+  thread; newest request per bit wins).
+- Button state follows the real PLC outputs (polled every 400 ms while the
+  page is visible); a bit with a write in flight is not overwritten.
+- **ALL OFF** switches all 16 outputs off.
+- Everything is disabled while the PLC is not connected; write failures go
+  to the LOGS panel.
+
+### 5.5 Placeholder pages
+
+PLC CONTROL, CONTROLS, PRODUCTION show a consistent "will be implemented"
+panel until built.
 
 ---
 

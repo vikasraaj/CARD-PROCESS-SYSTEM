@@ -36,6 +36,7 @@ from .devices_modes import DevicesModesPage
 from .log_panel import LogPanel
 from .placeholder import PlaceholderPage
 from .plc_io import PlcIoPage
+from .plc_manual import PlcManualPage
 from .tab_bar import TabBar
 from .testing import TestingPage
 from .toolbar import Toolbar
@@ -106,7 +107,9 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(self._testing_page)
         self._plc_io_page = PlcIoPage(self._plc)
         self._stack.addWidget(self._plc_io_page)
-        for title in TAB_TITLES[3:]:
+        self._plc_manual_page = PlcManualPage(self._plc)
+        self._stack.addWidget(self._plc_manual_page)
+        for title in TAB_TITLES[4:]:
             self._stack.addWidget(PlaceholderPage(title))
         root.addWidget(self._stack, stretch=1)
 
@@ -137,6 +140,7 @@ class MainWindow(QMainWindow):
         self._devices_page.log_message.connect(self._logs.add)
         self._testing_page.log_message.connect(self._logs.add)
         self._plc_io_page.log_message.connect(self._logs.add)
+        self._plc_manual_page.log_message.connect(self._logs.add)
 
         self._toolbar.apply_state(self._state.machine_state)
         self._logs.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
