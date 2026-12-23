@@ -21,6 +21,7 @@ from ..devices import (
     NfcReader,
     PlcController,
 )
+from ..mode_lamps import ModeLampController
 from ..state import (
     APP_NAME,
     MACHINE_FINISHED,
@@ -60,6 +61,7 @@ class MainWindow(QMainWindow):
         self._nfc = NfcReader(self)
         self._contact = ContactReader(self)
         self._devices = [self._plc, self._laser, self._nfc, self._contact]
+        self._mode_lamps = ModeLampController(self._plc, self._state, self)
 
         self._build()
         self._wire()
@@ -124,6 +126,9 @@ class MainWindow(QMainWindow):
         self._state.machine_state_changed.connect(self._on_machine_state)
         self._state.mode_changed.connect(
             lambda mode: self._errors.add("INFO", f"Working mode: {mode}")
+        )
+        self._mode_lamps.failed.connect(
+            lambda message: self._errors.add("ERROR", message)
         )
 
         for device in self._devices:
