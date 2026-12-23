@@ -3,9 +3,13 @@
 The two banks are shown one at a time with the INPUT / OUTPUT buttons, so the
 page stays readable on any screen size.
 
-The bits are read from the connected PLC every ``POLL_INTERVAL_MS``. Change
-``INPUT_BASE_DEVICE`` / ``OUTPUT_BASE_DEVICE`` below to match the machine's
-PLC memory map; each bank reads 32 consecutive bit devices from its base.
+Memory map (16 bits per group, two groups per bank):
+
+    IN 1-16   R30000-R30015      OUT 1-16   R30100-R30115
+    IN 17-32  R33000-R33015      OUT 17-32  R33100-R33115
+
+The visible bank is polled continuously while this page is shown (there is no
+rate or usage limit; the KV client serialises concurrent requests safely).
 """
 
 from __future__ import annotations
@@ -29,12 +33,13 @@ from ..devices import STATUS_CONNECTED, PlcController
 from ..theme import set_class, set_flag, set_status
 from .widgets import SectionLabel
 
-#: PLC memory map: 32 consecutive bits from each base device.
-INPUT_BASE_DEVICE = "R0000"
-OUTPUT_BASE_DEVICE = "R0100"
-IO_COUNT = 32
+#: PLC memory map: two groups of 16 consecutive bits per bank.
+BITS_PER_GROUP = 16
+INPUT_DEVICES = ("R30000", "R33000")   # IN 1-16, IN 17-32
+OUTPUT_DEVICES = ("R30100", "R33100")  # OUT 1-16, OUT 17-32
+IO_COUNT = BITS_PER_GROUP * 2
 
-POLL_INTERVAL_MS = 700
+POLL_INTERVAL_MS = 400
 COLUMNS = 8
 
 
@@ -197,22 +202,28 @@ class PlcIoPage(QWidget):
         return self.BANKS[self._stack.currentIndex()]
 
     def _base_device(self, bank: str) -> str:
-        return INPUT_BASE_DEVICE if bank == "INPUT" else OUTPUT_BASE_DEVICE
+        devices = INPUT_DEVICES if bank == "INPUT" else OUTPUT_DEVICES
+        return " + ".join(devices)
 
     # ── Polling ──────────────────────────────────────────────────────────
     def _poll(self) -> None:
+        """Poll only while this page is actually on screen."""
         if self._busy or self._plc.status != STATUS_CONNECTED:
             return
+        if not self.isVisible() or self.window().isMinimized():
+            return
         bank = self._current_bank()
-        device = self._base_device(bank)
+        devices = INPUT_DEVICES if bank == "INPUT" else OUTPUT_DEVICES
         self._busy = True
         threading.Thread(
-            target=self._read, args=(bank, device), daemon=True
+            target=self._read, args=(bank, devices), daemon=True
         ).start()
 
-    def _read(self, bank: str, device: str) -> None:
+    def _read(self, bank: str, devices: tuple[str, ...]) -> None:
+        bits: list[bool] = []
         try:
-            bits = self._plc.read_bits(device, IO_COUNT)
+            for device in devices:
+                bits.extend(self._plc.read_bits(device, BITS_PER_GROUP))
         except Exception as exc:
             self._bits_ready.emit(bank, str(exc))
             return
@@ -249,5 +260,5 @@ class PlcIoPage(QWidget):
         io_bank = self._banks[bank]
         self._counter.setText(f"ON {io_bank.on_count} / {IO_COUNT}")
         self._address.setText(
-            f"{'INPUT' if bank == 'INPUT' else 'OUTPUT'} DEVICE: {self._base_device(bank)}"
+            f"{'INPUT' if bank == 'INPUT' else 'OUTPUT'} DEVICES: {self._base_device(bank)}"
         )
