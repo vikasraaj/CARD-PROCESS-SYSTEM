@@ -414,6 +414,14 @@ QLabel[class="IoName"] {
     font-weight: 700;
 }
 
+QLabel[class="PositionValue"] {
+    font-family: Consolas;
+    font-size: 20px;
+    font-weight: 700;
+    color: $accent;
+    min-width: 120px;
+}
+
 QPushButton[class="IoBankButton"] {
     background: $panel;
     border: 2px solid $border;

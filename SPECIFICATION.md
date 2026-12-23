@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.6.0 · Platform: Windows · Status: first window implemented
+Version: 0.7.0 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -241,6 +241,21 @@ PLC program drives the real outputs from them):
 - Output buttons and ALL OFF are enabled only when the PLC is connected
   **and** the machine is in MANUAL mode (safety interlock).
 - Write failures go to the LOGS panel.
+
+**Transport panel** (under the output buttons):
+
+| Control | PLC device | Behaviour |
+|---|---|---|
+| POSITION (display) | `DM10.L` | Actual transport position, read live (32-bit signed) |
+| OFFSET (editable) + SET | `DM20.L` | Writes the entered 32-bit offset |
+| STEP SPEED (editable) | — | Kept in the application (no PLC device assigned yet) |
+| JOG - | `R001` | Momentary: ON while held, OFF on release |
+| JOG + | `R000` | Momentary: ON while held, OFF on release |
+| TRANSPORT HOME | `R010` | 0.4 s pulse |
+| STEP | `R012` | 0.4 s pulse |
+
+Transport controls follow the same interlock (PLC connected + MANUAL
+mode).
 
 ### 5.5 PLC CONTROL
 

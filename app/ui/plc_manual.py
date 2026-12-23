@@ -26,11 +26,13 @@ from __future__ import annotations
 import threading
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QIntValidator
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -39,7 +41,7 @@ from PyQt6.QtWidgets import (
 from ..devices import STATUS_CONNECTED, PlcController
 from ..theme import set_class, set_status
 from .plc_io import OUTPUT_NAMES
-from .widgets import SectionLabel, button
+from .widgets import Card, SectionLabel, button
 
 #: Machine mode bit: OFF = manual, ON = automatic.
 MODE_DEVICE = "MR000"
@@ -50,6 +52,17 @@ BASE_ADDRESS = 200
 BASE_DEVICE = f"{BASE_PREFIX}{BASE_ADDRESS}"
 BASE_OUTPUT_NUMBER = 17
 OUTPUT_COUNT = 12
+
+#: Transport devices.
+POSITION_DEVICE = "DM10.L"   # actual transport position (32-bit signed)
+OFFSET_DEVICE = "DM20.L"     # transport offset (32-bit signed)
+JOG_PLUS_DEVICE = "R000"
+JOG_MINUS_DEVICE = "R001"
+HOME_DEVICE = "R010"
+STEP_DEVICE = "R012"
+
+#: How long the HOME / STEP signal stays ON (seconds).
+PULSE_SECONDS = 0.4
 
 POLL_INTERVAL_MS = 400
 COLUMNS = 4
@@ -115,8 +128,9 @@ class PlcManualPage(QWidget):
         self._plc = plc
         self._outputs: list[ManualOutput] = []
         self._auto_mode: bool | None = None     # None until the PLC tells us
+        self._step_speed = 1000                # transport step speed (UI value)
         self._dirty: set[str] = set()           # devices with a write in flight
-        self._pending: dict[str, bool] = {}     # newest requested state per device
+        self._pending: list[tuple[str, object]] = []  # FIFO of (device, value)
         self._writer_lock = threading.Lock()
         self._writer_alive = False
         self._busy = False
@@ -194,7 +208,112 @@ class PlcManualPage(QWidget):
         for column in range(COLUMNS):
             grid.setColumnStretch(column, 1)
         root.addLayout(grid)
+
+        root.addWidget(self._build_transport_panel())
         root.addStretch(1)
+
+    # ── Transport panel ─────────────────────────────────────────────────
+    def _build_transport_panel(self) -> QWidget:
+        panel = Card("Panel")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
+
+        # Row 1: actual position
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
+        title = QLabel("TRANSPORT")
+        set_class(title, "PanelTitle")
+        title_row.addWidget(title)
+        title_row.addStretch(1)
+        device_label = QLabel(f"POSITION {POSITION_DEVICE}")
+        set_class(device_label, "Hint")
+        title_row.addWidget(device_label)
+        self._position = QLabel("--")
+        set_class(self._position, "PositionValue")
+        title_row.addWidget(self._position)
+        layout.addLayout(title_row)
+
+        # Row 2: offset + step speed
+        settings_row = QHBoxLayout()
+        settings_row.setSpacing(8)
+
+        offset_label = QLabel(f"OFFSET ({OFFSET_DEVICE})")
+        set_class(offset_label, "Hint")
+        self._offset_input = QLineEdit("0")
+        set_class(self._offset_input, "DeviceInput")
+        self._offset_input.setValidator(
+            QIntValidator(-2147483648, 2147483647, self)
+        )
+        self._offset_input.setMaximumWidth(160)
+        self._offset_set = button("SET", "ToolButton")
+        self._offset_set.clicked.connect(self._write_offset)
+
+        speed_label = QLabel("STEP SPEED")
+        set_class(speed_label, "Hint")
+        self._speed_input = QLineEdit("1000")
+        set_class(self._speed_input, "DeviceInput")
+        self._speed_input.setValidator(QIntValidator(0, 999999, self))
+        self._speed_input.setMaximumWidth(120)
+        self._speed_input.editingFinished.connect(self._speed_changed)
+
+        settings_row.addWidget(offset_label)
+        settings_row.addWidget(self._offset_input)
+        settings_row.addWidget(self._offset_set)
+        settings_row.addSpacing(18)
+        settings_row.addWidget(speed_label)
+        settings_row.addWidget(self._speed_input)
+        settings_row.addStretch(1)
+        layout.addLayout(settings_row)
+
+        # Row 3: jog / home / step
+        jog_row = QHBoxLayout()
+        jog_row.setSpacing(8)
+        self._jog_minus = button("JOG -", "ManualButton")
+        self._jog_plus = button("JOG +", "ManualButton")
+        self._home = button("TRANSPORT HOME", "ManualButton")
+        self._step = button("STEP", "ManualButton")
+        for widget in (self._jog_minus, self._jog_plus, self._home, self._step):
+            jog_row.addWidget(widget)
+        jog_row.addStretch(1)
+        layout.addLayout(jog_row)
+
+        # Jog is momentary (ON while held); HOME / STEP are 0.4 s pulses.
+        self._jog_plus.pressed.connect(
+            lambda: self._queue_write(JOG_PLUS_DEVICE, True)
+        )
+        self._jog_plus.released.connect(
+            lambda: self._queue_write(JOG_PLUS_DEVICE, False)
+        )
+        self._jog_minus.pressed.connect(
+            lambda: self._queue_write(JOG_MINUS_DEVICE, True)
+        )
+        self._jog_minus.released.connect(
+            lambda: self._queue_write(JOG_MINUS_DEVICE, False)
+        )
+        self._home.clicked.connect(lambda: self._pulse(HOME_DEVICE))
+        self._step.clicked.connect(lambda: self._pulse(STEP_DEVICE))
+        return panel
+
+    def _write_offset(self) -> None:
+        text = self._offset_input.text().strip()
+        try:
+            value = int(text)
+        except ValueError:
+            self.log_message.emit("ERROR", f"Invalid offset value: {text!r}")
+            return
+        self._queue_write(OFFSET_DEVICE, value)
+        self.log_message.emit(
+            "INFO", f"Transport offset set to {value} ({OFFSET_DEVICE})."
+        )
+
+    def _speed_changed(self) -> None:
+        """Keep the transport step speed (not yet mapped to a PLC device)."""
+        text = self._speed_input.text().strip()
+        try:
+            self._step_speed = int(text)
+        except ValueError:
+            return
 
     # ── Mode switch ──────────────────────────────────────────────────────
     def _on_mode_clicked(self, label: str) -> None:
@@ -229,24 +348,24 @@ class PlcManualPage(QWidget):
     def _on_output_toggled(self, bit: int, on: bool) -> None:
         self._queue_write(f"{BASE_PREFIX}{BASE_ADDRESS + bit}", on)
 
-    def _queue_write(self, device: str, on: bool) -> None:
+    def _queue_write(self, device: str, value: object) -> None:
         self._dirty.add(device)
         with self._writer_lock:
-            self._pending[device] = on
+            self._pending.append((device, value))
             if not self._writer_alive:
                 self._writer_alive = True
                 threading.Thread(target=self._write_loop, daemon=True).start()
 
     def _write_loop(self) -> None:
-        """Apply the newest requested state per device, one write at a time."""
+        """Apply queued writes in order, one at a time."""
         while True:
             with self._writer_lock:
                 if not self._pending:
                     self._writer_alive = False
                     return
-                device, on = self._pending.popitem()
+                device, value = self._pending.pop(0)
             try:
-                self._plc.write_device(device, on)
+                self._plc.write_device(device, value)
             except Exception as exc:
                 self._write_done.emit(device, False, str(exc))
             else:
@@ -254,11 +373,20 @@ class PlcManualPage(QWidget):
 
     def _on_write_done(self, device: str, ok: bool, error: str) -> None:
         with self._writer_lock:
-            still_pending = device in self._pending
+            still_pending = any(d == device for d, _ in self._pending)
         if not still_pending:
             self._dirty.discard(device)
         if not ok:
             self.log_message.emit("ERROR", f"PLC write {device} failed: {error}")
+
+    def _pulse(self, device: str) -> None:
+        """Switch *device* ON, then OFF after PULSE_SECONDS."""
+        self._queue_write(device, True)
+        timer = threading.Timer(
+            PULSE_SECONDS, self._queue_write, args=(device, False)
+        )
+        timer.daemon = True
+        timer.start()
 
     def _all_off_clicked(self) -> None:
         self.log_message.emit("INFO", "Manual control: ALL OFF requested.")
@@ -280,10 +408,13 @@ class PlcManualPage(QWidget):
         try:
             mode = self._plc.read_bits(MODE_DEVICE, 1)[0]
             bits = self._plc.read_bits(BASE_DEVICE, OUTPUT_COUNT)
+            position = self._plc.read_device(POSITION_DEVICE)
         except Exception as exc:
             self._bits_ready.emit(str(exc))
             return
-        self._bits_ready.emit({"mode": bool(mode), "bits": bits})
+        self._bits_ready.emit(
+            {"mode": bool(mode), "bits": bits, "position": position}
+        )
 
     def _on_bits(self, payload: object) -> None:
         self._busy = False
@@ -293,6 +424,9 @@ class PlcManualPage(QWidget):
                 self.log_message.emit("ERROR", f"PLC manual read failed: {payload}")
             return
         self._last_error = ""
+
+        if "position" in payload:
+            self._position.setText(str(payload["position"]))
 
         if MODE_DEVICE not in self._dirty:
             # MR000 ON = auto mode.
@@ -324,5 +458,10 @@ class PlcManualPage(QWidget):
         for output in self._outputs:
             output.set_enabled(connected and manual)
         self._all_off.setEnabled(connected and manual)
+        for widget in (
+            self._offset_input, self._offset_set, self._speed_input,
+            self._jog_minus, self._jog_plus, self._home, self._step,
+        ):
+            widget.setEnabled(connected and manual)
         for btn in self._mode_buttons.values():
             btn.setEnabled(connected)

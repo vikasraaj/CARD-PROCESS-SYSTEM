@@ -7,6 +7,15 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+### Added
+
+- PLC MANUAL CONTROL transport panel: live transport position (`DM10.L`),
+  editable offset written to `DM20.L`, editable step speed, JOG - (`R001`)
+  and JOG + (`R000`) momentary buttons, TRANSPORT HOME (`R010`) and STEP
+  (`R012`) 0.4 s pulses. All writes go through an ordered worker queue.
+
 ## [0.6.0] - 2026-12-24
 
 ### Added
