@@ -82,7 +82,7 @@ app/
     toolbar.py              INITIALIZE / START / PAUSE / FINAL / RESET + speed
     devices_modes.py        first page: device cards + working modes
     testing.py              devices testing console
-    error_panel.py          shared errors/log panel
+    log_panel.py            shared logs panel
     placeholder.py          pages not implemented yet
     widgets.py              shared small widgets
 ```

@@ -1,4 +1,4 @@
-"""Shared errors/log panel shown at the bottom of the window."""
+"""Shared log panel shown at the bottom of the window."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ _LEVEL_COLORS = {
 }
 
 
-class ErrorPanel(QWidget):
+class LogPanel(QWidget):
     """Timestamped log of device and machine events, newest at the bottom."""
 
     MAX_ROWS = 500
@@ -29,14 +29,14 @@ class ErrorPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
 
-        layout.addWidget(SectionLabel("ERRORS"))
+        layout.addWidget(SectionLabel("LOGS"))
 
-        box = Card("ErrorPanel")
+        box = Card("LogPanel")
         box_layout = QVBoxLayout(box)
         box_layout.setContentsMargins(4, 4, 4, 4)
 
         self._list = QListWidget()
-        set_class(self._list, "ErrorList")
+        set_class(self._list, "LogList")
         self._list.setFixedHeight(56)
         self._list.setFocusPolicy(self._list.focusPolicy())
         box_layout.addWidget(self._list)

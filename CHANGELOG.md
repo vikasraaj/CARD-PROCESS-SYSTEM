@@ -7,6 +7,13 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+### Changed
+
+- The bottom panel is labelled LOGS (it records every event, not only
+  errors); its widget is now `LogPanel` (`app/ui/log_panel.py`).
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

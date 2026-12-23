@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.2.0 · Platform: Windows · Status: first window implemented
+Version: 0.2.1 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -119,7 +119,7 @@ each indicator tile.
    PLC MANUAL CONTROL, PLC CONTROL, CONTROLS, PRODUCTION
 2. **Toolbar** — INITIALIZE, START, PAUSE, FINAL, RESET, SPEED
 3. **Page area** — the selected tab
-4. **ERRORS** — shared log panel, visible on every tab
+4. **LOGS** — shared log panel, visible on every tab
 
 The window opens maximised and is designed to fit 1366×768 without
 clipping.
@@ -159,7 +159,7 @@ MODE.
 | Red | Error, failure, disconnect, reset |
 | Grey | Neutral, waiting, idle, disabled |
 
-### 4.5 Errors panel
+### 4.5 Logs panel
 
 A timestamped log: `[HH:MM:SS] LEVEL message`. Levels are INFO (grey),
 OK (green), WARN and ERROR (red, ERROR in bold). Device failures are always
@@ -220,7 +220,7 @@ CMD:80CA00004600
 - The visible bank is polled every 400 ms while the page is on screen and
   the PLC is connected (polling stops when the page is hidden or the window
   minimised).
-- Read errors go to the ERRORS log once per distinct message.
+- Read errors go to the LOGS panel once per distinct message.
 - Summary shows `ON x / 32` and the device addresses being read.
 
 ### 5.4 Placeholder pages
@@ -240,7 +240,7 @@ PLC MANUAL CONTROL, PLC CONTROL, CONTROLS, PRODUCTION show a consistent
 | Contact | disconnected → waiting → connected/error | "Reader ready · no card" counts as connected |
 
 Connection attempts and all hardware I/O run on worker threads; the UI
-thread is never blocked. Errors always surface in the ERRORS log.
+thread is never blocked. Errors always surface in the LOGS panel.
 
 ---
 

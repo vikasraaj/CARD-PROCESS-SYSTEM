@@ -517,24 +517,24 @@ QLabel[class="CounterLabel"] {
     color: $text_muted;
 }
 
-QFrame[class="ErrorPanel"] {
+QFrame[class="LogPanel"] {
     background: $panel;
     border: 2px solid $border;
 }
 
-QListWidget[class="ErrorList"] {
+QListWidget[class="LogList"] {
     background: $panel;
     border: none;
     font-family: Consolas;
     font-size: 11px;
 }
 
-QListWidget[class="ErrorList"]::item {
+QListWidget[class="LogList"]::item {
     padding: 1px 4px;
     border: none;
 }
 
-QListWidget[class="ErrorList"]::item:selected {
+QListWidget[class="LogList"]::item:selected {
     background: $accent_soft;
     color: $accent;
 }

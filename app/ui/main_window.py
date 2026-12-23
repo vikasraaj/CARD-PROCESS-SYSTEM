@@ -33,7 +33,7 @@ from ..state import (
     AppState,
 )
 from .devices_modes import DevicesModesPage
-from .error_panel import ErrorPanel
+from .log_panel import LogPanel
 from .placeholder import PlaceholderPage
 from .plc_io import PlcIoPage
 from .tab_bar import TabBar
@@ -110,8 +110,8 @@ class MainWindow(QMainWindow):
             self._stack.addWidget(PlaceholderPage(title))
         root.addWidget(self._stack, stretch=1)
 
-        self._errors = ErrorPanel()
-        root.addWidget(self._errors)
+        self._logs = LogPanel()
+        root.addWidget(self._logs)
 
     # ── Wiring ────────────────────────────────────────────────────────────
     def _wire(self) -> None:
@@ -126,46 +126,46 @@ class MainWindow(QMainWindow):
 
         self._state.machine_state_changed.connect(self._on_machine_state)
         self._state.mode_changed.connect(
-            lambda mode: self._errors.add("INFO", f"Working mode: {mode}")
+            lambda mode: self._logs.add("INFO", f"Working mode: {mode}")
         )
         self._mode_lamps.failed.connect(
-            lambda message: self._errors.add("ERROR", message)
+            lambda message: self._logs.add("ERROR", message)
         )
 
         for device in self._devices:
-            device.logged.connect(self._errors.add)
-        self._devices_page.log_message.connect(self._errors.add)
-        self._testing_page.log_message.connect(self._errors.add)
-        self._plc_io_page.log_message.connect(self._errors.add)
+            device.logged.connect(self._logs.add)
+        self._devices_page.log_message.connect(self._logs.add)
+        self._testing_page.log_message.connect(self._logs.add)
+        self._plc_io_page.log_message.connect(self._logs.add)
 
         self._toolbar.apply_state(self._state.machine_state)
-        self._errors.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
+        self._logs.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
 
     # ── Toolbar actions ──────────────────────────────────────────────────
     def _on_initialize(self) -> None:
-        self._errors.add("INFO", "INITIALIZE requested — connecting devices.")
+        self._logs.add("INFO", "INITIALIZE requested — connecting devices.")
         self._devices_page.connect_all()
         self._state.set_machine_state(MACHINE_READY)
 
     def _on_start(self) -> None:
-        self._errors.add("INFO", f"START requested. Mode: {self._state.mode}.")
+        self._logs.add("INFO", f"START requested. Mode: {self._state.mode}.")
         self._state.set_machine_state(MACHINE_RUNNING)
 
     def _on_pause(self) -> None:
-        self._errors.add("WARN", "PAUSE requested.")
+        self._logs.add("WARN", "PAUSE requested.")
         self._state.set_machine_state(MACHINE_PAUSED)
 
     def _on_final(self) -> None:
-        self._errors.add("INFO", "FINAL requested.")
+        self._logs.add("INFO", "FINAL requested.")
         self._state.set_machine_state(MACHINE_FINISHED)
 
     def _on_reset(self) -> None:
-        self._errors.add("INFO", "RESET requested.")
+        self._logs.add("INFO", "RESET requested.")
         self._state.set_machine_state(MACHINE_IDLE)
 
     def _on_machine_state(self, machine_state: str) -> None:
         self._toolbar.apply_state(machine_state)
-        self._errors.add("INFO", f"Machine state: {machine_state}")
+        self._logs.add("INFO", f"Machine state: {machine_state}")
 
     # ── Lifecycle ─────────────────────────────────────────────────────────
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
