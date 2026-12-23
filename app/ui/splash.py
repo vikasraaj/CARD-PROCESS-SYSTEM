@@ -94,6 +94,12 @@ class SplashScreen(QWidget):
         self._bar.setValue(value)
         self._status.setText(text)
 
+    def finish(self, window: QWidget | None = None) -> None:
+        """Close the splash once the main window is up (mirrors QSplashScreen)."""
+        if window is not None:
+            window.raise_()
+        self.close()
+
 
 class StartupFlow(QObject):
     """Staged startup behind the splash, then reveal the main window."""
