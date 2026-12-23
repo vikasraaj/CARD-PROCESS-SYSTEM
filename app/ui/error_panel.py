@@ -12,9 +12,9 @@ from .widgets import Card, SectionLabel
 
 _LEVEL_COLORS = {
     "INFO": PALETTE["text_muted"],
-    "OK": PALETTE["green"],
-    "WARN": PALETTE["amber"],
-    "ERROR": PALETTE["red"],
+    "OK": PALETTE["connected"],
+    "WARN": PALETTE["waiting"],
+    "ERROR": PALETTE["error"],
 }
 
 
@@ -27,17 +27,17 @@ class ErrorPanel(QWidget):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout.setSpacing(4)
 
         layout.addWidget(SectionLabel("ERRORS"))
 
         box = Card("ErrorPanel")
         box_layout = QVBoxLayout(box)
-        box_layout.setContentsMargins(6, 6, 6, 6)
+        box_layout.setContentsMargins(4, 4, 4, 4)
 
         self._list = QListWidget()
         set_class(self._list, "ErrorList")
-        self._list.setFixedHeight(78)
+        self._list.setFixedHeight(56)
         self._list.setFocusPolicy(self._list.focusPolicy())
         box_layout.addWidget(self._list)
 

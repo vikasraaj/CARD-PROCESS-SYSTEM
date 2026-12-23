@@ -49,16 +49,16 @@ class Toolbar(QFrame):
         super().__init__(parent)
         set_class(self, "Toolbar")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 10, 0, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(0, 4, 0, 8)
+        layout.setSpacing(8)
 
         self._buttons: dict[str, QPushButton] = {}
         specs = [
             ("initialize", "INITIALIZE", self.initialize_requested, None),
-            ("start", "START", self.start_requested, "green"),
-            ("pause", "PAUSE", self.pause_requested, "amber"),
-            ("final", "FINAL", self.final_requested, "accent"),
-            ("reset", "RESET", self.reset_requested, "red"),
+            ("start", "START", self.start_requested, "primary"),
+            ("pause", "PAUSE", self.pause_requested, None),
+            ("final", "FINAL", self.final_requested, None),
+            ("reset", "RESET", self.reset_requested, None),
         ]
         for key, text, signal, tone in specs:
             btn = button(text, "ToolButton")

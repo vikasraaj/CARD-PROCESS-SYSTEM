@@ -4,11 +4,11 @@ Every colour, border and font size used by the window lives here, so the
 look stays consistent: widgets are styled through a ``class`` property
 (see :func:`set_class`), never with per-widget ad-hoc stylesheets.
 
-Colours carry meaning:
-    accent (blue)   selected / active / navigation
-    green           connected / start / ok
-    amber           waiting / paused / warning
-    red             error / stop / disconnect
+The scheme is blue and grey (matching the Techware logo).  Colour still
+carries meaning:
+    accent / connected   blue      active, connected
+    waiting              grey      listening or connecting
+    error                red       failures (always also written to the log)
 """
 
 from __future__ import annotations
@@ -17,26 +17,27 @@ from PyQt6.QtWidgets import QWidget
 
 # ── Palette ────────────────────────────────────────────────────────────────────
 PALETTE: dict[str, str] = {
-    "bg":            "#eef1f5",
-    "panel":         "#ffffff",
-    "panel_alt":     "#f5f7f9",
-    "border":        "#2e3a44",
-    "border_soft":   "#c4cbd3",
-    "text":          "#17222c",
-    "text_muted":    "#5e6a75",
-    "accent":        "#1467c4",
-    "accent_soft":   "#e6f0fb",
-    "green":         "#157a3c",
-    "green_soft":    "#e5f4ea",
-    "amber":         "#a96600",
-    "amber_soft":    "#fdf0d2",
-    "red":           "#b53a2f",
-    "red_soft":      "#fbe8e6",
-    "button":        "#ffffff",
-    "button_hover":  "#eef2f6",
-    "button_press":  "#e0e6ec",
-    "disabled_bg":   "#f2f3f5",
-    "disabled_text": "#a3abb3",
+    "bg":             "#e9edf3",
+    "panel":          "#ffffff",
+    "panel_alt":      "#f2f5f9",
+    "border":         "#2c3e50",
+    "border_soft":    "#b8c4d0",
+    "text":           "#1d2b3a",
+    "text_muted":     "#5b6b7c",
+    "accent":         "#1d5fa8",
+    "accent_strong":  "#164a85",
+    "accent_soft":    "#e3edf9",
+    "connected":      "#1f6fce",
+    "connected_soft": "#e4eefb",
+    "waiting":        "#5b6b7c",
+    "waiting_soft":   "#eef1f5",
+    "error":          "#b53a2f",
+    "error_soft":     "#fbe8e6",
+    "button":         "#ffffff",
+    "button_hover":   "#eef3f9",
+    "button_press":   "#dde6f0",
+    "disabled_bg":    "#f2f4f7",
+    "disabled_text":  "#a8b3bf",
 }
 
 # ── Property helpers ──────────────────────────────────────────────────────────
@@ -80,7 +81,7 @@ _QSS_TEMPLATE = """
 QWidget {
     background: $bg;
     color: $text;
-    font-size: 14px;
+    font-size: 13px;
 }
 
 QMainWindow, QWidget#CentralWidget {
@@ -103,8 +104,8 @@ QPushButton[class="Tab"] {
     background: $panel;
     border: none;
     border-right: 1px solid $border_soft;
-    padding: 10px 4px;
-    font-size: 13px;
+    padding: 8px 4px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 1px;
     color: $text_muted;
@@ -137,11 +138,11 @@ QFrame[class="Toolbar"] {
 QPushButton[class="ToolButton"] {
     background: $button;
     border: 2px solid $border;
-    padding: 8px 14px;
-    font-size: 13px;
+    padding: 5px 10px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 1px;
-    min-height: 26px;
+    min-height: 22px;
 }
 
 QPushButton[class="ToolButton"]:hover {
@@ -158,20 +159,25 @@ QPushButton[class="ToolButton"]:disabled {
     background: $disabled_bg;
 }
 
-QPushButton[class="ToolButton"][tone="green"]  { border-color: $green;  color: $green;  }
-QPushButton[class="ToolButton"][tone="amber"]  { border-color: $amber;  color: $amber;  }
-QPushButton[class="ToolButton"][tone="accent"] { border-color: $accent; color: $accent; }
-QPushButton[class="ToolButton"][tone="red"]    { border-color: $red;    color: $red;    }
+QPushButton[class="ToolButton"][tone="primary"] {
+    background: $accent;
+    border-color: $accent;
+    color: $panel;
+}
 
-QPushButton[class="ToolButton"][tone="green"]:hover  { background: $green_soft;  }
-QPushButton[class="ToolButton"][tone="amber"]:hover  { background: $amber_soft;  }
-QPushButton[class="ToolButton"][tone="accent"]:hover { background: $accent_soft; }
-QPushButton[class="ToolButton"][tone="red"]:hover    { background: $red_soft;    }
+QPushButton[class="ToolButton"][tone="primary"]:hover {
+    background: $accent_strong;
+    border-color: $accent_strong;
+}
 
-QPushButton[class="ToolButton"][tone]:disabled {
-    color: $disabled_text;
-    border-color: $border_soft;
+QPushButton[class="ToolButton"][tone="primary"]:pressed {
+    background: $accent_strong;
+}
+
+QPushButton[class="ToolButton"][tone="primary"]:disabled {
     background: $disabled_bg;
+    border-color: $border_soft;
+    color: $disabled_text;
 }
 
 QFrame[class="SpeedBox"] {
@@ -180,7 +186,7 @@ QFrame[class="SpeedBox"] {
 }
 
 QFrame[class="SpeedBox"] QLabel {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 1px;
 }
@@ -188,7 +194,7 @@ QFrame[class="SpeedBox"] QLabel {
 QSpinBox[class="SpeedInput"] {
     background: transparent;
     border: none;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
     font-family: Consolas;
 }
@@ -196,11 +202,11 @@ QSpinBox[class="SpeedInput"] {
 /* ── Section labels ─────────────────────────────────────────────────────── */
 
 QLabel[class="SectionLabel"] {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 2px;
-    border-left: 4px solid $accent;
-    padding-left: 8px;
+    border-left: 3px solid $accent;
+    padding-left: 6px;
 }
 
 /* ── Device cards ───────────────────────────────────────────────────────── */
@@ -210,18 +216,19 @@ QFrame[class="DeviceCard"] {
     border: 2px solid $border;
 }
 
-QFrame[class="DeviceCard"][status="waiting"]   { border-color: $amber;  }
-QFrame[class="DeviceCard"][status="connected"] { border-color: $green;  }
-QFrame[class="DeviceCard"][status="error"]     { border-color: $red;    }
+QFrame[class="DeviceCard"][status="waiting"]   { border-color: $waiting;    }
+QFrame[class="DeviceCard"][status="connected"] { border-color: $connected;  }
+QFrame[class="DeviceCard"][status="error"]     { border-color: $error;      }
 
 QLabel[class="DeviceTitle"] {
-    font-size: 15px;
+    font-size: 13px;
     font-weight: 700;
     letter-spacing: 1px;
+    color: $accent;
 }
 
 QLabel[class="FieldLabel"] {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 1px;
     color: $text_muted;
@@ -231,9 +238,9 @@ QLineEdit[class="DeviceInput"],
 QComboBox[class="DeviceInput"] {
     background: $panel;
     border: 1px solid $text_muted;
-    padding: 4px 8px;
-    min-height: 26px;
-    font-size: 14px;
+    padding: 3px 6px;
+    min-height: 22px;
+    font-size: 13px;
     font-family: Consolas;
     selection-background-color: $accent;
     selection-color: $panel;
@@ -242,7 +249,7 @@ QComboBox[class="DeviceInput"] {
 QLineEdit[class="DeviceInput"]:focus,
 QComboBox[class="DeviceInput"]:focus {
     border: 2px solid $accent;
-    padding: 3px 7px;
+    padding: 2px 5px;
 }
 
 QLineEdit[class="DeviceInput"][readOnly="true"] {
@@ -256,17 +263,17 @@ QComboBox[class="DeviceInput"] QAbstractItemView {
     selection-background-color: $accent_soft;
     selection-color: $accent;
     font-family: "Segoe UI";
-    font-size: 13px;
+    font-size: 12px;
 }
 
 QPushButton[class="RefreshButton"] {
     background: $panel;
     border: 1px solid $text_muted;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 1px;
-    min-width: 68px;
-    min-height: 26px;
+    min-width: 64px;
+    min-height: 22px;
 }
 
 QPushButton[class="RefreshButton"]:hover {
@@ -276,40 +283,40 @@ QPushButton[class="RefreshButton"]:hover {
 }
 
 QLabel[class="Status"] {
-    font-size: 13px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 1px;
     color: $text_muted;
 }
 
-QLabel[class="Status"][status="connected"] { color: $green; }
-QLabel[class="Status"][status="waiting"]   { color: $amber; }
-QLabel[class="Status"][status="error"]     { color: $red;   }
+QLabel[class="Status"][status="connected"] { color: $connected; }
+QLabel[class="Status"][status="waiting"]   { color: $waiting;   }
+QLabel[class="Status"][status="error"]     { color: $error;     }
 
 QPushButton[class="ConnectButton"] {
     background: $panel;
-    border: 2px solid $green;
-    color: $green;
-    padding: 4px 16px;
-    font-size: 12px;
+    border: 2px solid $accent;
+    color: $accent;
+    padding: 3px 12px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 1px;
-    min-width: 110px;
-    min-height: 24px;
+    min-width: 96px;
+    min-height: 20px;
 }
 
 QPushButton[class="ConnectButton"]:hover {
-    background: $green_soft;
+    background: $accent_soft;
 }
 
 QPushButton[class="ConnectButton"]:checked {
-    border-color: $red;
-    color: $red;
-    background: $red_soft;
+    border-color: $waiting;
+    color: $waiting;
+    background: $waiting_soft;
 }
 
 QPushButton[class="ConnectButton"]:checked:hover {
-    background: #f6d9d5;
+    background: $button_press;
 }
 
 /* ── Mode buttons ───────────────────────────────────────────────────────── */
@@ -321,15 +328,17 @@ QFrame[class="ModesBox"] {
 
 QPushButton[class="ModeButton"] {
     background: $panel;
-    border: 2px solid $border;
-    padding: 8px;
-    font-size: 14px;
+    border: 2px solid $border_soft;
+    padding: 5px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 1px;
+    color: $text;
 }
 
 QPushButton[class="ModeButton"]:hover {
     background: $button_hover;
+    border-color: $accent;
 }
 
 QPushButton[class="ModeButton"]:checked {
@@ -338,7 +347,7 @@ QPushButton[class="ModeButton"]:checked {
     color: $accent;
 }
 
-/* ── Errors panel ───────────────────────────────────────────────────────── */
+/* ── Errors / log panel ────────────────────────────────────────────────── */
 
 QFrame[class="ErrorPanel"] {
     background: $panel;
@@ -349,11 +358,11 @@ QListWidget[class="ErrorList"] {
     background: $panel;
     border: none;
     font-family: Consolas;
-    font-size: 12px;
+    font-size: 11px;
 }
 
 QListWidget[class="ErrorList"]::item {
-    padding: 2px 4px;
+    padding: 1px 4px;
     border: none;
 }
 
@@ -370,14 +379,14 @@ QFrame[class="PlaceholderBox"] {
 }
 
 QLabel[class="PlaceholderTitle"] {
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 800;
     letter-spacing: 2px;
     color: $text_muted;
 }
 
 QLabel[class="PlaceholderHint"] {
-    font-size: 13px;
+    font-size: 12px;
     color: $text_muted;
 }
 
@@ -392,6 +401,7 @@ QLabel[class="SplashTitle"] {
     font-size: 20px;
     font-weight: 800;
     letter-spacing: 3px;
+    color: $accent;
 }
 
 QLabel[class="SplashStatus"] {
@@ -424,7 +434,7 @@ QScrollArea > QWidget > QWidget {
 
 QScrollBar:vertical {
     background: $panel_alt;
-    width: 12px;
+    width: 10px;
     margin: 0;
     border-left: 1px solid $border_soft;
 }
@@ -435,7 +445,7 @@ QScrollBar::handle:vertical {
 }
 
 QScrollBar::handle:vertical:hover {
-    background: $text_muted;
+    background: $accent;
 }
 
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
@@ -444,7 +454,7 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
 
 QScrollBar:horizontal {
     background: $panel_alt;
-    height: 12px;
+    height: 10px;
     margin: 0;
     border-top: 1px solid $border_soft;
 }
@@ -455,7 +465,7 @@ QScrollBar::handle:horizontal {
 }
 
 QScrollBar::handle:horizontal:hover {
-    background: $text_muted;
+    background: $accent;
 }
 
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {

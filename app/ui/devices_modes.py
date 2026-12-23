@@ -81,7 +81,7 @@ class DeviceCard(Card):
         self.device = device
         self.inputs: dict[str, QWidget] = {}
         self._connect_cb = connect_cb
-        self.setMinimumHeight(200)
+        self.setMinimumHeight(150)
         self._build(fields)
         device.status_changed.connect(self._on_status)
         self._on_status(device.NAME, device.status, device.detail)
@@ -89,8 +89,8 @@ class DeviceCard(Card):
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self, fields: list[tuple[str, QWidget]]) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 14, 18, 14)
-        layout.setSpacing(8)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(4)
 
         title = QLabel(self.device.NAME)
         set_class(title, "DeviceTitle")
@@ -100,7 +100,7 @@ class DeviceCard(Card):
         layout.addStretch(1)
 
         field_row = QHBoxLayout()
-        field_row.setSpacing(24)
+        field_row.setSpacing(16)
         field_row.addStretch(1)
         for caption, widget in fields:
             self.inputs[caption] = widget
@@ -183,30 +183,30 @@ class DevicesModesPage(QWidget):
         outer.addWidget(scroll)
 
         layout = QVBoxLayout(container)
-        layout.setContentsMargins(18, 12, 18, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(8)
 
         # ── DEVICES ──────────────────────────────────────────────────────
         layout.addWidget(SectionLabel("DEVICES"))
 
         grid = QGridLayout()
-        grid.setSpacing(12)
+        grid.setSpacing(8)
 
         port_validator = QIntValidator(1, 65535, self)
 
         plc_ip = _input("192.168.0.10")
-        plc_ip.setMinimumWidth(190)
+        plc_ip.setMinimumWidth(170)
         plc_ip.setToolTip("Keyence KV PLC · Host Link over TCP (port 8501)")
         plc_card = DeviceCard(self._plc, [("IP ADDRESS", plc_ip)], self._connect_plc)
 
         laser_ip = _input(local_ip(), read_only=True)
-        laser_ip.setMinimumWidth(190)
+        laser_ip.setMinimumWidth(170)
         laser_ip.setToolTip(
             "Address of this PC. The laser software connects to this machine; "
             "only the port is used."
         )
         laser_port = _input("1000", port_validator)
-        laser_port.setMinimumWidth(140)
+        laser_port.setMinimumWidth(120)
         laser_card = DeviceCard(
             self._laser,
             [("IP ADDRESS", laser_ip), ("PORT NUMBER", laser_port)],
@@ -215,7 +215,7 @@ class DevicesModesPage(QWidget):
 
         self._reader_combo = QComboBox()
         set_class(self._reader_combo, "DeviceInput")
-        self._reader_combo.setMinimumWidth(260)
+        self._reader_combo.setMinimumWidth(240)
         self._reader_combo.setToolTip("PC/SC contact readers attached to this PC")
         refresh_btn = button("RESCAN", "RefreshButton")
         refresh_btn.setToolTip("Rescan for readers")
@@ -233,9 +233,9 @@ class DevicesModesPage(QWidget):
         self._refresh_readers()
 
         nfc_ip = _input("192.168.1.200")
-        nfc_ip.setMinimumWidth(190)
+        nfc_ip.setMinimumWidth(170)
         nfc_port = _input("9090", port_validator)
-        nfc_port.setMinimumWidth(140)
+        nfc_port.setMinimumWidth(120)
         nfc_card = DeviceCard(
             self._nfc,
             [("IP ADDRESS", nfc_ip), ("PORT NUMBER", nfc_port)],
@@ -255,10 +255,10 @@ class DevicesModesPage(QWidget):
         layout.addWidget(SectionLabel("MODES"))
 
         modes_box = Card("ModesBox")
-        modes_box.setMaximumHeight(110)
+        modes_box.setMaximumHeight(84)
         modes_layout = QHBoxLayout(modes_box)
-        modes_layout.setContentsMargins(14, 12, 14, 12)
-        modes_layout.setSpacing(12)
+        modes_layout.setContentsMargins(10, 8, 10, 8)
+        modes_layout.setSpacing(8)
 
         group = QButtonGroup(self)
         group.setExclusive(True)

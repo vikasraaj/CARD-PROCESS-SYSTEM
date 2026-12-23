@@ -48,7 +48,7 @@ class StatusLabel(QLabel):
         "disconnected": "○ DISCONNECTED",
         "waiting": "◌ WAITING TO CONNECT",
         "connected": "● CONNECTED",
-        "error": "× CONNECTION ERROR",
+        "error": "× ERROR",
     }
 
     def __init__(self, parent: QWidget | None = None) -> None:
