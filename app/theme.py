@@ -460,6 +460,51 @@ QPushButton[class="ManualButton"]:disabled {
     background: $disabled_bg;
 }
 
+/* ── PLC control station strip ────────────────────────────────────────── */
+
+QFrame[class="StationStrip"] {
+    background: $panel;
+    border: 2px solid $border;
+}
+
+QFrame[class="Station"] {
+    background: $panel;
+    border: none;
+    border-right: 2px solid $border;
+}
+
+QFrame[class="Station"][last="true"] {
+    border-right: none;
+}
+
+QLabel[class="StationIndex"] {
+    font-family: Consolas;
+    font-size: 11px;
+    font-weight: 700;
+    color: $text_muted;
+}
+
+QLabel[class="StationLamp"] {
+    background: $border_soft;
+    border: 1px solid $border_soft;
+    border-radius: 6px;
+}
+
+QLabel[class="StationLamp"][station_state="active"] {
+    background: $accent;
+    border-color: $accent;
+}
+
+QLabel[class="StationLamp"][station_state="good"] {
+    background: $connected;
+    border-color: $connected;
+}
+
+QLabel[class="StationLamp"][station_state="bad"] {
+    background: $error;
+    border-color: $error;
+}
+
 /* ── Errors / log panel ────────────────────────────────────────────────── */
 
 QFrame[class="Panel"] {

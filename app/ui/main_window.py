@@ -35,6 +35,7 @@ from ..state import (
 from .devices_modes import DevicesModesPage
 from .log_panel import LogPanel
 from .placeholder import PlaceholderPage
+from .plc_control import PlcControlPage
 from .plc_io import PlcIoPage
 from .plc_manual import PlcManualPage
 from .tab_bar import TabBar
@@ -109,7 +110,9 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(self._plc_io_page)
         self._plc_manual_page = PlcManualPage(self._plc)
         self._stack.addWidget(self._plc_manual_page)
-        for title in TAB_TITLES[4:]:
+        self._plc_control_page = PlcControlPage()
+        self._stack.addWidget(self._plc_control_page)
+        for title in TAB_TITLES[5:]:
             self._stack.addWidget(PlaceholderPage(title))
         root.addWidget(self._stack, stretch=1)
 

@@ -7,6 +7,16 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+### Added
+
+- PLC CONTROL page: compact card-transport station strip (12 stations,
+  outfeed → infeed) with a state lamp per station (idle / active / good /
+  bad), a legend, and station names on hover. Public
+  `set_station_state()` / `reset_stations()` API, ready for the PLC signal
+  layer.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added

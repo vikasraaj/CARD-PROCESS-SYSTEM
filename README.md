@@ -51,7 +51,8 @@ Start-Process .\dist\CardProcessSystem.exe -ArgumentList "--smoke-test" -Wait -P
 | DEVICES TESTING | Module test runs, quick device tests, laser print test, ATR test with APDU script |
 | PLC INPUT & OUTPUT | 32 inputs + 32 outputs with named indicators, live polling |
 | PLC MANUAL CONTROL | AUTO/MANUAL switch (MR000) + 12 manual output buttons (OUT17–OUT28, bits R200–R211), ALL OFF |
-| PLC CONTROL, CONTROLS, PRODUCTION | Placeholder pages |
+| PLC CONTROL | Station strip of the card transport with state lamps and hover names |
+| CONTROLS, PRODUCTION | Placeholder pages |
 
 ## Structure
 
