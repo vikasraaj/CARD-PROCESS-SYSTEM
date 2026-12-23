@@ -87,3 +87,18 @@ class PlcController(Device):
             client.close()
             self._log("INFO", "Disconnected.")
         self._set_status(STATUS_DISCONNECTED)
+
+    # ── Device access used by the testing page ───────────────────────────
+    def read_device(self, device: str):
+        """Read one PLC device (e.g. ``DM100``). Raises when not connected."""
+        client = self.client
+        if client is None:
+            raise RuntimeError("PLC is not connected")
+        return client.read(device)
+
+    def write_device(self, device: str, value) -> None:
+        """Write one PLC device. Raises when not connected."""
+        client = self.client
+        if client is None:
+            raise RuntimeError("PLC is not connected")
+        client.write(device, value)

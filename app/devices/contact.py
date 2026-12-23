@@ -92,3 +92,15 @@ class ContactReader(Device):
                 pass
             self._log("INFO", "Disconnected.")
         self._set_status(STATUS_DISCONNECTED)
+
+    # ── Card access used by the testing page ─────────────────────────────
+    def get_atr(self) -> str | None:
+        """The seated card's ATR as hex, or None when no card is connected."""
+        with self._lock:
+            connection = self._connection
+        if connection is None:
+            return None
+        try:
+            return " ".join(f"{byte:02X}" for byte in connection.getATR())
+        except Exception:
+            return None

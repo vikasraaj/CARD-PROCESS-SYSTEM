@@ -34,6 +34,7 @@ from .devices_modes import DevicesModesPage
 from .error_panel import ErrorPanel
 from .placeholder import PlaceholderPage
 from .tab_bar import TabBar
+from .testing import TestingPage
 from .toolbar import Toolbar
 
 TAB_TITLES = [
@@ -95,7 +96,11 @@ class MainWindow(QMainWindow):
             self._state, self._plc, self._laser, self._nfc, self._contact
         )
         self._stack.addWidget(self._devices_page)
-        for title in TAB_TITLES[1:]:
+        self._testing_page = TestingPage(
+            self._plc, self._laser, self._nfc, self._contact
+        )
+        self._stack.addWidget(self._testing_page)
+        for title in TAB_TITLES[2:]:
             self._stack.addWidget(PlaceholderPage(title))
         root.addWidget(self._stack, stretch=1)
 
@@ -121,6 +126,7 @@ class MainWindow(QMainWindow):
         for device in self._devices:
             device.logged.connect(self._errors.add)
         self._devices_page.log_message.connect(self._errors.add)
+        self._testing_page.log_message.connect(self._errors.add)
 
         self._toolbar.apply_state(self._state.machine_state)
         self._errors.add("INFO", f"{APP_NAME} ready.")
@@ -153,6 +159,7 @@ class MainWindow(QMainWindow):
 
     # ── Lifecycle ─────────────────────────────────────────────────────────
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        self._testing_page.stop()
         for device in self._devices:
             device.disconnect()
         super().closeEvent(event)

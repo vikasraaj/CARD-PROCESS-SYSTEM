@@ -64,6 +64,7 @@ class NfcReader(Device):
         super().__init__(parent)
         self._sock: socket.socket | None = None
         self._lock = threading.Lock()
+        self._io_lock = threading.Lock()
         self._generation = 0
 
     @property
@@ -135,3 +136,28 @@ class NfcReader(Device):
                 pass
             self._log("INFO", "Disconnected.")
         self._set_status(STATUS_DISCONNECTED)
+
+    # ── Command access used by the testing page ──────────────────────────
+    def send_command(self, *cmd_bytes: int, buf_size: int = 64) -> bytes | None:
+        """Send one framed command and return the raw response (None on failure)."""
+        with self._io_lock:
+            with self._lock:
+                sock = self._sock
+            if sock is None:
+                return None
+            try:
+                sock.sendall(build_frame(*cmd_bytes))
+                return sock.recv(buf_size)
+            except OSError:
+                return None
+
+    def inventory(self) -> str | None:
+        """Scan for a card and return its UID as hex, or None if no card."""
+        response = self.send_command(0x2F, 0x01)  # ISO 14443A inventory
+        if not response or len(response) < 6:
+            return None
+        if response[3] != 0x00 or response[4] != 0x00:
+            return None
+        uid_len = max(0, response[0] - 6)
+        uid = response[6:6 + uid_len]
+        return uid.hex().upper() if uid else None

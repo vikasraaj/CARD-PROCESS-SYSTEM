@@ -349,6 +349,87 @@ QPushButton[class="ModeButton"]:checked {
 
 /* ── Errors / log panel ────────────────────────────────────────────────── */
 
+QFrame[class="Panel"] {
+    background: $panel;
+    border: 2px solid $border;
+}
+
+QLabel[class="PanelTitle"] {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: $accent;
+}
+
+QLabel[class="Hint"] {
+    font-size: 11px;
+    color: $text_muted;
+}
+
+QCheckBox {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    spacing: 8px;
+    background: transparent;
+}
+
+QCheckBox::indicator {
+    width: 14px;
+    height: 14px;
+    border: 2px solid $border;
+    background: $panel;
+}
+
+QCheckBox::indicator:hover {
+    border-color: $accent;
+}
+
+QCheckBox::indicator:checked {
+    background: $accent;
+    border-color: $accent;
+}
+
+QCheckBox:disabled {
+    color: $disabled_text;
+}
+
+QTableWidget[class="DataTable"] {
+    background: $panel;
+    border: none;
+    font-family: Consolas;
+    font-size: 11px;
+    gridline-color: $border_soft;
+    alternate-background-color: $panel_alt;
+}
+
+QTableWidget[class="DataTable"]::item {
+    padding: 2px 4px;
+}
+
+QTableWidget[class="DataTable"]::item:selected {
+    background: $accent_soft;
+    color: $accent;
+}
+
+QHeaderView::section {
+    background: $panel_alt;
+    border: none;
+    border-bottom: 2px solid $border;
+    border-right: 1px solid $border_soft;
+    padding: 4px 6px;
+    font-family: "Segoe UI";
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+QLabel[class="CounterLabel"] {
+    font-size: 12px;
+    font-family: Consolas;
+    color: $text_muted;
+}
+
 QFrame[class="ErrorPanel"] {
     background: $panel;
     border: 2px solid $border;

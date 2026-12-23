@@ -1,0 +1,445 @@
+"""Devices Testing page.
+
+A dedicated testing module, in the spirit of the Card Perso System testing
+page: it exercises the devices independently of the production pipeline.
+
+- Module selector (contact reader, NFC reader, laser controller, PLC).
+- START TEST runs one exchange per selected module every second and shows
+  every exchange (command / response / status) in a live log table.
+- The laser print test sends an operator-supplied value straight to the
+  connected laser; it is manual only and never runs automatically.
+- RESET LOG clears the table.
+
+The page only talks to the device objects through their public methods, so
+it stays independent of how each driver works.
+"""
+
+from __future__ import annotations
+
+import datetime
+import threading
+
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..devices import (
+    STATUS_CONNECTED,
+    ContactReader,
+    Device,
+    LaserController,
+    NfcReader,
+    PlcController,
+)
+from ..theme import PALETTE, set_class, set_status
+from .widgets import Card, SectionLabel, button
+
+DEFAULT_PLC_DEVICE = "DM100"
+DEFAULT_LASER_VALUE = "TEST12345"
+
+#: Module checkbox label -> device it tests.
+MODULES = (
+    ("CONTACT READER", ContactReader),
+    ("NFC READER", NfcReader),
+    ("LASER CONTROLLER", LaserController),
+    ("PLC CONTROLLER", PlcController),
+)
+
+
+class TestingPage(QWidget):
+    """Device testing console (never touches the production pipeline)."""
+
+    log_message = pyqtSignal(str, str)          # level, message (to ERRORS)
+    _row = pyqtSignal(str, str, str, str, str)  # time, device, command, response, status
+    _cycle_done = pyqtSignal()
+
+    COLUMNS = ("#", "TIME", "DEVICE", "COMMAND", "RESPONSE", "STATUS")
+
+    def __init__(
+        self,
+        plc: PlcController,
+        laser: LaserController,
+        nfc: NfcReader,
+        contact: ContactReader,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._devices: dict[str, Device] = {
+            "PLC CONTROLLER": plc,
+            "LASER CONTROLLER": laser,
+            "NFC READER": nfc,
+            "CONTACT READER": contact,
+        }
+        self._running = False
+        self._busy = False
+        self._rows = 0
+        self._ok = 0
+        self._errors = 0
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self._tick)
+
+        self._row.connect(self._append_row)
+        self._cycle_done.connect(self._on_cycle_done)
+        self._build()
+
+    # ══════════════════════════════════════════════════════════════════════
+    # Build
+    # ══════════════════════════════════════════════════════════════════════
+    def _build(self) -> None:
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        container = QWidget()
+        scroll.setWidget(container)
+        outer.addWidget(scroll)
+
+        root = QVBoxLayout(container)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(8)
+
+        # ── Upper row: module selector + laser print test ────────────────
+        upper = QHBoxLayout()
+        upper.setSpacing(8)
+        upper.addWidget(self._build_modules_panel(), stretch=3)
+        upper.addWidget(self._build_laser_panel(), stretch=2)
+        root.addLayout(upper)
+
+        # ── Control row ──────────────────────────────────────────────────
+        root.addWidget(self._build_controls())
+
+        # ── Exchange log ─────────────────────────────────────────────────
+        root.addWidget(SectionLabel("EXCHANGE LOG"))
+        table_box = Card("Panel")
+        table_layout = QVBoxLayout(table_box)
+        table_layout.setContentsMargins(0, 0, 0, 0)
+        table_layout.addWidget(self._build_table())
+        root.addWidget(table_box, stretch=1)
+
+    # ── Module selector ──────────────────────────────────────────────────
+    def _build_modules_panel(self) -> QFrame:
+        panel = Card("Panel")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
+
+        title = QLabel("SELECT MODULES TO TEST")
+        set_class(title, "PanelTitle")
+        layout.addWidget(title)
+
+        hint = QLabel(
+            "START TEST runs one exchange per selected module every second. "
+            "It does not affect production."
+        )
+        set_class(hint, "Hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        self._module_checks: dict[str, QCheckBox] = {}
+        for index, (name, _device_class) in enumerate(MODULES):
+            check = QCheckBox(name)
+            check.setChecked(True)
+            check.setCursor(Qt.CursorShape.PointingHandCursor)
+            grid.addWidget(check, index // 2, index % 2)
+            self._module_checks[name] = check
+        layout.addLayout(grid)
+
+        device_row = QHBoxLayout()
+        device_row.setSpacing(8)
+        device_label = QLabel("PLC TEST DEVICE")
+        set_class(device_label, "Hint")
+        self._plc_device = QLineEdit(DEFAULT_PLC_DEVICE)
+        set_class(self._plc_device, "DeviceInput")
+        self._plc_device.setToolTip("PLC device read during the PLC test, e.g. DM100 or R000")
+        device_row.addWidget(device_label)
+        device_row.addWidget(self._plc_device, stretch=1)
+        layout.addLayout(device_row)
+        return panel
+
+    # ── Laser print test ────────────────────────────────────────────────
+    def _build_laser_panel(self) -> QFrame:
+        panel = Card("Panel")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
+
+        title = QLabel("LASER PRINT TEST")
+        set_class(title, "PanelTitle")
+        layout.addWidget(title)
+
+        hint = QLabel(
+            "Send a value straight to the laser to confirm it marks what this "
+            "application sends. Manual only."
+        )
+        set_class(hint, "Hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self._laser_value = QLineEdit(DEFAULT_LASER_VALUE)
+        set_class(self._laser_value, "DeviceInput")
+        self._laser_value.setMaxLength(128)
+        self._laser_value.returnPressed.connect(self._send_laser)
+        self._laser_send = button("SEND TO LASER", "ToolButton")
+        self._laser_send.clicked.connect(self._send_laser)
+        row.addWidget(self._laser_value, stretch=1)
+        row.addWidget(self._laser_send)
+        layout.addLayout(row)
+
+        self._laser_result = QLabel("Ready.")
+        set_class(self._laser_result, "Hint")
+        self._laser_result.setWordWrap(True)
+        layout.addWidget(self._laser_result)
+        layout.addStretch(1)
+
+        self._module_checks["LASER CONTROLLER"].toggled.connect(
+            self._laser_send.setEnabled
+        )
+        return panel
+
+    # ── Controls ────────────────────────────────────────────────────────
+    def _build_controls(self) -> QWidget:
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        self._start_btn = button("START TEST", "ToolButton")
+        self._start_btn.setProperty("tone", "primary")
+        self._start_btn.clicked.connect(self._on_start)
+        layout.addWidget(self._start_btn)
+
+        self._stop_btn = button("STOP TEST", "ToolButton")
+        self._stop_btn.setEnabled(False)
+        self._stop_btn.clicked.connect(self._on_stop)
+        layout.addWidget(self._stop_btn)
+
+        self._reset_btn = button("RESET LOG", "ToolButton")
+        self._reset_btn.clicked.connect(self._on_reset)
+        layout.addWidget(self._reset_btn)
+
+        layout.addStretch(1)
+
+        self._status = QLabel("⏸ IDLE")
+        set_class(self._status, "Status")
+        set_status(self._status, "disconnected")
+        layout.addWidget(self._status)
+
+        self._counter = QLabel("OK: 0   ERR: 0")
+        set_class(self._counter, "CounterLabel")
+        layout.addWidget(self._counter)
+        return row
+
+    # ── Table ───────────────────────────────────────────────────────────
+    def _build_table(self) -> QTableWidget:
+        table = QTableWidget(0, len(self.COLUMNS))
+        set_class(table, "DataTable")
+        table.setHorizontalHeaderLabels(self.COLUMNS)
+        table.verticalHeader().setVisible(False)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setAlternatingRowColors(True)
+        table.setShowGrid(True)
+        table.setMinimumHeight(220)
+
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        for column, width in enumerate((40, 70, 150, 150, 0, 90)):
+            if width:
+                table.setColumnWidth(column, width)
+        self._table = table
+        return table
+
+    # ══════════════════════════════════════════════════════════════════════
+    # Test run
+    # ══════════════════════════════════════════════════════════════════════
+    def _selected_modules(self) -> list[str]:
+        return [name for name, check in self._module_checks.items() if check.isChecked()]
+
+    def _on_start(self) -> None:
+        if self._running:
+            return
+        modules = self._selected_modules()
+        if not modules:
+            self.log_message.emit("ERROR", "Select at least one module to test.")
+            return
+
+        missing = [
+            name for name in modules
+            if self._devices[name].status != STATUS_CONNECTED
+        ]
+        if missing:
+            self.log_message.emit(
+                "ERROR",
+                "Cannot start testing — not connected: " + ", ".join(missing) + ".",
+            )
+            return
+
+        self._running = True
+        self._start_btn.setEnabled(False)
+        self._stop_btn.setEnabled(True)
+        for check in self._module_checks.values():
+            check.setEnabled(False)
+
+        self._status.setText("● TESTING")
+        set_status(self._status, "connected")
+        self.log_message.emit("INFO", "Testing started.")
+        self._timer.start()
+        self._tick()
+
+    def _on_stop(self) -> None:
+        if not self._running:
+            return
+        self._running = False
+        self._timer.stop()
+        self._start_btn.setEnabled(True)
+        self._stop_btn.setEnabled(False)
+        for check in self._module_checks.values():
+            check.setEnabled(True)
+
+        self._status.setText("⏸ IDLE")
+        set_status(self._status, "disconnected")
+        self.log_message.emit("INFO", "Testing stopped.")
+
+    def _on_reset(self) -> None:
+        self._table.setRowCount(0)
+        self._rows = self._ok = self._errors = 0
+        self._update_counter()
+
+    def _tick(self) -> None:
+        if not self._running or self._busy:
+            return
+        self._busy = True
+        modules = tuple(self._selected_modules())
+        plc_device = self._plc_device.text().strip() or DEFAULT_PLC_DEVICE
+        threading.Thread(
+            target=self._run_cycle, args=(modules, plc_device), daemon=True
+        ).start()
+
+    def _run_cycle(self, modules: tuple[str, ...], plc_device: str) -> None:
+        """One exchange per selected module (runs on a worker thread)."""
+        try:
+            if "PLC CONTROLLER" in modules:
+                self._test_plc(plc_device)
+            if "NFC READER" in modules:
+                self._test_nfc()
+            if "CONTACT READER" in modules:
+                self._test_contact()
+        finally:
+            self._cycle_done.emit()
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.datetime.now().strftime("%H:%M:%S")
+
+    def _test_plc(self, device: str) -> None:
+        try:
+            value = self._devices["PLC CONTROLLER"].read_device(device)
+            self._row.emit(self._now(), "PLC CONTROLLER", f"READ {device}", str(value), "OK")
+        except Exception as exc:
+            self._row.emit(self._now(), "PLC CONTROLLER", f"READ {device}", str(exc), "ERROR")
+
+    def _test_nfc(self) -> None:
+        uid = self._devices["NFC READER"].inventory()
+        if uid:
+            self._row.emit(self._now(), "NFC READER", "INVENTORY", f"UID {uid}", "OK")
+        else:
+            self._row.emit(self._now(), "NFC READER", "INVENTORY", "no card / no response", "INFO")
+
+    def _test_contact(self) -> None:
+        atr = self._devices["CONTACT READER"].get_atr()
+        if atr:
+            self._row.emit(self._now(), "CONTACT READER", "GET ATR", atr, "OK")
+        else:
+            self._row.emit(self._now(), "CONTACT READER", "GET ATR", "no card", "INFO")
+
+    def _on_cycle_done(self) -> None:
+        self._busy = False
+
+    # ── Laser print test (manual) ───────────────────────────────────────
+    def _send_laser(self) -> None:
+        value = self._laser_value.text().strip()
+        if not value:
+            self._set_laser_result("Enter a value to print first.", ok=False)
+            return
+        ok, detail = self._devices["LASER CONTROLLER"].send(value)
+        if ok:
+            self._set_laser_result(f"Sent {value!r} — {detail}.", ok=True)
+            self._row.emit(self._now(), "LASER CONTROLLER", f"SEND {value!r}", detail, "OK")
+            self.log_message.emit("OK", f"Laser print test sent {value!r}.")
+        else:
+            self._set_laser_result(f"Not sent — {detail}.", ok=False)
+            self._row.emit(self._now(), "LASER CONTROLLER", f"SEND {value!r}", detail, "ERROR")
+            self.log_message.emit("ERROR", f"Laser print test failed — {detail}.")
+
+    def _set_laser_result(self, message: str, ok: bool) -> None:
+        self._laser_result.setText(message)
+        color = PALETTE["connected"] if ok else PALETTE["error"]
+        self._laser_result.setStyleSheet(f"color: {color}; font-size: 11px;")
+
+    # ══════════════════════════════════════════════════════════════════════
+    # Log table (GUI thread only)
+    # ══════════════════════════════════════════════════════════════════════
+    @pyqtSlot(str, str, str, str, str)
+    def _append_row(self, ts: str, device: str, command: str,
+                    response: str, status: str) -> None:
+        row = self._table.rowCount()
+        self._table.setRowCount(row + 1)
+        self._rows += 1
+        if status == "OK":
+            self._ok += 1
+        elif status == "ERROR":
+            self._errors += 1
+
+        status_color = {
+            "OK": PALETTE["connected"],
+            "ERROR": PALETTE["error"],
+            "INFO": PALETTE["waiting"],
+        }.get(status, PALETTE["text_muted"])
+
+        values = [(str(self._rows), PALETTE["text_muted"]),
+                  (ts, PALETTE["text_muted"]),
+                  (device, PALETTE["text"]),
+                  (command, PALETTE["accent"]),
+                  (response, PALETTE["text"]),
+                  (status, status_color)]
+        for column, (value, color) in enumerate(values):
+            item = QTableWidgetItem(value)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            item.setForeground(QColor(color))
+            self._table.setItem(row, column, item)
+
+        self._table.scrollToItem(
+            self._table.item(row, 0),
+            QAbstractItemView.ScrollHint.PositionAtBottom,
+        )
+        self._update_counter()
+
+    def _update_counter(self) -> None:
+        self._counter.setText(f"OK: {self._ok}   ERR: {self._errors}")
+
+    # ── Lifecycle ───────────────────────────────────────────────────────
+    def stop(self) -> None:
+        self._on_stop()

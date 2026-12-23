@@ -126,3 +126,25 @@ class LaserController(Device):
 
     def disconnect(self) -> None:
         self.stop()
+
+    def send(self, text: str) -> tuple[bool, str]:
+        """Send raw text to the connected laser client(s).
+
+        Returns (ok, detail).  Used by the testing page's print test.
+        """
+        with self._lock:
+            clients = list(self._clients)
+        if not clients:
+            return False, "laser is not connected"
+        payload = text.encode("utf-8")
+        sent = 0
+        last_error = ""
+        for client in clients:
+            try:
+                client.sendall(payload)
+                sent += 1
+            except OSError as exc:
+                last_error = str(exc)
+        if sent == 0:
+            return False, last_error or "send failed"
+        return True, f"sent to {sent} laser connection(s)"
