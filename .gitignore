@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+vendor/
+.venv/
+venv/
+env/
+
+# Build output
+dist/
+build/
+out/
+bin/
+obj/
+target/
+*.exe
+*.dll
+*.pdb
+
+# Compiled / generated
+__pycache__/
+*.py[cod]
+*.class
+*.o
+*.obj
+*.log
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temp
+tmp/
+temp/
+*.tmp
