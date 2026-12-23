@@ -409,7 +409,7 @@ QLabel[class="IoState"] {
 }
 
 QLabel[class="IoName"] {
-    font-size: 10px;
+    font-size: 15px;
     color: $text;
     font-weight: 700;
 }
