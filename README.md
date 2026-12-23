@@ -36,10 +36,11 @@ app/
   theme.py                  single palette + QSS stylesheet
   devices/                  hardware layer, one module per device
     base.py                 Device abstraction (status/log signals)
-    plc.py                  PLC CONTROLLER  (Keyence KV Host Link, keyence_kv)
+    plc.py                  PLC CONTROLLER  (Keyence KV Host Link)
     laser.py                LASER CONTROLLER (TCP server the laser dials into)
     nfc.py                  NFC READER      (RapidRadio RRHFOEM04 over TCP)
     contact.py              CONTACT READER  (PC/SC via pyscard)
+  keyence_kv/               Keyence KV Host Link client library
   ui/
     main_window.py          window assembly (composition root)
     tab_bar.py              segmented page tabs
@@ -48,7 +49,6 @@ app/
     error_panel.py          shared errors/log panel
     placeholder.py          pages not implemented yet
     widgets.py              shared small widgets
-keyence_kv/                 vendored Keyence KV Host Link client
 ```
 
 ## Hardware defaults

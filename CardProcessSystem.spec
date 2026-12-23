@@ -32,7 +32,7 @@ a = Analysis(
         "smartcard.Exceptions",
         "smartcard.scard",
         # Imported lazily when the PLC connects.
-        "keyence_kv",
+        "app.keyence_kv",
     ],
     hookspath=[],
     hooksconfig={},
