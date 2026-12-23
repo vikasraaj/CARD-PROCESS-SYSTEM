@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import socket
-
 from PyQt6.QtCore import QObject, pyqtSignal
 
 # ── Status values ─────────────────────────────────────────────────────────────
@@ -13,20 +11,6 @@ STATUS_CONNECTED = "connected"
 STATUS_ERROR = "error"
 
 SOCKET_TIMEOUT = 3.0
-
-
-def local_ip() -> str:
-    """Best-effort address of this PC on the machine network."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            # No packet is sent; connect() just selects the outbound interface.
-            probe.connect(("8.8.8.8", 80))
-            return probe.getsockname()[0]
-    except OSError:
-        try:
-            return socket.gethostbyname(socket.gethostname())
-        except OSError:
-            return "127.0.0.1"
 
 
 class Device(QObject):

@@ -12,7 +12,6 @@ from .base import (
     STATUS_ERROR,
     STATUS_WAITING,
     Device,
-    local_ip,
 )
 from .contact import ContactReader
 from .laser import LASER_DEFAULT_PORT, LaserController
@@ -25,7 +24,6 @@ __all__ = [
     "STATUS_DISCONNECTED",
     "STATUS_ERROR",
     "STATUS_WAITING",
-    "local_ip",
     "PlcController",
     "PLC_DEFAULT_IP",
     "PLC_DEFAULT_PORT",

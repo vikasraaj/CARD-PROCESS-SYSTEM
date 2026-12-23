@@ -19,7 +19,7 @@ from .base import (
     Device,
 )
 
-PLC_DEFAULT_IP = "192.168.0.10"
+PLC_DEFAULT_IP = "192.168.1.1"
 PLC_DEFAULT_PORT = 8501  # Keyence KV Host Link TCP port
 
 

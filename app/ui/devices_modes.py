@@ -27,8 +27,8 @@ from ..devices import (
     Device,
     LaserController,
     NfcReader,
+    PLC_DEFAULT_IP,
     PlcController,
-    local_ip,
 )
 from ..state import MODES, AppState
 from ..theme import set_class, set_flag
@@ -194,12 +194,12 @@ class DevicesModesPage(QWidget):
 
         port_validator = QIntValidator(1, 65535, self)
 
-        plc_ip = _input("192.168.0.10")
+        plc_ip = _input(PLC_DEFAULT_IP)
         plc_ip.setMinimumWidth(170)
         plc_ip.setToolTip("Keyence KV PLC · Host Link over TCP (port 8501)")
         plc_card = DeviceCard(self._plc, [("IP ADDRESS", plc_ip)], self._connect_plc)
 
-        laser_ip = _input(local_ip(), read_only=True)
+        laser_ip = _input("127.0.0.1", read_only=True)
         laser_ip.setMinimumWidth(170)
         laser_ip.setToolTip(
             "Address of this PC. The laser software connects to this machine; "
