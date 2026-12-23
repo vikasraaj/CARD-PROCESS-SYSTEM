@@ -8,7 +8,7 @@ NFC reader.
 
 - Python 3.12+
 - Windows (PC/SC readers, laser software)
-- `pip install -r requirements.txt`
+- `pip install -r requirements.txt` (PyQt6, pyscard)
 
 ## Run
 
@@ -16,37 +16,61 @@ NFC reader.
 python main.py
 ```
 
+A splash with the Techware logo and a loading bar appears first, then the
+main window opens maximised.
+
 ## Build the EXE
 
 Double-click `build.bat` (or run
 `python -m PyInstaller --noconfirm --clean CardProcessSystem.spec`).
 
 Output: `dist\CardProcessSystem.exe` — one file containing Python, PyQt6,
-pyscard and the vendored `keyence_kv` package. Copy that single file to the
+pyscard, the Keyence KV client and all assets. Copy that single file to the
 target PC and run it; no Python installation is needed there.
+
+The EXE supports a headless self-check used after each build:
+
+```powershell
+$env:QT_QPA_PLATFORM="offscreen"
+Start-Process .\dist\CardProcessSystem.exe -ArgumentList "--smoke-test" -Wait -PassThru
+```
+
+## Pages
+
+| Tab | State |
+|---|---|
+| DEVICES & MODES | Device cards (connect/disconnect), mode selector |
+| DEVICES TESTING | Module test runs, quick device tests, laser print test, ATR test with APDU script |
+| PLC INPUT & OUTPUT, PLC MANUAL CONTROL, PLC CONTROL, CONTROLS, PRODUCTION | Placeholder pages |
 
 ## Structure
 
 ```
-main.py                     entry point
+main.py                     entry point (splash -> window)
 CardProcessSystem.spec      PyInstaller build spec (single-file EXE)
 build.bat                   builds dist\CardProcessSystem.exe
+assets/
+  techware_logo.jpg         splash logo
+  app_icon.ico              EXE and window icon
 app/
   state.py                  operator selections (mode, speed, machine state) + signals
   theme.py                  single palette + QSS stylesheet
+  resources.py              resolves bundled assets in source and EXE runs
+  apdu.py                   APDU manager, script parser and runner
   devices/                  hardware layer, one module per device
     base.py                 Device abstraction (status/log signals)
-    plc.py                  PLC CONTROLLER  (Keyence KV Host Link)
+    plc.py                  PLC CONTROLLER  (Keyence KV Host Link, port 8501)
     laser.py                LASER CONTROLLER (TCP server the laser dials into)
     nfc.py                  NFC READER      (RapidRadio RRHFOEM04 over TCP)
     contact.py              CONTACT READER  (PC/SC via pyscard)
   keyence_kv/               Keyence KV Host Link client library
   ui/
     main_window.py          window assembly (composition root)
+    splash.py               splash screen + staged startup flow
     tab_bar.py              segmented page tabs
     toolbar.py              INITIALIZE / START / PAUSE / FINAL / RESET + speed
     devices_modes.py        first page: device cards + working modes
-    testing.py              devices testing console (module test runs, laser test)
+    testing.py              devices testing console
     error_panel.py          shared errors/log panel
     placeholder.py          pages not implemented yet
     widgets.py              shared small widgets
@@ -56,10 +80,23 @@ app/
 
 | Device | Address | Notes |
 |---|---|---|
-| PLC CONTROLLER | `192.168.0.10:8501` | This PC connects out (Host Link TCP) |
-| LASER CONTROLLER | port `1000` | Laser software connects to this PC |
+| PLC CONTROLLER | `192.168.1.1:8501` | This PC connects out (Host Link TCP) |
+| LASER CONTROLLER | `127.0.0.1`, port `1000` | Laser software connects to this PC |
 | NFC READER | `192.168.1.200:9090` | This PC connects out |
 | CONTACT READER | any PC/SC reader | Selected from the dropdown |
+
+## Testing page
+
+- **Module test run** — START TEST performs one exchange per selected module
+  every second (PLC device read, NFC inventory, contact ATR) and logs every
+  exchange.
+- **Quick tests** — NFC scan / beep / reader info, contact reader enumeration,
+  PLC read.
+- **Laser print test** — sends a value straight to the connected laser
+  (manual only, never automatic).
+- **ATR test script** — loads an APDU script file (`RST:`/`Q:`/`P:`/`CMD:`
+  lines) and runs it against the card after reading the ATR, showing every
+  command, response and status word.
 
 ## Design
 
