@@ -7,6 +7,14 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-24
+
+### Fixed
+
+- PLC CONTROL: the strip is drawn in the physical direction (right to
+  left) — INFEEDER (station 01) is the rightmost box, REJECTION BUFFER the
+  leftmost.
+
 ## [0.5.1] - 2026-12-24
 
 ### Changed

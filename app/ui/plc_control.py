@@ -27,7 +27,9 @@ from PyQt6.QtWidgets import (
 from ..theme import set_class, set_flag
 from .widgets import Card, SectionLabel
 
-#: Transport stations, left to right: infeed -> rejection.
+#: Transport stations in machine flow order: infeed first, rejection last.
+#: The machine physically runs RIGHT to LEFT, so the strip is drawn in
+#: reverse: INFEEDER (station 01) on the right, REJECTION BUFFER on the left.
 STATIONS: tuple[str, ...] = (
     "INFEEDER",
     "DOUBLE CARD",
@@ -107,7 +109,7 @@ class PlcControlPage(QWidget):
         root.addWidget(SectionLabel("PLC CONTROL"))
 
         hint = QLabel(
-            "Card transport overview · INFEED → REJECTION · "
+            "Card transport overview · INFEED (right) → REJECTION (left) · "
             "hover a station for its name · a station lights for a good or bad card"
         )
         set_class(hint, "Hint")
@@ -123,12 +125,16 @@ class PlcControlPage(QWidget):
         strip_layout = QHBoxLayout(strip)
         strip_layout.setContentsMargins(0, 0, 0, 0)
         strip_layout.setSpacing(0)
-        for index, name in enumerate(STATIONS):
-            station = Station(index, name)
-            if index == len(STATIONS) - 1:
+        # Physical layout: the card starts at the right (infeed) and moves
+        # left, so station 01 is drawn rightmost.
+        by_flow_index: dict[int, Station] = {}
+        for position, flow_index in enumerate(reversed(range(len(STATIONS)))):
+            station = Station(flow_index, STATIONS[flow_index])
+            if position == len(STATIONS) - 1:
                 set_flag(station, "last", True)
             strip_layout.addWidget(station, stretch=1)
-            self._stations.append(station)
+            by_flow_index[flow_index] = station
+        self._stations = [by_flow_index[i] for i in range(len(STATIONS))]
         panel_layout.addWidget(strip)
 
         # Legend
