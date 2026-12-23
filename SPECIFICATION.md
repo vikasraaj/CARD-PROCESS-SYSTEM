@@ -1,0 +1,286 @@
+# CARD PROCESS SYSTEM — Software Specification
+
+Version: 0.1.0 · Platform: Windows · Status: first window implemented
+
+This document defines what the software is and how it behaves, for
+operators, integrators and developers. Update it (and `CHANGELOG.md`)
+whenever the software is upgraded.
+
+---
+
+## 1. Purpose
+
+Operator software for an industrial card personalisation station. One
+window drives the machine's devices and shows their state:
+
+- **PLC CONTROLLER** — Keyence KV series PLC (Host Link protocol over TCP)
+- **LASER CONTROLLER** — laser marking software (TCP)
+- **CONTACT READER** — PC/SC contact smart-card reader (ACR39 or similar)
+- **NFC READER** — RapidRadio RRHFOEM04 contactless reader (TCP)
+
+---
+
+## 2. Users and typical workflow
+
+1. Start the application (splash shows, then the main window).
+2. In **DEVICES & MODES**, enter the device addresses and press CONNECT
+   for each device (or INITIALIZE to connect all).
+3. Choose the working mode.
+4. Use **DEVICES TESTING** to verify each device before production.
+5. Press START when the line is ready; PAUSE / FINAL / RESET control the run.
+
+---
+
+## 3. Hardware interface
+
+### 3.1 Network defaults
+
+| Device | Default address | Direction |
+|---|---|---|
+| PLC CONTROLLER | `192.168.1.1`, port `8501` | This PC connects out (Host Link TCP) |
+| LASER CONTROLLER | `127.0.0.1` shown, port `1000` | Laser software connects in (this PC listens) |
+| NFC READER | `192.168.1.200`, port `9090` | This PC connects out |
+| CONTACT READER | reader chosen from dropdown | Local PC/SC (USB) |
+
+The laser's IP field is reference-only: it shows the address the laser
+software must dial. Only the port matters.
+
+### 3.2 PLC memory map
+
+| Signal | PLC device | Bank bit |
+|---|---|---|
+| IN 1–16 | `R30000`–`R30015` | Input 1–16 |
+| IN 17–32 | `R33000`–`R33015` | Input 17–32 |
+| OUT 1–16 | `R30100`–`R30115` | Output 1–16 |
+| OUT 17–32 | `R33100`–`R33115` | Output 17–32 |
+| Mode lamp 1 | `LR1` | CONTACT MODE ONLY |
+| Mode lamp 2 | `LR2` | NFC MODE ONLY |
+| Mode lamp 3 | `LR3` | LASER MODE ONLY |
+| Mode lamp 4 | `LR4` | CONTACT + LASER MODE |
+| Mode lamp 5 | `LR5` | NFC + LASER MODE |
+
+Mode lamps are one-hot: the selected mode's lamp is ON, the other four are
+OFF. They are written when the mode changes and when the PLC connects.
+
+---
+
+## 4. User interface
+
+### 4.1 Window layout (top to bottom)
+
+1. **Tab bar** — DEVICES & MODES, DEVICES TESTING, PLC INPUT & OUTPUT,
+   PLC MANUAL CONTROL, PLC CONTROL, CONTROLS, PRODUCTION
+2. **Toolbar** — INITIALIZE, START, PAUSE, FINAL, RESET, SPEED
+3. **Page area** — the selected tab
+4. **ERRORS** — shared log panel, visible on every tab
+
+The window opens maximised and is designed to fit 1366×768 without
+clipping.
+
+### 4.2 Machine states and toolbar
+
+| State | Buttons enabled |
+|---|---|
+| IDLE | INITIALIZE, RESET |
+| READY | INITIALIZE, START, FINAL, RESET |
+| RUNNING | PAUSE, FINAL |
+| PAUSED | START, FINAL, RESET |
+| FINISHED | INITIALIZE, RESET |
+
+INITIALIZE connects every configured device and moves the machine to READY.
+SPEED is a 0–9999 setting shared through the application state.
+
+### 4.3 Working modes
+
+| Mode | Measurement devices |
+|---|---|
+| CONTACT MODE ONLY | Contact reader |
+| NFC MODE ONLY | NFC reader |
+| LASER MODE ONLY | Laser |
+| CONTACT + LASER MODE | Contact reader + laser |
+| NFC + LASER MODE | NFC reader + laser |
+
+Exactly one mode is selected at a time; the default is CONTACT + LASER
+MODE.
+
+### 4.4 Colour language
+
+| Colour | Meaning |
+|---|---|
+| Blue | Active, selected, primary/information |
+| Green | Connected, OK, signal ON, START |
+| Red | Error, failure, disconnect, reset |
+| Grey | Neutral, waiting, idle, disabled |
+
+### 4.5 Errors panel
+
+A timestamped log: `[HH:MM:SS] LEVEL message`. Levels are INFO (grey),
+OK (green), WARN and ERROR (red, ERROR in bold). Device failures are always
+written here, even when the page also shows a status.
+
+---
+
+## 5. Pages
+
+### 5.1 DEVICES & MODES
+
+Four device cards in a 2×2 grid, each with address fields and a status:
+
+| Card | Fields | Connection |
+|---|---|---|
+| PLC CONTROLLER | IP address | Connects out; verifies with the PLC model read |
+| LASER CONTROLLER | IP (reference), port | Listens; CONNECTED when the laser dials in |
+| CONTACT READER | Reader dropdown + RESCAN | Opens the PC/SC reader |
+| NFC READER | IP, port | Connects out; verifies with reader info |
+
+Status values: `○ DISCONNECTED`, `◌ WAITING TO CONNECT`, `● CONNECTED`,
+`× ERROR` (details in the log). Card borders follow the status colour.
+
+Below the cards, the five mode buttons.
+
+### 5.2 DEVICES TESTING
+
+Independent of production. Contents:
+
+- **SELECT MODULES TO TEST** — checkboxes for each device + the PLC test
+  device (`DM100` by default).
+- **START TEST / STOP TEST / RESET LOG** — while running, one exchange per
+  selected module every second (PLC device read, NFC inventory, contact
+  ATR). Requires the selected devices to be connected.
+- **QUICK TEST** — NFC SCAN, NFC BEEP, NFC INFO, CONTACT READERS, PLC READ.
+- **LASER PRINT TEST** — sends an operator value to the connected laser
+  (manual only, never automatic).
+- **ATR TEST SCRIPT** — LOAD SCRIPT picks an APDU script file, ATR TEST
+  reads the card ATR and then executes the script, logging every command,
+  response and status word.
+
+APDU script format (one step per line, `#` comments allowed):
+
+```
+RST:00E000000C620A82013883023F008A0105
+Q:00CA024600
+P:%6F01,9000          # status words tolerated for the command above
+CMD:80CA00004600
+```
+
+`RST` warm reset · `Q` query/GET DATA · `CMD` any other command ·
+`P` expected answer / tolerated status words.
+
+### 5.3 PLC INPUT & OUTPUT
+
+- **INPUT / OUTPUT buttons** switch the bank; each bank has 32 points with
+  an indicator lamp, index and ON/OFF state.
+- The visible bank is polled every 400 ms while the page is on screen and
+  the PLC is connected (polling stops when the page is hidden or the window
+  minimised).
+- Read errors go to the ERRORS log once per distinct message.
+- Summary shows `ON x / 32` and the device addresses being read.
+
+### 5.4 Placeholder pages
+
+PLC MANUAL CONTROL, PLC CONTROL, CONTROLS, PRODUCTION show a consistent
+"will be implemented" panel until built.
+
+---
+
+## 6. Device behaviour
+
+| Device | States | Notes |
+|---|---|---|
+| PLC | disconnected → waiting → connected/error | Background thread; keyence_kv client kept for reads/writes |
+| Laser | disconnected → waiting (listening) → connected | Returns to waiting when the laser client drops |
+| NFC | disconnected → waiting → connected/error | Keeps the TCP socket; errors are logged |
+| Contact | disconnected → waiting → connected/error | "Reader ready · no card" counts as connected |
+
+Connection attempts and all hardware I/O run on worker threads; the UI
+thread is never blocked. Errors always surface in the ERRORS log.
+
+---
+
+## 7. Startup
+
+1. Splash with the Techware logo, title, progress bar and status text.
+2. Staged startup: loading resources → preparing devices → building the
+   interface → ready (minimum 1.1 s so it is readable).
+3. Main window opens maximised.
+
+---
+
+## 8. Configuration
+
+All defaults live in the source (no config file yet):
+
+| Value | Location |
+|---|---|
+| PLC IP / port | `app/devices/plc.py` (`PLC_DEFAULT_IP`, `PLC_DEFAULT_PORT`) |
+| NFC IP / port | `app/devices/nfc.py` |
+| Laser port | `app/devices/laser.py` |
+| PLC IO map, poll rate | `app/ui/plc_io.py` |
+| Mode → LR lamp map | `app/mode_lamps.py` |
+| Colours, fonts, borders | `app/theme.py` |
+
+---
+
+## 9. Build and deployment
+
+```powershell
+build.bat        # -> dist\CardProcessSystem.exe
+```
+
+The EXE is a single file (Python, PyQt6, pyscard, Keyence client and
+assets bundled). Deploy by copying it to the target PC.
+
+Self-check after a build:
+
+```powershell
+$env:QT_QPA_PLATFORM="offscreen"
+Start-Process .\dist\CardProcessSystem.exe -ArgumentList "--smoke-test" -Wait -PassThru
+```
+
+Exit code 0 means the splash, the window and the bundled assets rendered.
+
+---
+
+## 10. Architecture
+
+```
+app/
+  state.py          operator selections + Qt signals (mode, speed, machine state)
+  theme.py          palette and QSS (single styling source)
+  resources.py      bundled-asset paths for source and EXE runs
+  apdu.py           APDU manager, script parser, script runner
+  devices/          hardware layer: Device abstraction + one module per device
+  plc/              Keyence KV Host Link client library
+  ui/               window, pages and widgets
+```
+
+Design rules (SOLID):
+
+- Each device implements the `Device` abstraction; the UI only depends on
+  its signals.
+- Widgets own one job each; the main window assembles them (composition
+  root).
+- Hardware I/O never runs on the GUI thread.
+- Styling lives only in `app/theme.py`.
+
+---
+
+## 11. Extending
+
+- **New hardware:** subclass `Device` in `app/devices/`, export it from
+  `app/devices/__init__.py`, add it to the page(s) that use it.
+- **New page:** a widget in `app/ui/`, registered in `TAB_TITLES` and the
+  stack in `main_window.py`.
+- **New PLC signals:** update the memory map here (section 3.2) and the
+  constants in `plc_io.py` / `mode_lamps.py`.
+
+---
+
+## 12. Maintenance
+
+Every upgrade must:
+
+1. Update this specification for changed behaviour or addresses.
+2. Add a `CHANGELOG.md` entry.
+3. Bump `APP_VERSION` in `app/state.py` (shown in the window title and log).
+4. Rebuild the EXE and run the smoke test.

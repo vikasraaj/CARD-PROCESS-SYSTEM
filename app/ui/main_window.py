@@ -24,6 +24,7 @@ from ..devices import (
 from ..mode_lamps import ModeLampController
 from ..state import (
     APP_NAME,
+    APP_VERSION,
     MACHINE_FINISHED,
     MACHINE_IDLE,
     MACHINE_PAUSED,
@@ -53,7 +54,7 @@ TAB_TITLES = [
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle(APP_NAME)
+        self.setWindowTitle(f"{APP_NAME}  ·  v{APP_VERSION}")
 
         self._state = AppState(self)
         self._plc = PlcController(self)
@@ -138,7 +139,7 @@ class MainWindow(QMainWindow):
         self._plc_io_page.log_message.connect(self._errors.add)
 
         self._toolbar.apply_state(self._state.machine_state)
-        self._errors.add("INFO", f"{APP_NAME} ready.")
+        self._errors.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
 
     # ── Toolbar actions ──────────────────────────────────────────────────
     def _on_initialize(self) -> None:

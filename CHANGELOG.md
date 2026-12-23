@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to this software are recorded here, newest first.
+The format follows [Keep a Changelog](https://keepachangelog.com/), and the
+project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
+`APP_VERSION` (`app/state.py`) and the window title.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
+
+First documented release: the main window with the device layer.
+
+### Added
+
+- Main window matching the operator sketch: 7 tabs, machine toolbar
+  (INITIALIZE / START / PAUSE / FINAL / RESET / SPEED), shared ERRORS log.
+- DEVICES & MODES page: PLC, laser, contact-reader and NFC cards with
+  connect/disconnect and live status; five working-mode buttons.
+- Device layer on worker threads:
+  - PLC CONTROLLER via the Keyence KV Host Link client (`app/plc/`),
+    default `192.168.1.1:8501`.
+  - LASER CONTROLLER as a TCP server (default port 1000).
+  - NFC READER (RapidRadio RRHFOEM04), default `192.168.1.200:9090`.
+  - CONTACT READER via PC/SC (pyscard).
+- DEVICES TESTING page: periodic module test runs, quick device tests
+  (NFC scan/beep/info, contact reader list, PLC read), laser print test,
+  and an ATR test that runs a loaded APDU script step by step.
+- PLC INPUT & OUTPUT page: 32 inputs + 32 outputs with indicator lamps,
+  INPUT/OUTPUT bank switch, live polling while the page is visible
+  (IN: `R30000`/`R33000`, OUT: `R30100`/`R33100`).
+- Mode indicator lamps on the PLC (`LR1`–`LR5`, one-hot per mode).
+- Startup splash with the Techware logo and a staged loading bar.
+- Single-file EXE build (`build.bat`, `CardProcessSystem.spec`) with the
+  Techware icon, plus a `--smoke-test` self-check.
+- Blue/green/red/grey colour language, blue-grey industrial theme, and a
+  layout that fits 1366×768 without clipping.

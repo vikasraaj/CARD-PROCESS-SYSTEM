@@ -4,6 +4,14 @@ Industrial card personalisation station. One operator window drives the
 Keyence KV PLC, the laser controller, the contact smart-card reader and the
 NFC reader.
 
+## Documentation
+
+- **[SPECIFICATION.md](SPECIFICATION.md)** — complete software specification: pages, devices, PLC memory map, colours, architecture, extension rules
+- **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
+- This README — quick start, build and repository layout
+
+Current version: **0.1.0** (shown in the window title and the startup log).
+
 ## Requirements
 
 - Python 3.12+
@@ -50,6 +58,8 @@ main.py                     entry point (splash -> window)
 CardProcessSystem.spec      PyInstaller build spec (single-file EXE)
 build.bat                   builds dist\CardProcessSystem.exe
 requirements.txt            Python dependencies (PyQt6, pyscard)
+SPECIFICATION.md            complete software specification
+CHANGELOG.md                version history
 assets/
   techware_logo.jpg         splash logo
   app_icon.ico              EXE and window icon
