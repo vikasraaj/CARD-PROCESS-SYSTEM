@@ -11,6 +11,18 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.004] - 2026-12-24
+
+### Changed
+
+- **Transport panel alignment/consistency:** the transport section now has
+  three equal-width columns. `ACTUAL POSITION`, `OFFSET` and `STEP SPEED`
+  share the same caption style, baseline and placement above their
+  controls; the position readout, offset/speed fields and SET button all
+  share the same height and vertical alignment, and values are centred.
+  The JOG/HOME/STEP row uses the same control height. Typography remains
+  large and bold.
+
 ## [0.9.003] - 2026-12-24
 
 ### Changed

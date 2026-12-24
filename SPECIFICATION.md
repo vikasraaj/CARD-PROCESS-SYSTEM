@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.003 · Platform: Windows · Status: first window implemented
+Version: 0.9.004 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -290,12 +290,16 @@ names (`ACTUAL POSITION`, `OFFSET`, `STEP SPEED`).
 Transport controls follow the same interlock (PLC connected + MANUAL
 mode).
 
-The entire transport section uses large, bold typography for manual
-operation (defined only in `app/theme.py` via the `TransportPanel` class):
-the `TRANSPORT` title is `18 px`/`900`, captions/field labels are
-`14 px`/`800`, the position readout is `44 px`/`900`, the OFFSET and STEP
-SPEED fields are `22 px`/`800`, and the SET, JOG, HOME and STEP buttons are
-`18 px`/`900`.
+The transport section is laid out as three equal-width columns with a
+consistent structure: the `ACTUAL POSITION`, `OFFSET` and `STEP SPEED`
+captions use the same style, baseline and placement above their controls.
+The position readout, offset/speed fields and SET button share the same
+height and vertical alignment, values are centred, and the JOG / HOME /
+STEP buttons use that same height. Typography is large and bold for manual
+operation, defined only in `app/theme.py` under the `TransportPanel`
+class: the `TRANSPORT` title and all action buttons are `18 px`/`900`,
+captions are `14 px`/`800`, the position readout is `44 px`/`900`, and the
+OFFSET and STEP SPEED fields are `22 px`/`800`.
 
 ### 5.5 PLC CONTROL
 

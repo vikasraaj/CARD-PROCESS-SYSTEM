@@ -278,27 +278,21 @@ class PlcManualPage(QWidget):
         set_class(title, "PanelTitle")
         layout.addWidget(title)
 
-        # Row 1: position readout | offset | step speed
+        # Row 1: position readout | offset | step speed (equal columns)
         body = QHBoxLayout()
         body.setSpacing(16)
 
         readout = QFrame()
         set_class(readout, "PositionBox")
         readout_layout = QVBoxLayout(readout)
-        readout_layout.setContentsMargins(10, 6, 10, 6)
+        readout_layout.setContentsMargins(12, 0, 12, 0)
         readout_layout.setSpacing(0)
-
-        position_caption = QLabel("ACTUAL POSITION")
-        set_class(position_caption, "Hint")
-        readout_layout.addWidget(position_caption)
 
         self._position = QLabel("--")
         set_class(self._position, "PositionValue")
-        self._position.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
+        self._position.setAlignment(Qt.AlignmentFlag.AlignCenter)
         readout_layout.addWidget(self._position)
-        body.addWidget(readout, stretch=2)
+        body.addWidget(FieldColumn("ACTUAL POSITION", readout), stretch=1)
 
         offset_row = QWidget()
         offset_layout = QHBoxLayout(offset_row)
@@ -306,6 +300,7 @@ class PlcManualPage(QWidget):
         offset_layout.setSpacing(6)
         self._offset_input = QLineEdit("0")
         set_class(self._offset_input, "DeviceInput")
+        self._offset_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._offset_input.setValidator(self._float_validator())
         self._offset_set = button("SET", "ToolButton")
         self._offset_set.clicked.connect(self._write_offset)
@@ -315,6 +310,7 @@ class PlcManualPage(QWidget):
 
         self._speed_input = QLineEdit("1000")
         set_class(self._speed_input, "DeviceInput")
+        self._speed_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._speed_input.setValidator(self._float_validator())
         self._speed_input.editingFinished.connect(self._speed_changed)
         body.addWidget(FieldColumn("STEP SPEED", self._speed_input), stretch=1)

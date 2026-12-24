@@ -540,11 +540,9 @@ QFrame[class="TransportPanel"] QLabel[class="PanelTitle"] {
     letter-spacing: 2px;
 }
 
-QFrame[class="TransportPanel"] QLabel[class="Hint"] {
-    font-size: 14px;
-    font-weight: 800;
-    letter-spacing: 1px;
-    color: $text;
+QFrame[class="TransportPanel"] QFrame[class="PositionBox"] {
+    min-height: 52px;
+    max-height: 52px;
 }
 
 QFrame[class="TransportPanel"] QLabel[class="FieldLabel"] {
@@ -556,23 +554,25 @@ QFrame[class="TransportPanel"] QLabel[class="FieldLabel"] {
 
 QFrame[class="TransportPanel"] QLineEdit[class="DeviceInput"] {
     border: 2px solid $border_soft;
-    padding: 4px 8px;
-    min-height: 30px;
+    padding: 6px 10px;
+    min-height: 40px;
+    max-height: 40px;
     font-size: 22px;
     font-weight: 800;
 }
 
 QFrame[class="TransportPanel"] QLineEdit[class="DeviceInput"]:focus {
     border: 2px solid $accent;
-    padding: 4px 8px;
+    padding: 6px 10px;
 }
 
 QFrame[class="TransportPanel"] QPushButton[class="ToolButton"] {
-    padding: 6px 14px;
+    padding: 8px 16px;
     font-size: 18px;
     font-weight: 900;
     letter-spacing: 1px;
-    min-height: 30px;
+    min-height: 36px;
+    max-height: 36px;
 }
 
 QFrame[class="TransportPanel"] QPushButton[class="ManualButton"] {
@@ -580,7 +580,7 @@ QFrame[class="TransportPanel"] QPushButton[class="ManualButton"] {
     font-size: 18px;
     font-weight: 900;
     letter-spacing: 1px;
-    min-height: 34px;
+    min-height: 36px;
 }
 
 QLabel[class="PanelTitle"] {
