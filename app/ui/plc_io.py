@@ -240,10 +240,6 @@ class PlcIoPage(QWidget):
         self._counter = QLabel("ON 0 / 32")
         set_class(self._counter, "CounterLabel")
         header.addWidget(self._counter)
-
-        self._address = QLabel()
-        set_class(self._address, "Hint")
-        header.addWidget(self._address)
         root.addLayout(header)
 
         # Bank switch: INPUT / OUTPUT
@@ -283,10 +279,6 @@ class PlcIoPage(QWidget):
 
     def _current_bank(self) -> str:
         return self.BANKS[self._stack.currentIndex()]
-
-    def _base_device(self, bank: str) -> str:
-        devices = INPUT_DEVICES if bank == "INPUT" else OUTPUT_DEVICES
-        return " + ".join(devices)
 
     # ── Polling ──────────────────────────────────────────────────────────
     def _poll(self) -> None:
@@ -342,6 +334,3 @@ class PlcIoPage(QWidget):
         bank = self._current_bank()
         io_bank = self._banks[bank]
         self._counter.setText(f"ON {io_bank.on_count} / {IO_COUNT}")
-        self._address.setText(
-            f"{'INPUT' if bank == 'INPUT' else 'OUTPUT'} DEVICES: {self._base_device(bank)}"
-        )

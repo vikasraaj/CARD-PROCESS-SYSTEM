@@ -176,9 +176,10 @@ class TestingPage(QWidget):
         device_row.setSpacing(8)
         device_label = QLabel("PLC TEST DEVICE")
         set_class(device_label, "Hint")
-        self._plc_device = QLineEdit(DEFAULT_PLC_DEVICE)
+        self._plc_device = QLineEdit()
         set_class(self._plc_device, "DeviceInput")
-        self._plc_device.setToolTip("PLC device read during the PLC test, e.g. DM100 or R000")
+        self._plc_device.setPlaceholderText("PLC device")
+        self._plc_device.setToolTip("PLC device read during the PLC test.")
         device_row.addWidget(device_label)
         device_row.addWidget(self._plc_device, stretch=1)
         layout.addLayout(device_row)
@@ -531,9 +532,9 @@ class TestingPage(QWidget):
     def _test_plc(self, device: str) -> None:
         try:
             value = self._devices["PLC CONTROLLER"].read_device(device)
-            self._row.emit(self._now(), "PLC CONTROLLER", f"READ {device}", str(value), "OK")
+            self._row.emit(self._now(), "PLC CONTROLLER", "READ", str(value), "OK")
         except Exception as exc:
-            self._row.emit(self._now(), "PLC CONTROLLER", f"READ {device}", str(exc), "ERROR")
+            self._row.emit(self._now(), "PLC CONTROLLER", "READ", str(exc), "ERROR")
 
     def _test_nfc(self) -> None:
         uid = self._devices["NFC READER"].inventory()

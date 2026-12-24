@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.001** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.002** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -78,7 +78,7 @@ See **Maintenance** in `SPECIFICATION.md` for the full rules.
 | DEVICES & MODES | Device cards (connect/disconnect), mode selector |
 | DEVICES TESTING | Module test runs, quick device tests, laser print test, ATR test with APDU script |
 | PLC INPUT & OUTPUT | 32 inputs + 32 outputs with named indicators, live polling |
-| PLC MANUAL CONTROL | AUTO/MANUAL switch (MR000), 12 output buttons (R200–R211), transport position/offset/jog/home/step |
+| PLC MANUAL CONTROL | AUTO/MANUAL switch (MR000), 12 output buttons (R200–R211), transport position/offset/step-speed read + write, jog/home/step |
 | PLC CONTROL | Station strip drawn right-to-left (INFEED = 01 at the right) with self-lighting boxes |
 | CONTROLS, PRODUCTION | Placeholder pages |
 

@@ -11,6 +11,22 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.002] - 2026-12-24
+
+### Changed
+
+- Transport panel: the ACTUAL POSITION value is now larger and heavier
+  (`36 px`, weight `900`).
+- Raw PLC device addresses/names (for example `DM10.L`, `DM20.L`, `DM30.L`,
+  `MR000`, `R200`-`R211`, `R30000`/`R33000`) are no longer displayed in
+  operator-facing labels, hints, summaries, testing defaults/tooltips or
+  write/test logs. Internal device constants and the optional PLC testing
+  address entry remain functional.
+- Transport OFFSET now reads the live PLC value as well as writing it (SET);
+  STEP SPEED now reads the live PLC value as well as writing it on change.
+  Live updates do not overwrite a field while the operator is editing it or
+  while a write is in flight; a failed write reverts to the PLC value.
+
 ## [0.9.001] - 2026-12-24
 
 ### Changed

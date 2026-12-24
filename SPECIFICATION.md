@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.001 · Platform: Windows · Status: first window implemented
+Version: 0.9.002 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -169,6 +169,12 @@ A timestamped log: `[HH:MM:SS] LEVEL message`. Levels are INFO (grey),
 OK (green), WARN and ERROR (red, ERROR in bold). Device failures are always
 written here, even when the page also shows a status.
 
+Operator-facing labels, hints, summaries and logs do not show raw PLC
+memory addresses/device names (such as `DM10.L`, `MR000`, `R200` or
+`R30000`); those remain only in code constants and technical documentation.
+The PLC testing field accepts an optional operator-entered address but is
+not pre-filled with one.
+
 ---
 
 ## 5. Pages
@@ -193,8 +199,9 @@ Below the cards, the five mode buttons.
 
 Independent of production. Contents:
 
-- **SELECT MODULES TO TEST** — checkboxes for each device + the PLC test
-  device (`DM100` by default).
+- **SELECT MODULES TO TEST** — checkboxes for each device + an optional
+  PLC test device entry (blank uses the internal default). No raw PLC
+  device name is pre-filled or shown in test log commands.
 - **START TEST / STOP TEST / RESET LOG** — while running, one exchange per
   selected module every second (PLC device read, NFC inventory, contact
   ATR). Requires the selected devices to be connected.
@@ -225,7 +232,7 @@ CMD:80CA00004600
   the PLC is connected (polling stops when the page is hidden or the window
   minimised).
 - Read errors go to the LOGS panel once per distinct message.
-- Summary shows `ON x / 32` and the device addresses being read.
+- Summary shows `ON x / 32` only; raw PLC device addresses are not shown.
 
 ### 5.4 PLC MANUAL CONTROL
 
@@ -250,9 +257,9 @@ PLC program drives the real outputs from them):
 
 | Control | PLC device | Behaviour |
 |---|---|---|
-| POSITION (display) | `DM10.L` | Actual transport position, live **64-bit double** (`DM10-DM13`) |
-| OFFSET (editable) + SET | `DM20.L` | Writes the entered **64-bit double** offset (`DM20-DM23`) |
-| STEP SPEED (editable) | `DM30.L` | Writes the entered **64-bit double** speed when it changes (`DM30-DM33`) |
+| ACTUAL POSITION (display) | `DM10.L` | Actual transport position, live **64-bit double** (`DM10-DM13`); large bold readout |
+| OFFSET (editable) + SET | `DM20.L` | Reads the live **64-bit double** offset (`DM20-DM23`) into the field; SET writes the entered value |
+| STEP SPEED (editable) | `DM30.L` | Reads the live **64-bit double** speed (`DM30-DM33`) into the field; writes the entered value when it changes |
 | JOG - | `R001` | Momentary: ON while held, OFF on release |
 | JOG + | `R000` | Momentary: ON while held, OFF on release |
 | TRANSPORT HOME | `R010` | 0.4 s pulse |
@@ -263,8 +270,14 @@ occupying four consecutive 16-bit DM words each (low word first). Host Link
 transfers each double as two consecutive `.L` (signed 32-bit) values in one
 `RDS`/`WRS` request (`RDS DM10.L 2`, `WRS DM20.L 2 <low32> <high32>`),
 encoded / decoded in `app/plc/floats.py` (and exposed by the client as
-`.DF`). The panel accepts decimal input and shows the position with double
-precision; non-finite values are rejected with a LOGS error.
+`.DF`). The panel accepts decimal input and shows all three values with
+double precision; non-finite values are rejected with a LOGS error.
+
+The OFFSET and STEP SPEED fields follow the live PLC values while the page
+is visible. A poll never overwrites a field the operator is editing or a
+write in flight; after a write completes or fails the next poll shows the
+real PLC value again. The transport panel captions omit raw PLC device
+names (`ACTUAL POSITION`, `OFFSET`, `STEP SPEED`).
 
 Transport controls follow the same interlock (PLC connected + MANUAL
 mode).

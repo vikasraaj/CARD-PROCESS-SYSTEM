@@ -77,6 +77,29 @@ PULSE_SECONDS = 0.4
 POLL_INTERVAL_MS = 400
 COLUMNS = 4
 
+#: Friendly log labels instead of raw PLC device names in operator messages.
+_DEVICE_LABELS: dict[str, str] = {
+    MODE_DEVICE: "Machine mode",
+    OFFSET_DEVICE: "Transport offset",
+    SPEED_DEVICE: "Transport step speed",
+    JOG_PLUS_DEVICE: "Transport JOG +",
+    JOG_MINUS_DEVICE: "Transport JOG -",
+    HOME_DEVICE: "Transport HOME",
+    STEP_DEVICE: "Transport STEP",
+}
+_DEVICE_LABELS.update(
+    {
+        f"{BASE_PREFIX}{BASE_ADDRESS + bit}": (
+            f"OUT{BASE_OUTPUT_NUMBER + bit:02d}"
+        )
+        for bit in range(OUTPUT_COUNT)
+    }
+)
+
+
+def _friendly_device_name(device: str) -> str:
+    return _DEVICE_LABELS.get(device, "PLC device")
+
 
 class ManualOutput(QWidget):
     """Signal name over a checkable ON/OFF button for one output."""
@@ -201,9 +224,8 @@ class PlcManualPage(QWidget):
         root.addLayout(header)
 
         hint = QLabel(
-            f"Manual output control · OUT{BASE_OUTPUT_NUMBER}-OUT{BASE_OUTPUT_NUMBER + OUTPUT_COUNT - 1} "
-            f"· PLC devices {BASE_PREFIX}{BASE_ADDRESS}-{BASE_PREFIX}{BASE_ADDRESS + OUTPUT_COUNT - 1} "
-            f"· MR000 OFF = manual, ON = auto"
+            f"Manual output control · "
+            f"OUT{BASE_OUTPUT_NUMBER}-OUT{BASE_OUTPUT_NUMBER + OUTPUT_COUNT - 1}"
         )
         set_class(hint, "Hint")
         root.addWidget(hint)
@@ -243,7 +265,7 @@ class PlcManualPage(QWidget):
         readout_layout.setContentsMargins(10, 6, 10, 6)
         readout_layout.setSpacing(0)
 
-        position_caption = QLabel("ACTUAL POSITION · DM10.L")
+        position_caption = QLabel("ACTUAL POSITION")
         set_class(position_caption, "Hint")
         readout_layout.addWidget(position_caption)
 
@@ -266,13 +288,13 @@ class PlcManualPage(QWidget):
         self._offset_set.clicked.connect(self._write_offset)
         offset_layout.addWidget(self._offset_input, stretch=1)
         offset_layout.addWidget(self._offset_set)
-        body.addWidget(FieldColumn("OFFSET · DM20.L", offset_row), stretch=1)
+        body.addWidget(FieldColumn("OFFSET", offset_row), stretch=1)
 
         self._speed_input = QLineEdit("1000")
         set_class(self._speed_input, "DeviceInput")
         self._speed_input.setValidator(self._float_validator())
         self._speed_input.editingFinished.connect(self._speed_changed)
-        body.addWidget(FieldColumn("STEP SPEED · DM30.L", self._speed_input), stretch=1)
+        body.addWidget(FieldColumn("STEP SPEED", self._speed_input), stretch=1)
 
         layout.addLayout(body)
 
@@ -337,23 +359,28 @@ class PlcManualPage(QWidget):
         value = self._parse_float(text, "offset")
         if value is None:
             return
+        self._offset_input.setText(format_float64(value))
         self._queue_write(OFFSET_DEVICE, encode_float64(value))
         self.log_message.emit(
             "INFO",
-            f"Transport offset set to {format_float64(value)} ({OFFSET_DEVICE}).",
+            f"Transport offset set to {format_float64(value)}.",
         )
 
     def _speed_changed(self) -> None:
         """Write the transport step speed to the PLC when it changed."""
         text = self._speed_input.text().strip()
         value = self._parse_float(text, "step speed")
-        if value is None or value == self._step_speed:
+        if value is None:
+            return
+        if value == self._step_speed:
+            self._speed_input.setText(format_float64(value))
             return
         self._step_speed = value
+        self._speed_input.setText(format_float64(value))
         self._queue_write(SPEED_DEVICE, encode_float64(value))
         self.log_message.emit(
             "INFO",
-            f"Transport step speed set to {format_float64(value)} ({SPEED_DEVICE}).",
+            f"Transport step speed set to {format_float64(value)}.",
         )
 
     # ── Mode switch ──────────────────────────────────────────────────────
@@ -421,7 +448,10 @@ class PlcManualPage(QWidget):
         if not still_pending:
             self._dirty.discard(device)
         if not ok:
-            self.log_message.emit("ERROR", f"PLC write {device} failed: {error}")
+            self.log_message.emit(
+                "ERROR",
+                f"PLC write failed ({_friendly_device_name(device)}): {error}",
+            )
 
     def _pulse(self, device: str) -> None:
         """Switch *device* ON, then OFF after PULSE_SECONDS."""
@@ -455,11 +485,23 @@ class PlcManualPage(QWidget):
             position = decode_float64(
                 self._plc.read_many(POSITION_DEVICE, FLOAT64_LONGS)
             )
+            offset = decode_float64(
+                self._plc.read_many(OFFSET_DEVICE, FLOAT64_LONGS)
+            )
+            speed = decode_float64(
+                self._plc.read_many(SPEED_DEVICE, FLOAT64_LONGS)
+            )
         except Exception as exc:
             self._bits_ready.emit(str(exc))
             return
         self._bits_ready.emit(
-            {"mode": bool(mode), "bits": bits, "position": position}
+            {
+                "mode": bool(mode),
+                "bits": bits,
+                "position": position,
+                "offset": offset,
+                "speed": speed,
+            }
         )
 
     def _on_bits(self, payload: object) -> None:
@@ -473,6 +515,15 @@ class PlcManualPage(QWidget):
 
         if "position" in payload:
             self._position.setText(format_float64(payload["position"]))
+
+        if "offset" in payload and OFFSET_DEVICE not in self._dirty:
+            if not self._offset_input.isModified():
+                self._offset_input.setText(format_float64(payload["offset"]))
+
+        if "speed" in payload and SPEED_DEVICE not in self._dirty:
+            self._step_speed = payload["speed"]
+            if not self._speed_input.isModified():
+                self._speed_input.setText(format_float64(payload["speed"]))
 
         if MODE_DEVICE not in self._dirty:
             # MR000 ON = auto mode.

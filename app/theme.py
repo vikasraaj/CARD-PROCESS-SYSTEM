@@ -421,10 +421,10 @@ QFrame[class="PositionBox"] {
 
 QLabel[class="PositionValue"] {
     font-family: Consolas;
-    font-size: 26px;
-    font-weight: 700;
+    font-size: 36px;
+    font-weight: 900;
     color: $accent;
-    min-width: 140px;
+    min-width: 180px;
 }
 
 QPushButton[class="IoBankButton"] {
