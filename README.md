@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.0** (shown in the window title and the startup log).
+Current version: **0.9.001** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -42,6 +42,34 @@ The EXE supports a headless self-check used after each build:
 $env:QT_QPA_PLATFORM="offscreen"
 Start-Process .\dist\CardProcessSystem.exe -ArgumentList "--smoke-test" -Wait -PassThru
 ```
+
+## Developer workflow (all programmers)
+
+Versioning uses **VX.X.XXX** (`MAJOR.MINOR.REVISION`), e.g. `v0.9.001` in
+the window title. The revision is always three zero-padded digits and
+increments for routine changes; bump `MINOR`/`MAJOR` only for significant
+milestones. `APP_VERSION` in `app/state.py` is the single source of truth.
+
+Before making any change, track the repository state so existing work is
+never lost or mixed with a new change:
+
+```bash
+git status --short
+git diff
+git log -5 --oneline
+git fetch origin
+```
+
+Keep the working tree clean (commit or preserve existing changes first) and
+start from the latest `main`. After every change:
+
+1. Update `SPECIFICATION.md` (and README if behaviour/structure changed).
+2. Add a matching `CHANGELOG.md` entry.
+3. Increment the `XXX` revision in `APP_VERSION`.
+4. Rebuild `dist\CardProcessSystem.exe` and run the smoke test.
+5. Commit the tracked changes with a clear message and push to `main`.
+
+See **Maintenance** in `SPECIFICATION.md` for the full rules.
 
 ## Pages
 

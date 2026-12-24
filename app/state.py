@@ -11,7 +11,10 @@ from __future__ import annotations
 from PyQt6.QtCore import QObject, pyqtSignal
 
 APP_NAME = "CARD PROCESS SYSTEM"
-APP_VERSION = "0.9.0"
+#: Application version in VX.X.XXX form (MAJOR.MINOR.REVISION, revision is
+#: always three zero-padded digits).  This is the single source of truth for
+#: the window title, startup log and release documentation.
+APP_VERSION = "0.9.001"
 
 #: The five working modes, in the order shown on the Devices & Modes page.
 MODES: tuple[str, ...] = (

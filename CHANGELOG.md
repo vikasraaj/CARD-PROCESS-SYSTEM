@@ -1,11 +1,27 @@
 # Changelog
 
 All notable changes to this software are recorded here, newest first.
-The format follows [Keep a Changelog](https://keepachangelog.com/), and the
-project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
-`APP_VERSION` (`app/state.py`) and the window title.
+The format follows [Keep a Changelog](https://keepachangelog.com/).
+Application versions use **VX.X.XXX** (`MAJOR.MINOR.REVISION`): the
+revision is always three zero-padded digits (`0.9.001`). Routine changes
+increment only the revision (`0.9.001` -> `0.9.002`); minor/major numbers
+change only for significant milestones. See the maintenance section of
+`SPECIFICATION.md`. Releases before `0.9.001` used the historical unpadded
+form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
+
+## [0.9.001] - 2026-12-24
+
+### Changed
+
+- Application version format is now `VX.X.XXX` with a three-digit
+  zero-padded revision (`APP_VERSION = "0.9.001"`), so routine changes
+  increment the revision instead of the minor version.
+- Documented the repository workflow for all programmers: inspect and
+  track existing repository changes before editing, update docs and
+  changelog with every change, rebuild/smoke-test the EXE, then commit and
+  push.
 
 ## [0.9.0] - 2026-12-24
 

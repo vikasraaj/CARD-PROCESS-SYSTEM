@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.0 · Platform: Windows · Status: first window implemented
+Version: 0.9.001 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -431,9 +431,41 @@ Design rules (SOLID):
 
 ## 12. Maintenance
 
-Every upgrade must:
+### 12.1 Versioning (`VX.X.XXX`)
 
-1. Update this specification for changed behaviour or addresses.
-2. Add a `CHANGELOG.md` entry.
-3. Bump `APP_VERSION` in `app/state.py` (shown in the window title and log).
-4. Rebuild the EXE and run the smoke test.
+Application versions use `X.X.XXX` (`MAJOR.MINOR.REVISION`), shown with a
+leading `v` in the window title and startup log (for example `v0.9.001`).
+
+- The revision (`XXX`) is **always three zero-padded digits** (`000`-`999`).
+- Routine changes (features, fixes, docs, UI tweaks) increment only the
+  revision by one: `0.9.001` -> `0.9.002`. This slows down version-number
+  churn.
+- Increment `MINOR` only for a planned milestone release, resetting the
+  revision to `000` (e.g. `0.9.005` -> `0.10.000`).
+- Increment `MAJOR` only for a major/incompatible release, resetting minor
+  and revision to `000` (e.g. `1.0.000`).
+- `APP_VERSION` in `app/state.py` is the single source of truth (no `v`
+  prefix in the constant). `README.md`, `SPECIFICATION.md` and
+  `CHANGELOG.md` must show the same version.
+- `app/plc/__init__.py` (`__version__`) is the vendored PLC client
+  library's own API version, not the application version.
+
+### 12.2 Before starting any change (all programmers)
+
+Always inspect and track the repository before editing:
+
+1. Check the working tree and existing changes:
+   `git status --short`, `git diff`, `git log -5 --oneline`.
+2. Fetch and confirm the starting point: `git fetch origin`.
+3. Never overwrite or bury uncommitted work from another change; commit,
+   stash or split it first so each change stays isolated and reviewable.
+4. Keep the repository clean of generated/build output (`dist/`, `build/`
+   are ignored); only tracked source and documentation changes are committed.
+
+### 12.3 Every upgrade/change
+
+1. Update this specification for changed behaviour, addresses or workflow.
+2. Add a `CHANGELOG.md` entry under the new version.
+3. Increment the `APP_VERSION` revision in `app/state.py` (`VX.X.XXX` form).
+4. Rebuild the EXE and run the smoke test (exit code 0).
+5. Commit all tracked changes with a clear message and push to `main`.
