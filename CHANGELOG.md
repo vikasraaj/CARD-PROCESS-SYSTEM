@@ -7,6 +7,32 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+### Added
+
+- Keyence Host Link client library now supports float formats:
+  - `.F` — IEEE-754 32-bit float in two words, transferred as one signed
+    32-bit `.L` field (`RD` / `WR`).
+  - `.DF` — IEEE-754 64-bit double in four words, transferred as two
+    consecutive signed 32-bit `.L` fields (low word first) through one
+    `RDS` / `WRS` request.
+- `read`, `write`, `read_many` and `write_many` accept `.F` / `.DF`
+  devices and return/accept Python floats.
+- Word monitor tables support `.F` / `.DF` devices by expanding them to
+  raw `.L` slots and decoding the monitor reply back to floats.
+- Float helpers (`encode_float32`, `decode_float32`, `encode_float64`,
+  `decode_float64`, `format_float32`, `format_float64`) are exported from
+  `app/plc` (`app/plc/floats.py`).
+- Invalid, non-finite and out-of-range float values raise
+  `KVValidationError`; `.F` / `.DF` are rejected on bit, timer/counter
+  and unit-buffer paths.
+
+### Changed
+
+- The PLC MANUAL CONTROL transport panel now imports its float helpers
+  from the updated library; `app/plc/float64.py` was removed.
+
 ## [0.7.3] - 2026-12-24
 
 ### Fixed

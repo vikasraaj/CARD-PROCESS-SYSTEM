@@ -21,10 +21,20 @@ from dataclasses import dataclass
 from typing import Optional, Sequence, Union
 
 from .errors import KVProtocolError, KVValidationError
+from .floats import (
+    FLOAT32_LONGS,
+    FLOAT64_LONGS,
+    decode_float32,
+    decode_float64,
+    encode_float32,
+    encode_float64,
+)
 
-FORMATS = ("U", "S", "D", "L", "H")
-WIDE_FORMATS = ("D", "L")
-Value = Union[bool, int]
+INTEGER_FORMATS = ("U", "S", "D", "L", "H")
+FLOAT_FORMATS = ("F", "DF")
+FORMATS = INTEGER_FORMATS + FLOAT_FORMATS
+WIDE_FORMATS = ("D", "L", "F", "DF")
+Value = Union[bool, int, float]
 
 
 @dataclass(frozen=True)
@@ -110,6 +120,22 @@ def _check_range(dtype: DeviceType, address: int, spec: str) -> None:
         )
 
 
+def _validate_float_spec(dtype: DeviceType, address: int, fmt: Optional[str], spec: str) -> None:
+    if fmt not in FLOAT_FORMATS:
+        return
+    if dtype.is_bit or dtype.default_fmt != "U":
+        raise KVValidationError(
+            f"Float format '.{fmt}' is only valid for ordinary word devices: {spec!r}"
+        )
+    if dtype.max_addr is not None:
+        words = 4 if fmt == "DF" else 2
+        if address + words - 1 > dtype.max_addr:
+            raise KVValidationError(
+                f"Device {spec!r} needs {words} words from "
+                f"{dtype.name}{address}, past the end of {dtype.name} ({dtype.max_addr})"
+            )
+
+
 @dataclass(frozen=True)
 class Device:
     """A parsed, validated device reference such as ``DM100.S`` or ``R100``."""
@@ -140,6 +166,24 @@ class Device:
         return self.effective_fmt in WIDE_FORMATS
 
     @property
+    def is_float(self) -> bool:
+        """True for the pseudo-float formats ``.F`` (32-bit) and ``.DF`` (64-bit)."""
+        return self.effective_fmt in FLOAT_FORMATS
+
+    @property
+    def is_double(self) -> bool:
+        return self.effective_fmt == "DF"
+
+    @property
+    def wire_longs(self) -> int:
+        """Number of consecutive signed 32-bit ``.L`` values this device uses."""
+        if self.is_double:
+            return FLOAT64_LONGS
+        if self.is_float:
+            return FLOAT32_LONGS
+        return 1
+
+    @property
     def bit_offset(self) -> Optional[int]:
         """Bit offset inside the channel for bit devices (0..15), else None."""
         if not self.dtype.is_bit:
@@ -152,6 +196,16 @@ class Device:
 
     def command_text(self) -> str:
         return f"{self.name}.{self.fmt}" if self.fmt else self.name
+
+    def wire_command_text(self) -> str:
+        """Device text for the Host Link wire command.
+
+        Float formats are not supported by the protocol, so they travel as
+        raw bits through the signed 32-bit ``.L`` format.
+        """
+        if self.is_float:
+            return f"{self.name}.L"
+        return self.command_text()
 
     def __str__(self) -> str:
         return self.command_text()
@@ -175,7 +229,8 @@ def parse_device(spec: str) -> Device:
         prefix, addr_text, fmt = "R", bare.group(1), bare.group(2)
     if fmt is not None and fmt not in FORMATS:
         raise KVValidationError(
-            f"Invalid format suffix '.{fmt}' in {spec!r}; expected one of .U .S .D .L .H"
+            f"Invalid format suffix '.{fmt}' in {spec!r}; "
+            "expected one of .U .S .D .L .H .F .DF"
         )
 
     if prefix in _XYM_WORD_ALIASES:
@@ -191,6 +246,7 @@ def parse_device(spec: str) -> Device:
             )
         channel, bit = divmod(index, 16)
         address = channel * 100 + bit
+        _validate_float_spec(DEVICE_TYPES[target], address, fmt, spec)
         return Device(DEVICE_TYPES[target], address, str(address), fmt)
     elif prefix in ("X", "Y"):
         xy = _XYM_XY_RE.match(addr_text)
@@ -202,11 +258,17 @@ def parse_device(spec: str) -> Device:
         if bit > 15 or channel > 1999:
             raise KVValidationError(f"Device address out of range in {spec!r}: X/Y allows 0000..1999F")
         address = channel * 100 + bit
+        _validate_float_spec(DEVICE_TYPES["R"], address, fmt, spec)
         return Device(DEVICE_TYPES["R"], address, str(address), fmt)
 
     dtype = DEVICE_TYPES.get(prefix)
     if dtype is None:
         raise KVValidationError(f"Unknown device type {prefix!r} in {spec!r}")
+
+    if fmt in FLOAT_FORMATS and dtype.is_bit:
+        raise KVValidationError(
+            f"Float format '.{fmt}' is only valid for ordinary word devices: {spec!r}"
+        )
 
     if dtype.channel_bit:
         if not addr_text.isdigit():
@@ -231,6 +293,8 @@ def parse_device(spec: str) -> Device:
         _check_range(dtype, address, spec)
         canonical = str(address)
 
+    _validate_float_spec(dtype, address, fmt, spec)
+
     return Device(dtype, address, canonical, fmt)
 
 
@@ -240,6 +304,16 @@ def validate_count(device: Device, count: int) -> None:
         raise KVValidationError(f"Count must be an integer, got {count!r}")
     if count < 1:
         raise KVValidationError(f"Count must be at least 1, got {count}")
+    if device.is_float:
+        wire_count = count * device.wire_longs
+        limit = device.dtype.max_count_32
+        if wire_count > limit:
+            max_devices = limit // device.wire_longs
+            raise KVValidationError(
+                f"Count {count} exceeds the {device.effective_fmt} limit of "
+                f"{max_devices} for {device.name}"
+            )
+        return
     limit = device.dtype.max_count_32 if device.is_wide else device.dtype.max_count_16
     if count > limit:
         width = "32-bit" if device.is_wide else "16-bit/bit"
@@ -259,9 +333,9 @@ _NUMERIC_LIMITS = {
 
 def encode_numeric(value: Union[int, str], fmt: str) -> str:
     """Format a numeric value for transmission according to a format suffix."""
-    if fmt not in FORMATS:
+    if fmt not in INTEGER_FORMATS:
         raise KVValidationError(
-            f"Invalid format {fmt!r}; expected one of .U .S .D .L .H"
+            f"Invalid integer format {fmt!r}; expected one of .U .S .D .L .H"
         )
     if fmt == "H" and isinstance(value, str):
         try:
@@ -293,14 +367,39 @@ def encode_bit(value: Value) -> str:
     raise KVValidationError(f"Bit value must be True/False or 0/1, got {value!r}")
 
 
-def encode_value(device: Device, value: Value) -> str:
-    """Format a value for writing to ``device`` using its explicit or default format."""
+def _float_validation_error(exc: ValueError) -> KVValidationError:
+    return KVValidationError(str(exc))
+
+
+def encode_tokens(device: Device, value: Value) -> list[str]:
+    """Format *value* as the Host Link wire tokens for *device*.
+
+    Integer and bit devices produce one token.  ``.F`` produces one signed
+    ``.L`` token (32-bit float bits); ``.DF`` produces two signed ``.L``
+    tokens (64-bit double bits, low 32 bits first).
+    """
     if not device.dtype.writable:
         raise KVValidationError(f"{device.dtype.name} is read-only and cannot be written")
+    if device.effective_fmt == "F":
+        try:
+            raw = encode_float32(value)
+        except ValueError as exc:
+            raise _float_validation_error(exc) from None
+        return [encode_numeric(raw, "L")]
+    if device.effective_fmt == "DF":
+        try:
+            low, high = encode_float64(value)
+        except ValueError as exc:
+            raise _float_validation_error(exc) from None
+        return [encode_numeric(low, "L"), encode_numeric(high, "L")]
     if device.is_bit and device.fmt is None:
-        return encode_bit(value)
-    fmt = device.effective_fmt or "U"
-    return encode_numeric(value, fmt)
+        return [encode_bit(value)]
+    return [encode_numeric(value, device.effective_fmt or "U")]
+
+
+def encode_value(device: Device, value: Value) -> str:
+    """Format a value for writing to ``device`` using its explicit or default format."""
+    return " ".join(encode_tokens(device, value))
 
 
 def parse_number(token: str, fmt: Optional[str]) -> int:
@@ -314,6 +413,33 @@ def parse_number(token: str, fmt: Optional[str]) -> int:
         raise KVProtocolError(f"Invalid numeric value {token!r} in PLC response") from None
 
 
+def decode_tokens(device: Device, tokens: Sequence[str]) -> Value:
+    """Parse the wire token(s) of one device response.
+
+    ``.F`` expects one signed 32-bit token and returns a float; ``.DF``
+    expects two and returns a float decoded from low/high 32-bit halves.
+    """
+    if device.is_float:
+        expected = device.wire_longs
+        if len(tokens) != expected:
+            noun = "field" if expected == 1 else "fields"
+            raise KVProtocolError(
+                f"Expected {expected} {noun} for {device.name}, got {tokens!r}"
+            )
+        raw = [parse_number(token, "L") for token in tokens]
+        try:
+            if device.is_double:
+                return decode_float64(raw[0], raw[1])
+            return decode_float32(raw[0])
+        except ValueError as exc:
+            raise KVProtocolError(str(exc)) from None
+    if len(tokens) != 1:
+        raise KVProtocolError(
+            f"Expected 1 field for {device.name}, got {tokens!r}"
+        )
+    return decode_value(device, tokens[0])
+
+
 def decode_value(device: Device, token: str) -> Value:
     """Parse one response field for ``device`` (bool for 1-bit reads, int otherwise)."""
     if device.is_bit and device.effective_fmt is None:
@@ -322,6 +448,8 @@ def decode_value(device: Device, token: str) -> Value:
         if token == "1":
             return True
         raise KVProtocolError(f"Invalid bit value {token!r} in PLC response")
+    if device.is_float:
+        return decode_tokens(device, token.split())
     return parse_number(token, device.effective_fmt)
 
 

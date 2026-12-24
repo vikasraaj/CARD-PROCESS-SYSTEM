@@ -14,12 +14,14 @@ from datetime import datetime
 from typing import Iterable, List, Optional, Sequence, Union
 
 from .devices import (
-    FORMATS,
+    INTEGER_FORMATS,
     WIDE_FORMATS,
     Device,
     Value,
+    decode_tokens,
     decode_value,
     encode_numeric,
+    encode_tokens,
     encode_value,
     format_mac,
     parse_device,
@@ -204,6 +206,7 @@ class KVClient:
         self._lock = threading.RLock()
         self._bit_monitor: Optional[List[Device]] = None
         self._word_monitor: Optional[List[Device]] = None
+        self._word_monitor_entries: List[tuple[Device, int, int]] = []
 
     # ------------------------------------------------------------------ lifecycle
     @property
@@ -375,13 +378,25 @@ class KVClient:
         self._ok(f"{command} {dev.name} {count}")
 
     # ------------------------------------------------------------------ data read/write
-    def read(self, device: str) -> Union[bool, int, TimerCounterState]:
-        """Read one device (`RD`).
+    def read(self, device: str) -> Union[bool, int, float, TimerCounterState]:
+        """Read one device (`RD`, or `RDS` for a 64-bit float).
 
-        Returns a bool for bit devices, an int for word devices, and a
-        TimerCounterState for T/C devices.
+        Returns a bool for bit devices, an int for integer word devices, a
+        float for ``.F``/``.DF`` float devices, and a TimerCounterState for
+        T/C devices.  Float formats travel over Host Link as raw signed
+        32-bit ``.L`` bit patterns: one field for ``.F``, two consecutive
+        fields for ``.DF``.
         """
         dev = parse_device(device)
+        if dev.is_float:
+            count = dev.wire_longs
+            wire = dev.wire_command_text()
+            if count == 1:
+                response = self._run(f"RD {wire}", retry_safe=True)
+            else:
+                response = self._run(f"RDS {wire} {count}", retry_safe=True)
+            tokens = _expect_count(response.split(), count, dev.name, response)
+            return decode_tokens(dev, tokens)
         response = self._run(f"RD {dev.command_text()}", retry_safe=True)
         if dev.dtype.tc_struct:
             tokens = _expect_count(_split_tc(response), 3, dev.name, response)
@@ -389,10 +404,25 @@ class KVClient:
         tokens = _expect_count(response.split(), 1, dev.name, response)
         return decode_value(dev, tokens[0])
 
-    def read_many(self, device: str, count: int) -> List[Union[bool, int, TimerCounterState]]:
-        """Read ``count`` consecutive devices (`RDS`)."""
+    def read_many(self, device: str, count: int) -> List[Union[bool, int, float, TimerCounterState]]:
+        """Read ``count`` consecutive devices (`RDS`).
+
+        Consecutive ``.F`` devices consume one 32-bit field each; consecutive
+        ``.DF`` devices consume two fields each (low 32 bits, high 32 bits).
+        """
         dev = parse_device(device)
         validate_count(dev, count)
+        if dev.is_float:
+            fields = count * dev.wire_longs
+            response = self._run(
+                f"RDS {dev.wire_command_text()} {fields}", retry_safe=True
+            )
+            tokens = _expect_count(response.split(), fields, dev.name, response)
+            step = dev.wire_longs
+            return [
+                decode_tokens(dev, tokens[i : i + step])
+                for i in range(0, len(tokens), step)
+            ]
         response = self._run(f"RDS {dev.command_text()} {count}", retry_safe=True)
         if dev.dtype.tc_struct:
             tokens = _expect_count(_split_tc(response), count * 3, f"{count} x {dev.name}", response)
@@ -404,16 +434,41 @@ class KVClient:
         return [decode_value(dev, token) for token in tokens]
 
     def write(self, device: str, value: Value) -> None:
-        """Write one value to a device (`WR`)."""
+        """Write one value to a device (`WR`, or `WRS` for a 64-bit float).
+
+        ``.F`` is written as one signed 32-bit ``.L`` value; ``.DF`` is
+        written as two consecutive signed 32-bit ``.L`` values (low bits
+        first) through a single ``WRS`` request.
+        """
         dev = parse_device(device)
+        if dev.is_float:
+            tokens = encode_tokens(dev, value)
+            wire = dev.wire_command_text()
+            if len(tokens) == 1:
+                self._ok(f"WR {wire} {tokens[0]}")
+            else:
+                self._ok(f"WRS {wire} {len(tokens)} " + " ".join(tokens))
+            return
         encoded = encode_value(dev, value)
         self._ok(f"WR {dev.command_text()} {encoded}")
 
     def write_many(self, device: str, values: Iterable[Value]) -> None:
-        """Write consecutive values to consecutive devices (`WRS`)."""
+        """Write consecutive values to consecutive devices (`WRS`).
+
+        Float values are packed as raw signed 32-bit ``.L`` fields (one per
+        ``.F``, two per ``.DF``) in a single request.
+        """
         dev = parse_device(device)
         items = _as_values(values)
         validate_count(dev, len(items))
+        if dev.is_float:
+            tokens: List[str] = []
+            for item in items:
+                tokens.extend(encode_tokens(dev, item))
+            self._ok(
+                f"WRS {dev.wire_command_text()} {len(tokens)} " + " ".join(tokens)
+            )
+            return
         encoded = [encode_value(dev, item) for item in items]
         self._ok(f"WRS {dev.command_text()} {len(items)} " + " ".join(encoded))
 
@@ -457,7 +512,12 @@ class KVClient:
         return result
 
     def register_word_monitor(self, devices: Sequence[str]) -> None:
-        """Register up to 120 word devices for batch monitoring (`MWS`)."""
+        """Register up to 120 word devices for batch monitoring (`MWS`).
+
+        Float devices are registered through the raw ``.L`` wire format
+        (``.F`` uses one slot, ``.DF`` uses two consecutive slots) and are
+        decoded back into floats by :meth:`read_word_monitor`.
+        """
         devs = self._parse_monitor_devices(devices, WORD_MONITOR_DEVICES, "word", allow_format=True)
         for dev in devs:
             if dev.is_bit:
@@ -466,25 +526,45 @@ class KVClient:
                     raise KVValidationError(
                         f"Bit device {dev.name} in a word monitor must start at bit 0 of a channel"
                     )
-        self._ok("MWS " + " ".join(dev.command_text() for dev in devs))
-        self._word_monitor = devs
+        wire_devs: List[Device] = []
+        entries: List[tuple[Device, int, int]] = []
+        for dev in devs:
+            start = len(wire_devs)
+            if dev.is_float:
+                for index in range(dev.wire_longs):
+                    base = dev.address + index * 2
+                    text = format(base, "X") if dev.dtype.addr_base == 16 else str(base)
+                    wire_devs.append(parse_device(f"{dev.dtype.name}{text}.L"))
+            else:
+                wire_devs.append(dev)
+            entries.append((dev, start, len(wire_devs) - start))
+        if len(wire_devs) > MONITOR_MAX_DEVICES:
+            raise KVValidationError(
+                f"The word monitor list expands to {len(wire_devs)} 32-bit slots; "
+                f"at most {MONITOR_MAX_DEVICES} are allowed"
+            )
+        self._ok("MWS " + " ".join(dev.wire_command_text() for dev in wire_devs))
+        self._word_monitor = wire_devs
+        self._word_monitor_entries = entries
 
-    def read_word_monitor(self) -> List[int]:
+    def read_word_monitor(self) -> List[Union[int, float]]:
         """Read all devices registered with :meth:`register_word_monitor` (`MWR`)."""
-        devs = self._word_monitor
-        if not devs:
+        wire_devs = self._word_monitor
+        if not wire_devs:
             raise KVValidationError(
                 "No word monitor table is registered; call register_word_monitor() first"
             )
         response = self._run("MWR", retry_safe=True)
-        tokens = _expect_count(response.split(), len(devs), "monitored values", response)
-        result: List[int] = []
-        for dev, token in zip(devs, tokens):
-            if dev.is_bit and dev.fmt is None:
+        tokens = _expect_count(response.split(), len(wire_devs), "monitored values", response)
+        result: List[Union[int, float]] = []
+        for source, start, length in self._word_monitor_entries:
+            if source.is_float:
+                result.append(decode_tokens(source, tokens[start : start + length]))
+            elif source.is_bit and source.fmt is None:
                 # Bit devices without a suffix are read by 16-bit channel in MWS.
-                result.append(parse_number(token, None))
+                result.append(parse_number(tokens[start], None))
             else:
-                result.append(int(decode_value(dev, token)))
+                result.append(int(decode_value(source, tokens[start])))
         return result
 
     @staticmethod
@@ -578,8 +658,11 @@ class KVClient:
             raise KVValidationError(f"unit must be an integer in 0..{MAX_UNIT_NUMBER}")
         if isinstance(address, bool) or not isinstance(address, int) or not 0 <= address <= 0xFFFF:
             raise KVValidationError("address must be an integer in 0..65535")
-        if fmt is not None and fmt not in FORMATS:
-            raise KVValidationError(f"Invalid format {fmt!r}; expected one of .U .S .D .L .H")
+        if fmt is not None and fmt not in INTEGER_FORMATS:
+            raise KVValidationError(
+                f"Invalid format {fmt!r} for unit buffer access; "
+                "expected one of .U .S .D .L .H"
+            )
         if isinstance(count, bool) or not isinstance(count, int) or count < 1:
             raise KVValidationError("count must be at least 1")
         limit = 500 if fmt in WIDE_FORMATS else 1000

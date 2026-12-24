@@ -42,8 +42,8 @@ from PyQt6.QtWidgets import (
 )
 
 from ..devices import STATUS_CONNECTED, PlcController
-from ..plc.float64 import (
-    LONG_COUNT,
+from ..plc.floats import (
+    FLOAT64_LONGS,
     decode_float64,
     encode_float64,
     format_float64,
@@ -453,7 +453,7 @@ class PlcManualPage(QWidget):
             mode = self._plc.read_bits(MODE_DEVICE, 1)[0]
             bits = self._plc.read_bits(BASE_DEVICE, OUTPUT_COUNT)
             position = decode_float64(
-                self._plc.read_many(POSITION_DEVICE, LONG_COUNT)
+                self._plc.read_many(POSITION_DEVICE, FLOAT64_LONGS)
             )
         except Exception as exc:
             self._bits_ready.emit(str(exc))

@@ -22,10 +22,16 @@ from .client import (
 )
 from .devices import (
     DEVICE_TYPES,
+    FLOAT_FORMATS,
     FORMATS,
+    INTEGER_FORMATS,
     Device,
     DeviceType,
+    decode_tokens,
+    decode_value,
     encode_numeric,
+    encode_tokens,
+    encode_value,
     parse_device,
 )
 from .errors import (
@@ -45,8 +51,18 @@ from .errors import (
     KVWriteDisabledError,
     PLC_ERRORS,
 )
+from .floats import (
+    FLOAT32_LONGS,
+    FLOAT64_LONGS,
+    decode_float32,
+    decode_float64,
+    encode_float32,
+    encode_float64,
+    format_float32,
+    format_float64,
+)
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "__version__",
@@ -60,8 +76,22 @@ __all__ = [
     "DeviceType",
     "DEVICE_TYPES",
     "FORMATS",
+    "INTEGER_FORMATS",
+    "FLOAT_FORMATS",
     "parse_device",
     "encode_numeric",
+    "encode_tokens",
+    "encode_value",
+    "decode_tokens",
+    "decode_value",
+    "FLOAT32_LONGS",
+    "FLOAT64_LONGS",
+    "encode_float32",
+    "decode_float32",
+    "encode_float64",
+    "decode_float64",
+    "format_float32",
+    "format_float64",
     "KVError",
     "KVConnectionError",
     "KVTimeoutError",

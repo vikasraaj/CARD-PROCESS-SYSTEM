@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.7.3 · Platform: Windows · Status: first window implemented
+Version: 0.8.0 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -258,9 +258,9 @@ Transport position, offset and speed are IEEE-754 **64-bit doubles**
 occupying four consecutive 16-bit DM words each (low word first). Host Link
 transfers each double as two consecutive `.L` (signed 32-bit) values in one
 `RDS`/`WRS` request (`RDS DM10.L 2`, `WRS DM20.L 2 <low32> <high32>`),
-encoded / decoded in `app/plc/float64.py`. The panel accepts decimal input
-and shows the position with double precision; non-finite values are
-rejected with a LOGS error.
+encoded / decoded in `app/plc/floats.py` (and exposed by the client as
+`.DF`). The panel accepts decimal input and shows the position with double
+precision; non-finite values are rejected with a LOGS error.
 
 Transport controls follow the same interlock (PLC connected + MANUAL
 mode).
@@ -306,6 +306,27 @@ built.
 
 Connection attempts and all hardware I/O run on worker threads; the UI
 thread is never blocked. Errors always surface in the LOGS panel.
+
+### PLC client library (`app/plc/`)
+
+Host Link has no native floating-point format, but the client accepts
+pseudo-suffixes on ordinary word devices (DM, EM, FM, ...):
+
+| Suffix | Meaning | Words | Wire transfer |
+|---|---|---|---|
+| `.F` | 32-bit IEEE-754 float | 2 | one signed 32-bit `.L` field |
+| `.DF` | 64-bit IEEE-754 double | 4 | two consecutive `.L` fields, low 32 bits first |
+
+- `read("DM10.F")` uses `RD DM10.L`; `read("DM10.DF")` uses
+  `RDS DM10.L 2`; both return a Python `float`.
+- `write("DM20.F", 1.5)` uses `WR DM20.L <bits>`;
+  `write("DM20.DF", 1.5)` uses `WRS DM20.L 2 <low32> <high32>`.
+- `read_many` / `write_many` pack consecutive floats into one `RDS` /
+  `WRS` request with one `.L` field per `.F` and two per `.DF`.
+- Word monitor tables register `.F` / `.DF` devices as raw `.L` slots and
+  decode them back to floats on read.
+- `.F` / `.DF` are rejected on bit, timer/counter and unit-buffer paths,
+  and on values that are non-numeric, non-finite or out of range.
 
 ### Automatic connection (`app/auto_connect.py`)
 
@@ -372,7 +393,7 @@ app/
   resources.py      bundled-asset paths for source and EXE runs
   apdu.py           APDU manager, script parser, script runner
   devices/          hardware layer: Device abstraction + one module per device
-  plc/              Keyence KV Host Link client library
+  plc/              Keyence KV Host Link client library (`.F` / `.DF` float formats)
   ui/               window, pages and widgets
 ```
 
