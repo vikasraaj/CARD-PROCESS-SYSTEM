@@ -62,6 +62,15 @@ BASE_DEVICE = f"{BASE_PREFIX}{BASE_ADDRESS}"
 BASE_OUTPUT_NUMBER = 17
 OUTPUT_COUNT = 12
 
+#: IN16 FLIP UP input (IN1-IN16 live on R30000-R30015).
+FLIP_UP_DEVICE = "R30015"
+#: Outputs that stay locked until the FLIP UP input is ON in MANUAL mode.
+FLIP_SIDE_BITS = frozenset(
+    bit
+    for bit in range(OUTPUT_COUNT)
+    if OUTPUT_NAMES[16 + bit] in ("FLIP SIDE 1", "FLIP SIDE 2")
+)
+
 #: Transport devices (all 64-bit IEEE-754 doubles: 4 DM words, low word first).
 POSITION_DEVICE = "DM10.L"   # actual transport position (DM10-DM13)
 OFFSET_DEVICE = "DM20.L"     # transport offset (DM20-DM23)
@@ -80,6 +89,7 @@ COLUMNS = 4
 #: Friendly log labels instead of raw PLC device names in operator messages.
 _DEVICE_LABELS: dict[str, str] = {
     MODE_DEVICE: "Machine mode",
+    FLIP_UP_DEVICE: "FLIP UP input",
     OFFSET_DEVICE: "Transport offset",
     SPEED_DEVICE: "Transport step speed",
     JOG_PLUS_DEVICE: "Transport JOG +",
@@ -120,6 +130,7 @@ class ManualOutput(QWidget):
         caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
         caption.setWordWrap(True)
         layout.addWidget(caption)
+        self._caption = caption
 
         self._button = QPushButton()
         set_class(self._button, "ManualButton")
@@ -148,6 +159,11 @@ class ManualOutput(QWidget):
     def set_enabled(self, enabled: bool) -> None:
         self._button.setEnabled(enabled)
 
+    def set_tooltip(self, text: str) -> None:
+        self.setToolTip(text)
+        self._caption.setToolTip(text)
+        self._button.setToolTip(text)
+
 
 class PlcManualPage(QWidget):
     """Machine mode switch and manual ON/OFF control of OUT17-OUT28."""
@@ -161,6 +177,7 @@ class PlcManualPage(QWidget):
         self._plc = plc
         self._outputs: list[ManualOutput] = []
         self._auto_mode: bool | None = None     # None until the PLC tells us
+        self._flip_up: bool | None = None       # None until the FLIP UP input is read
         self._step_speed = 1000.0              # transport step speed (float64)
         self._dirty: set[str] = set()           # devices with a write in flight
         self._pending: list[tuple[str, object]] = []  # FIFO of (device, value)
@@ -225,7 +242,8 @@ class PlcManualPage(QWidget):
 
         hint = QLabel(
             f"Manual output control · "
-            f"OUT{BASE_OUTPUT_NUMBER}-OUT{BASE_OUTPUT_NUMBER + OUTPUT_COUNT - 1}"
+            f"OUT{BASE_OUTPUT_NUMBER}-OUT{BASE_OUTPUT_NUMBER + OUTPUT_COUNT - 1} "
+            f"· FLIP SIDE 1/2 require FLIP UP ON"
         )
         set_class(hint, "Hint")
         root.addWidget(hint)
@@ -234,6 +252,11 @@ class PlcManualPage(QWidget):
         grid.setSpacing(10)
         for bit in range(OUTPUT_COUNT):
             output = ManualOutput(bit, OUTPUT_NAMES[16 + bit])
+            if bit in FLIP_SIDE_BITS:
+                output.set_tooltip(
+                    "Enabled only when the PLC is connected, the machine is "
+                    "in MANUAL mode and the FLIP UP input is ON."
+                )
             output.toggled.connect(self._on_output_toggled)
             self._outputs.append(output)
             grid.addWidget(output, bit // COLUMNS, bit % COLUMNS)
@@ -246,7 +269,7 @@ class PlcManualPage(QWidget):
 
     # ── Transport panel ─────────────────────────────────────────────────
     def _build_transport_panel(self) -> QWidget:
-        panel = Card("Panel")
+        panel = Card("TransportPanel")
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(12, 10, 12, 12)
         layout.setSpacing(10)
@@ -306,7 +329,6 @@ class PlcManualPage(QWidget):
         self._home = button("TRANSPORT HOME", "ManualButton")
         self._step = button("STEP", "ManualButton")
         for widget in (self._jog_minus, self._jog_plus, self._home, self._step):
-            widget.setMinimumHeight(32)
             jog_row.addWidget(widget, stretch=1)
         layout.addLayout(jog_row)
 
@@ -413,7 +435,22 @@ class PlcManualPage(QWidget):
         self._update_enabled()
 
     # ── Output writes ────────────────────────────────────────────────────
+    def _flip_side_allowed(self) -> bool:
+        """FLIP SIDE outputs need connected + MANUAL + FLIP UP input ON."""
+        return (
+            self._plc.status == STATUS_CONNECTED
+            and self._auto_mode is False
+            and self._flip_up is True
+        )
+
     def _on_output_toggled(self, bit: int, on: bool) -> None:
+        if bit in FLIP_SIDE_BITS and not self._flip_side_allowed():
+            self._outputs[bit].set_active(not on)
+            self.log_message.emit(
+                "WARN",
+                "FLIP SIDE output is enabled only when FLIP UP is ON in MANUAL mode.",
+            )
+            return
         self._queue_write(f"{BASE_PREFIX}{BASE_ADDRESS + bit}", on)
 
     def _queue_write(self, device: str, value: object) -> None:
@@ -482,6 +519,7 @@ class PlcManualPage(QWidget):
         try:
             mode = self._plc.read_bits(MODE_DEVICE, 1)[0]
             bits = self._plc.read_bits(BASE_DEVICE, OUTPUT_COUNT)
+            flip_up = self._plc.read_bits(FLIP_UP_DEVICE, 1)[0]
             position = decode_float64(
                 self._plc.read_many(POSITION_DEVICE, FLOAT64_LONGS)
             )
@@ -498,6 +536,7 @@ class PlcManualPage(QWidget):
             {
                 "mode": bool(mode),
                 "bits": bits,
+                "flip_up": bool(flip_up),
                 "position": position,
                 "offset": offset,
                 "speed": speed,
@@ -507,6 +546,9 @@ class PlcManualPage(QWidget):
     def _on_bits(self, payload: object) -> None:
         self._busy = False
         if isinstance(payload, str):
+            if self._flip_up is not None:
+                self._flip_up = None
+                self._update_enabled()
             if payload != self._last_error:
                 self._last_error = payload
                 self.log_message.emit("ERROR", f"PLC manual read failed: {payload}")
@@ -525,9 +567,18 @@ class PlcManualPage(QWidget):
             if not self._speed_input.isModified():
                 self._speed_input.setText(format_float64(payload["speed"]))
 
+        flip_changed = False
+        if "flip_up" in payload:
+            flip_up = bool(payload["flip_up"])
+            if flip_up != self._flip_up:
+                self._flip_up = flip_up
+                flip_changed = True
+
         if MODE_DEVICE not in self._dirty:
             # MR000 ON = auto mode.
             self._apply_mode(not payload["mode"], from_plc=True)
+        if flip_changed:
+            self._update_enabled()
 
         for bit, on in enumerate(payload["bits"]):
             device = f"{BASE_PREFIX}{BASE_ADDRESS + bit}"
@@ -545,6 +596,7 @@ class PlcManualPage(QWidget):
             self._status.setText("○ PLC NOT CONNECTED")
             set_status(self._status, "disconnected")
             self._auto_mode = None
+            self._flip_up = None
             self._mode_status.setText("● MODE UNKNOWN")
             set_status(self._mode_status, "disconnected")
         self._update_enabled()
@@ -552,8 +604,12 @@ class PlcManualPage(QWidget):
     def _update_enabled(self) -> None:
         connected = self._plc.status == STATUS_CONNECTED
         manual = self._auto_mode is False
-        for output in self._outputs:
-            output.set_enabled(connected and manual)
+        flip_up = self._flip_up is True
+        for bit, output in enumerate(self._outputs):
+            enabled = connected and manual
+            if bit in FLIP_SIDE_BITS:
+                enabled = enabled and flip_up
+            output.set_enabled(enabled)
         self._all_off.setEnabled(connected and manual)
         for widget in (
             self._offset_input, self._offset_set, self._speed_input,

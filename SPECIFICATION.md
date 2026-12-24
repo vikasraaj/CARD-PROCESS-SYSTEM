@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.002 · Platform: Windows · Status: first window implemented
+Version: 0.9.003 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -251,13 +251,21 @@ PLC program drives the real outputs from them):
 - **ALL OFF** switches all 12 bits off.
 - Output buttons and ALL OFF are enabled only when the PLC is connected
   **and** the machine is in MANUAL mode (safety interlock).
+- **FLIP SIDE 1** (`OUT26`) and **FLIP SIDE 2** (`OUT27`) have an extra
+  safety interlock: they are clickable/enabled only when the PLC is
+  connected, the machine is in MANUAL mode **and** the **FLIP UP** input
+  (`IN16`) is ON. They are disabled while FLIP UP is OFF or unknown (AUTO
+  mode, disconnected, or failed read), and the toggle handler ignores and
+  reverts attempts that bypass the interlock. Other outputs and ALL OFF
+  are unaffected. The FLIP UP input is polled with the other manual-page
+  signals every 400 ms while the page is visible.
 - Write failures go to the LOGS panel.
 
 **Transport panel** (under the output buttons):
 
 | Control | PLC device | Behaviour |
 |---|---|---|
-| ACTUAL POSITION (display) | `DM10.L` | Actual transport position, live **64-bit double** (`DM10-DM13`); large bold readout |
+| ACTUAL POSITION (display) | `DM10.L` | Actual transport position, live **64-bit double** (`DM10-DM13`); large bold readout (`44 px`, weight `900`) |
 | OFFSET (editable) + SET | `DM20.L` | Reads the live **64-bit double** offset (`DM20-DM23`) into the field; SET writes the entered value |
 | STEP SPEED (editable) | `DM30.L` | Reads the live **64-bit double** speed (`DM30-DM33`) into the field; writes the entered value when it changes |
 | JOG - | `R001` | Momentary: ON while held, OFF on release |
@@ -281,6 +289,13 @@ names (`ACTUAL POSITION`, `OFFSET`, `STEP SPEED`).
 
 Transport controls follow the same interlock (PLC connected + MANUAL
 mode).
+
+The entire transport section uses large, bold typography for manual
+operation (defined only in `app/theme.py` via the `TransportPanel` class):
+the `TRANSPORT` title is `18 px`/`900`, captions/field labels are
+`14 px`/`800`, the position readout is `44 px`/`900`, the OFFSET and STEP
+SPEED fields are `22 px`/`800`, and the SET, JOG, HOME and STEP buttons are
+`18 px`/`900`.
 
 ### 5.5 PLC CONTROL
 

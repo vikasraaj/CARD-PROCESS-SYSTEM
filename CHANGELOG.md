@@ -11,6 +11,22 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.003] - 2026-12-24
+
+### Changed
+
+- **FLIP SIDE 1 / FLIP SIDE 2 interlock:** these output buttons are now
+  enabled only when the PLC is connected, the machine is in MANUAL mode
+  and the FLIP UP input is ON. They stay disabled while FLIP UP is OFF or
+  unknown (AUTO mode, disconnected, or read failure), and the button
+  handler rejects toggles that bypass the interlock. All other manual
+  outputs and ALL OFF remain governed by the connected + MANUAL interlock.
+- **Transport panel typography:** the transport section now uses larger,
+  bolder text throughout (section title, values/captions, position
+  readout, offset and step-speed fields, SET and jog/home/step buttons)
+  for clearer manual-control visibility. Styling remains in
+  `app/theme.py` under the `TransportPanel` class.
+
 ## [0.9.002] - 2026-12-24
 
 ### Changed
