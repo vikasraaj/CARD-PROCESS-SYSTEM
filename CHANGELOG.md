@@ -7,6 +7,16 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-24
+
+### Fixed
+
+- Transport position (`DM10.L`), offset (`DM20.L`) and step speed
+  (`DM30.L`) are treated as IEEE-754 32-bit floats: the panel now reads
+  the position as a float, accepts decimal values in OFFSET and STEP
+  SPEED, and encodes/decodes the float bit pattern over the `.L` device.
+  Non-finite and out-of-range values are rejected with a LOGS error.
+
 ## [0.7.1] - 2026-12-24
 
 ### Changed

@@ -25,8 +25,10 @@ from __future__ import annotations
 
 import threading
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QIntValidator
+import math
+
+from PyQt6.QtCore import Qt, QLocale, QTimer, pyqtSignal
+from PyQt6.QtGui import QDoubleValidator
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -40,6 +42,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..devices import STATUS_CONNECTED, PlcController
+from ..plc.float32 import decode_float32, encode_float32, format_float32
 from ..theme import set_class, set_status
 from .plc_io import OUTPUT_NAMES
 from .widgets import Card, FieldColumn, SectionLabel, button
@@ -54,9 +57,9 @@ BASE_DEVICE = f"{BASE_PREFIX}{BASE_ADDRESS}"
 BASE_OUTPUT_NUMBER = 17
 OUTPUT_COUNT = 12
 
-#: Transport devices.
-POSITION_DEVICE = "DM10.L"   # actual transport position (32-bit signed)
-OFFSET_DEVICE = "DM20.L"     # transport offset (32-bit signed)
+#: Transport devices (all 32-bit float values, stored low word first).
+POSITION_DEVICE = "DM10.L"   # actual transport position
+OFFSET_DEVICE = "DM20.L"     # transport offset
 SPEED_DEVICE = "DM30.L"      # transport step speed
 JOG_PLUS_DEVICE = "R000"
 JOG_MINUS_DEVICE = "R001"
@@ -130,7 +133,7 @@ class PlcManualPage(QWidget):
         self._plc = plc
         self._outputs: list[ManualOutput] = []
         self._auto_mode: bool | None = None     # None until the PLC tells us
-        self._step_speed = 1000                # transport step speed (UI value)
+        self._step_speed = 1000.0              # transport step speed (float)
         self._dirty: set[str] = set()           # devices with a write in flight
         self._pending: list[tuple[str, object]] = []  # FIFO of (device, value)
         self._writer_lock = threading.Lock()
@@ -253,9 +256,7 @@ class PlcManualPage(QWidget):
         offset_layout.setSpacing(6)
         self._offset_input = QLineEdit("0")
         set_class(self._offset_input, "DeviceInput")
-        self._offset_input.setValidator(
-            QIntValidator(-2147483648, 2147483647, self)
-        )
+        self._offset_input.setValidator(self._float_validator())
         self._offset_set = button("SET", "ToolButton")
         self._offset_set.clicked.connect(self._write_offset)
         offset_layout.addWidget(self._offset_input, stretch=1)
@@ -264,7 +265,7 @@ class PlcManualPage(QWidget):
 
         self._speed_input = QLineEdit("1000")
         set_class(self._speed_input, "DeviceInput")
-        self._speed_input.setValidator(QIntValidator(0, 999999, self))
+        self._speed_input.setValidator(self._float_validator())
         self._speed_input.editingFinished.connect(self._speed_changed)
         body.addWidget(FieldColumn("STEP SPEED · DM30.L", self._speed_input), stretch=1)
 
@@ -299,31 +300,53 @@ class PlcManualPage(QWidget):
         self._step.clicked.connect(lambda: self._pulse(STEP_DEVICE))
         return panel
 
+    def _float_validator(self) -> QDoubleValidator:
+        validator = QDoubleValidator(-3.4e38, 3.4e38, 7, self)
+        validator.setNotation(QDoubleValidator.Notation.StandardNotation)
+        validator.setLocale(QLocale.c())
+        return validator
+
+    def _parse_float(self, text: str, label: str) -> float | None:
+        """Parse a finite float entered by the operator, logging errors."""
+        try:
+            value = float(text.strip())
+        except ValueError:
+            self.log_message.emit("ERROR", f"Invalid {label} value: {text!r}")
+            return None
+        if not math.isfinite(value):
+            self.log_message.emit(
+                "ERROR", f"Invalid {label} value: {text!r} (must be finite)"
+            )
+            return None
+        try:
+            encode_float32(value)
+        except ValueError as exc:
+            self.log_message.emit("ERROR", f"Invalid {label} value: {exc}")
+            return None
+        return value
+
     def _write_offset(self) -> None:
         text = self._offset_input.text().strip()
-        try:
-            value = int(text)
-        except ValueError:
-            self.log_message.emit("ERROR", f"Invalid offset value: {text!r}")
+        value = self._parse_float(text, "offset")
+        if value is None:
             return
-        self._queue_write(OFFSET_DEVICE, value)
+        self._queue_write(OFFSET_DEVICE, encode_float32(value))
         self.log_message.emit(
-            "INFO", f"Transport offset set to {value} ({OFFSET_DEVICE})."
+            "INFO",
+            f"Transport offset set to {format_float32(value)} ({OFFSET_DEVICE}).",
         )
 
     def _speed_changed(self) -> None:
         """Write the transport step speed to the PLC when it changed."""
         text = self._speed_input.text().strip()
-        try:
-            value = int(text)
-        except ValueError:
-            return
-        if value == self._step_speed:
+        value = self._parse_float(text, "step speed")
+        if value is None or value == self._step_speed:
             return
         self._step_speed = value
-        self._queue_write(SPEED_DEVICE, value)
+        self._queue_write(SPEED_DEVICE, encode_float32(value))
         self.log_message.emit(
-            "INFO", f"Transport step speed set to {value} ({SPEED_DEVICE})."
+            "INFO",
+            f"Transport step speed set to {format_float32(value)} ({SPEED_DEVICE}).",
         )
 
     # ── Mode switch ──────────────────────────────────────────────────────
@@ -419,7 +442,7 @@ class PlcManualPage(QWidget):
         try:
             mode = self._plc.read_bits(MODE_DEVICE, 1)[0]
             bits = self._plc.read_bits(BASE_DEVICE, OUTPUT_COUNT)
-            position = self._plc.read_device(POSITION_DEVICE)
+            position = decode_float32(self._plc.read_device(POSITION_DEVICE))
         except Exception as exc:
             self._bits_ready.emit(str(exc))
             return
@@ -437,7 +460,7 @@ class PlcManualPage(QWidget):
         self._last_error = ""
 
         if "position" in payload:
-            self._position.setText(str(payload["position"]))
+            self._position.setText(format_float32(payload["position"]))
 
         if MODE_DEVICE not in self._dirty:
             # MR000 ON = auto mode.

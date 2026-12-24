@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.7.1 · Platform: Windows · Status: first window implemented
+Version: 0.7.2 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -246,13 +246,19 @@ PLC program drives the real outputs from them):
 
 | Control | PLC device | Behaviour |
 |---|---|---|
-| POSITION (display) | `DM10.L` | Actual transport position, read live (32-bit signed) |
-| OFFSET (editable) + SET | `DM20.L` | Writes the entered 32-bit offset |
-| STEP SPEED (editable) | `DM30.L` | Writes the entered speed when it changes |
+| POSITION (display) | `DM10.L` | Actual transport position, live **32-bit float** |
+| OFFSET (editable) + SET | `DM20.L` | Writes the entered **32-bit float** offset |
+| STEP SPEED (editable) | `DM30.L` | Writes the entered **32-bit float** speed when it changes |
 | JOG - | `R001` | Momentary: ON while held, OFF on release |
 | JOG + | `R000` | Momentary: ON while held, OFF on release |
 | TRANSPORT HOME | `R010` | 0.4 s pulse |
 | STEP | `R012` | 0.4 s pulse |
+
+Transport position, offset and speed are IEEE-754 32-bit floats occupying
+two consecutive DM words (low word first). They are transferred over Host
+Link through the `.L` device as its signed 32-bit bit pattern and encoded /
+decoded in `app/plc/float32.py`; the panel accepts decimal input and shows
+the position with float32 precision.
 
 Transport controls follow the same interlock (PLC connected + MANUAL
 mode).
