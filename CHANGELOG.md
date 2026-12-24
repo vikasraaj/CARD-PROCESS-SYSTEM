@@ -11,6 +11,30 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.005] - 2026-12-24
+
+### Added
+
+- **Live PLC station monitoring (PLC CONTROL):** each station n reads its
+  good bit from `R1000+(n-1)` and its bad bit from `R1100+(n-1)` (banks
+  `R1000-R1011` and `R1100-R1111`). Both banks are polled every 400 ms on
+  a worker thread while the page is visible and the PLC is connected.
+  Disconnect and read failures reset all stations to idle; read failures
+  are logged once per distinct error.
+
+### Changed
+
+- **Station colours:** good = green, bad = blue. The two rejection-buffer
+  stations show red when their bad bit is ON: station 11 is solid red and
+  station 12 (the last) flashes red (`450 ms`). If both bits are ON for a
+  station, bad takes priority. The legend reflects all five styles
+  (IDLE, GOOD CARD, BAD CARD, REJECTION, FINAL REJECT).
+
+### Fixed
+
+- The PLC CONTROL overview hint now wraps instead of forcing horizontal
+  overflow at 1366-pixel width.
+
 ## [0.9.004] - 2026-12-24
 
 ### Changed

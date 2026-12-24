@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.004 · Platform: Windows · Status: first window implemented
+Version: 0.9.005 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -304,13 +304,23 @@ OFFSET and STEP SPEED fields are `22 px`/`800`.
 ### 5.5 PLC CONTROL
 
 A compact card-transport overview: 12 station boxes, each lighting itself
-with its state, and a legend:
+from its live PLC bits, and a legend:
 
 | State | Box | Meaning |
 |---|---|---|
-| idle | neutral white | nothing at the station |
-| good | green | good card passed |
-| bad | red | bad card passed |
+| idle | neutral white | neither bit ON |
+| good | green | good bit ON (bad bit OFF) |
+| bad | blue | bad bit ON (stations 01-10) |
+| reject | solid red | bad bit ON (station 11, before last) |
+| final reject | flashing red | bad bit ON (station 12, last) |
+
+Station **n** (1..12) has its good bit at `R1000 + (n - 1)` and its bad bit
+at `R1100 + (n - 1)`, i.e. the good bank is `R1000-R1011` and the bad bank
+is `R1100-R1111`. Both banks are polled every 400 ms on a worker thread
+while the page is visible and the PLC is connected. If both bits are ON
+for a station, bad takes priority. On PLC disconnect or a failed read all
+stations return to idle; a read failure is logged once per distinct error.
+The last station flashes red at 450 ms intervals while its bad bit is ON.
 
 Hovering a station shows `STATION nn · NAME` as a tooltip.
 
@@ -321,8 +331,8 @@ the leftmost. Names, right to left: INFEEDER, DOUBLE CARD, COLOR SENSE,
 ATR, FLIPPER, BUFFER, NFC, LASER, BUFFER, OUTFEEDER, REJECTION BUFFER,
 REJECTION BUFFER.
 
-States are set through `PlcControlPage.set_station_state(index, state)` and
-`reset_stations()`, ready for the PLC signal layer.
+States can also be set through `PlcControlPage.set_station_state(index,
+state)` and `reset_stations()` for manual/test overrides.
 
 ### 5.6 Placeholder pages
 

@@ -495,7 +495,20 @@ QFrame[class="Station"][station_state="good"] {
 }
 
 QFrame[class="Station"][station_state="bad"] {
+    background: $accent;
+}
+
+/* The two rejection-buffer stations show red: solid before last, flashing last. */
+QFrame[class="Station"][station_state="bad"][station_alert="reject"] {
     background: $error;
+}
+
+QFrame[class="Station"][station_state="bad"][station_alert="reject_flash"] {
+    background: $error;
+}
+
+QFrame[class="Station"][station_state="bad"][station_alert="reject_flash"][flash_on="false"] {
+    background: $error_soft;
 }
 
 QLabel[class="StationIndex"] {
@@ -510,6 +523,10 @@ QFrame[class="Station"][station_state="bad"] QLabel[class="StationIndex"] {
     color: $panel;
 }
 
+QFrame[class="Station"][station_state="bad"][station_alert="reject_flash"][flash_on="false"] QLabel[class="StationIndex"] {
+    color: $error_strong;
+}
+
 QFrame[class="StationSwatch"] {
     background: $panel;
     border: 2px solid $border_soft;
@@ -521,6 +538,12 @@ QFrame[class="StationSwatch"][station_state="good"] {
 }
 
 QFrame[class="StationSwatch"][station_state="bad"] {
+    background: $accent;
+    border-color: $accent;
+}
+
+QFrame[class="StationSwatch"][station_state="bad"][station_alert="reject"],
+QFrame[class="StationSwatch"][station_state="bad"][station_alert="reject_flash"] {
     background: $error;
     border-color: $error;
 }

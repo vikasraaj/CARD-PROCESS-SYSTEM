@@ -2,20 +2,25 @@
 
 The machine is drawn as a row of stations from INFEED to REJECTION,
 matching the operator's sketch.  Each station box carries the station name
-as a tooltip and lights itself with its state:
+as a tooltip and lights itself from its live PLC bits:
 
-    idle    neutral white
-    good    green   a good card passed
-    bad     red     a bad card passed
+    idle    neutral white   neither bit ON
+    good    green           good bit ON (and bad bit OFF)
+    bad     blue            bad bit ON (stations 01-10)
+    bad     solid red       bad bit ON (station 11, before last)
+    bad     flashing red    bad bit ON (station 12, last)
 
-The states are set through ``set_station_state`` / ``reset_stations`` so the
-PLC signals can drive them later.  The page is deliberately compact: the
-strip and its legend only, not the whole window.
+Station n good bit is R1000 + (n - 1), bad bit is R1100 + (n - 1), so the
+two contiguous banks are R1000-R1011 and R1100-R1111.  The page polls both
+banks every 400 ms while visible and the PLC is connected.  States can
+also be set through ``set_station_state`` / ``reset_stations``.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
+import threading
+
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -24,6 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..devices import STATUS_CONNECTED, PlcController
 from ..theme import set_class, set_flag
 from .widgets import Card, SectionLabel
 
@@ -51,22 +57,46 @@ STATION_GOOD = "good"
 STATION_BAD = "bad"
 STATION_STATES = (STATION_IDLE, STATION_GOOD, STATION_BAD)
 
-#: Legend entries: state, caption.
+#: Station PLC bit banks: good = R1000+n, bad = R1100+n (n = 0..11).
+STATION_COUNT = len(STATIONS)
+GOOD_BASE_DEVICE = "R1000"
+BAD_BASE_DEVICE = "R1100"
+POLL_INTERVAL_MS = 400
+FLASH_INTERVAL_MS = 450
+
+#: Special red styling for the two rejection-buffer stations (10 and 11).
+STATION_ALERT_REJECT = "reject"
+STATION_ALERT_REJECT_FLASH = "reject_flash"
+
+#: Legend entries: state, caption, optional alert style.
 LEGEND = (
-    (STATION_IDLE, "IDLE"),
-    (STATION_GOOD, "GOOD CARD"),
-    (STATION_BAD, "BAD CARD"),
+    (STATION_IDLE, "IDLE", ""),
+    (STATION_GOOD, "GOOD CARD", ""),
+    (STATION_BAD, "BAD CARD", ""),
+    (STATION_BAD, "REJECTION", STATION_ALERT_REJECT),
+    (STATION_BAD, "FINAL REJECT", STATION_ALERT_REJECT_FLASH),
 )
 
 
 class Station(QFrame):
     """One box of the transport strip; the box itself is the lamp."""
 
-    def __init__(self, index: int, name: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        index: int,
+        name: str,
+        alert: str = "",
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._index = index
         self._name = name
+        self._alert = alert
+        self._flash_on = True
         set_class(self, "Station")
+        if alert:
+            set_flag(self, "station_alert", alert)
+        set_flag(self, "flash_on", True)
         self.setMinimumHeight(56)
 
         tooltip = f"STATION {index + 1:02d} · {name}"
@@ -82,6 +112,10 @@ class Station(QFrame):
         number.setToolTip(tooltip)
         layout.addWidget(number)
 
+        self._flash_timer = QTimer(self)
+        self._flash_timer.setInterval(FLASH_INTERVAL_MS)
+        self._flash_timer.timeout.connect(self._toggle_flash)
+
         self.set_state(STATION_IDLE)
 
     @property
@@ -89,16 +123,50 @@ class Station(QFrame):
         return self._name
 
     def set_state(self, state: str) -> None:
+        flashing = (
+            self._alert == STATION_ALERT_REJECT_FLASH
+            and state == STATION_BAD
+        )
+        if flashing:
+            self._flash_on = True
+            set_flag(self, "flash_on", True)
+            if not self._flash_timer.isActive():
+                self._flash_timer.start()
+        else:
+            self._flash_timer.stop()
+            if not self._flash_on:
+                self._flash_on = True
+                set_flag(self, "flash_on", True)
         set_flag(self, "station_state", state)
+
+    def _toggle_flash(self) -> None:
+        self._flash_on = not self._flash_on
+        set_flag(self, "flash_on", self._flash_on)
 
 
 class PlcControlPage(QWidget):
     """Compact station-strip view of the machine transport."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    log_message = pyqtSignal(str, str)
+    _bits_ready = pyqtSignal(object)  # (good_bits, bad_bits) | error text
+
+    def __init__(self, plc: PlcController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._plc = plc
         self._stations: list[Station] = []
+        self._busy = False
+        self._last_error = ""
+
+        self._bits_ready.connect(self._on_bits)
+        plc.status_changed.connect(self._on_plc_status)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(POLL_INTERVAL_MS)
+        self._timer.timeout.connect(self._poll)
+        self._timer.start()
+
         self._build()
+        self._on_plc_status(plc.NAME, plc.status, plc.detail)
 
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self) -> None:
@@ -109,10 +177,11 @@ class PlcControlPage(QWidget):
         root.addWidget(SectionLabel("PLC CONTROL"))
 
         hint = QLabel(
-            "Card transport overview · INFEED (right) → REJECTION (left) · "
-            "hover a station for its name · a station lights for a good or bad card"
+            "INFEED (right) → REJECTION (left) · "
+            "green = good · blue = bad · red = reject (last flashes)"
         )
         set_class(hint, "Hint")
+        hint.setWordWrap(True)
         root.addWidget(hint)
 
         panel = Card("Panel")
@@ -129,7 +198,12 @@ class PlcControlPage(QWidget):
         # left, so station 01 is drawn rightmost.
         by_flow_index: dict[int, Station] = {}
         for position, flow_index in enumerate(reversed(range(len(STATIONS)))):
-            station = Station(flow_index, STATIONS[flow_index])
+            alert = ""
+            if flow_index == STATION_COUNT - 2:
+                alert = STATION_ALERT_REJECT
+            elif flow_index == STATION_COUNT - 1:
+                alert = STATION_ALERT_REJECT_FLASH
+            station = Station(flow_index, STATIONS[flow_index], alert)
             if position == len(STATIONS) - 1:
                 set_flag(station, "last", True)
             strip_layout.addWidget(station, stretch=1)
@@ -141,10 +215,12 @@ class PlcControlPage(QWidget):
         legend_row = QHBoxLayout()
         legend_row.setSpacing(10)
         legend_row.addStretch(1)
-        for state, caption in LEGEND:
+        for state, caption, alert in LEGEND:
             swatch = QFrame()
             set_class(swatch, "StationSwatch")
             set_flag(swatch, "station_state", state)
+            if alert:
+                set_flag(swatch, "station_alert", alert)
             swatch.setFixedSize(18, 12)
             text = QLabel(caption)
             set_class(text, "Hint")
@@ -157,7 +233,53 @@ class PlcControlPage(QWidget):
         root.addWidget(panel)
         root.addStretch(1)
 
-    # ── Public API (for the PLC signal layer) ────────────────────────────
+    # ── Polling (live station good/bad bits from the PLC) ───────────────
+    def _poll(self) -> None:
+        if self._busy or self._plc.status != STATUS_CONNECTED:
+            return
+        if not self.isVisible() or self.window().isMinimized():
+            return
+        self._busy = True
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        try:
+            good = self._plc.read_bits(GOOD_BASE_DEVICE, STATION_COUNT)
+            bad = self._plc.read_bits(BAD_BASE_DEVICE, STATION_COUNT)
+        except Exception as exc:
+            self._bits_ready.emit(str(exc))
+            return
+        self._bits_ready.emit((good, bad))
+
+    def _on_bits(self, payload: object) -> None:
+        self._busy = False
+        if isinstance(payload, str):
+            if payload != self._last_error:
+                self._last_error = payload
+                self.log_message.emit(
+                    "ERROR", f"PLC control read failed: {payload}"
+                )
+            self.reset_stations()
+            return
+        self._last_error = ""
+        if self._plc.status != STATUS_CONNECTED:
+            self.reset_stations()
+            return
+        good, bad = payload
+        for index in range(STATION_COUNT):
+            if bad[index]:
+                state = STATION_BAD
+            elif good[index]:
+                state = STATION_GOOD
+            else:
+                state = STATION_IDLE
+            self._stations[index].set_state(state)
+
+    def _on_plc_status(self, name: str, status: str, detail: str) -> None:
+        if status != STATUS_CONNECTED:
+            self.reset_stations()
+
+    # ── Public API (manual/override state setting) ────────────────────────
     def set_station_state(self, index: int, state: str) -> None:
         """Set one station's state (idle / good / bad)."""
         if not 0 <= index < len(self._stations):

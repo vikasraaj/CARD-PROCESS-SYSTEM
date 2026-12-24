@@ -111,7 +111,7 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(self._plc_io_page)
         self._plc_manual_page = PlcManualPage(self._plc)
         self._stack.addWidget(self._plc_manual_page)
-        self._plc_control_page = PlcControlPage()
+        self._plc_control_page = PlcControlPage(self._plc)
         self._stack.addWidget(self._plc_control_page)
         for title in TAB_TITLES[5:]:
             self._stack.addWidget(PlaceholderPage(title))
@@ -156,6 +156,7 @@ class MainWindow(QMainWindow):
         self._testing_page.log_message.connect(self._logs.add)
         self._plc_io_page.log_message.connect(self._logs.add)
         self._plc_manual_page.log_message.connect(self._logs.add)
+        self._plc_control_page.log_message.connect(self._logs.add)
 
         self._toolbar.apply_state(self._state.machine_state)
         self._logs.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
