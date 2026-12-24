@@ -42,7 +42,12 @@ from PyQt6.QtWidgets import (
 )
 
 from ..devices import STATUS_CONNECTED, PlcController
-from ..plc.float32 import decode_float32, encode_float32, format_float32
+from ..plc.float64 import (
+    LONG_COUNT,
+    decode_float64,
+    encode_float64,
+    format_float64,
+)
 from ..theme import set_class, set_status
 from .plc_io import OUTPUT_NAMES
 from .widgets import Card, FieldColumn, SectionLabel, button
@@ -57,10 +62,10 @@ BASE_DEVICE = f"{BASE_PREFIX}{BASE_ADDRESS}"
 BASE_OUTPUT_NUMBER = 17
 OUTPUT_COUNT = 12
 
-#: Transport devices (all 32-bit float values, stored low word first).
-POSITION_DEVICE = "DM10.L"   # actual transport position
-OFFSET_DEVICE = "DM20.L"     # transport offset
-SPEED_DEVICE = "DM30.L"      # transport step speed
+#: Transport devices (all 64-bit IEEE-754 doubles: 4 DM words, low word first).
+POSITION_DEVICE = "DM10.L"   # actual transport position (DM10-DM13)
+OFFSET_DEVICE = "DM20.L"     # transport offset (DM20-DM23)
+SPEED_DEVICE = "DM30.L"      # transport step speed (DM30-DM33)
 JOG_PLUS_DEVICE = "R000"
 JOG_MINUS_DEVICE = "R001"
 HOME_DEVICE = "R010"
@@ -133,7 +138,7 @@ class PlcManualPage(QWidget):
         self._plc = plc
         self._outputs: list[ManualOutput] = []
         self._auto_mode: bool | None = None     # None until the PLC tells us
-        self._step_speed = 1000.0              # transport step speed (float)
+        self._step_speed = 1000.0              # transport step speed (float64)
         self._dirty: set[str] = set()           # devices with a write in flight
         self._pending: list[tuple[str, object]] = []  # FIFO of (device, value)
         self._writer_lock = threading.Lock()
@@ -301,7 +306,9 @@ class PlcManualPage(QWidget):
         return panel
 
     def _float_validator(self) -> QDoubleValidator:
-        validator = QDoubleValidator(-3.4e38, 3.4e38, 7, self)
+        validator = QDoubleValidator(
+            -1.7976931348623157e308, 1.7976931348623157e308, 15, self
+        )
         validator.setNotation(QDoubleValidator.Notation.StandardNotation)
         validator.setLocale(QLocale.c())
         return validator
@@ -319,7 +326,7 @@ class PlcManualPage(QWidget):
             )
             return None
         try:
-            encode_float32(value)
+            encode_float64(value)
         except ValueError as exc:
             self.log_message.emit("ERROR", f"Invalid {label} value: {exc}")
             return None
@@ -330,10 +337,10 @@ class PlcManualPage(QWidget):
         value = self._parse_float(text, "offset")
         if value is None:
             return
-        self._queue_write(OFFSET_DEVICE, encode_float32(value))
+        self._queue_write(OFFSET_DEVICE, encode_float64(value))
         self.log_message.emit(
             "INFO",
-            f"Transport offset set to {format_float32(value)} ({OFFSET_DEVICE}).",
+            f"Transport offset set to {format_float64(value)} ({OFFSET_DEVICE}).",
         )
 
     def _speed_changed(self) -> None:
@@ -343,10 +350,10 @@ class PlcManualPage(QWidget):
         if value is None or value == self._step_speed:
             return
         self._step_speed = value
-        self._queue_write(SPEED_DEVICE, encode_float32(value))
+        self._queue_write(SPEED_DEVICE, encode_float64(value))
         self.log_message.emit(
             "INFO",
-            f"Transport step speed set to {format_float32(value)} ({SPEED_DEVICE}).",
+            f"Transport step speed set to {format_float64(value)} ({SPEED_DEVICE}).",
         )
 
     # ── Mode switch ──────────────────────────────────────────────────────
@@ -399,7 +406,10 @@ class PlcManualPage(QWidget):
                     return
                 device, value = self._pending.pop(0)
             try:
-                self._plc.write_device(device, value)
+                if isinstance(value, (list, tuple)):
+                    self._plc.write_many(device, value)
+                else:
+                    self._plc.write_device(device, value)
             except Exception as exc:
                 self._write_done.emit(device, False, str(exc))
             else:
@@ -442,7 +452,9 @@ class PlcManualPage(QWidget):
         try:
             mode = self._plc.read_bits(MODE_DEVICE, 1)[0]
             bits = self._plc.read_bits(BASE_DEVICE, OUTPUT_COUNT)
-            position = decode_float32(self._plc.read_device(POSITION_DEVICE))
+            position = decode_float64(
+                self._plc.read_many(POSITION_DEVICE, LONG_COUNT)
+            )
         except Exception as exc:
             self._bits_ready.emit(str(exc))
             return
@@ -460,7 +472,7 @@ class PlcManualPage(QWidget):
         self._last_error = ""
 
         if "position" in payload:
-            self._position.setText(format_float32(payload["position"]))
+            self._position.setText(format_float64(payload["position"]))
 
         if MODE_DEVICE not in self._dirty:
             # MR000 ON = auto mode.

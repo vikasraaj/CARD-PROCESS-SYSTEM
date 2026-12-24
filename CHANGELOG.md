@@ -7,6 +7,16 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-24
+
+### Fixed
+
+- Transport position (`DM10.L`), offset (`DM20.L`) and step speed
+  (`DM30.L`) are **64-bit IEEE-754 doubles**, each occupying four 16-bit
+  DM words (`DM10-DM13`, `DM20-DM23`, `DM30-DM33`). They are read and
+  written as two consecutive signed 32-bit `.L` values in a single
+  `RDS` / `WRS` request, replacing the 32-bit float handling.
+
 ## [0.7.2] - 2026-12-24
 
 ### Fixed

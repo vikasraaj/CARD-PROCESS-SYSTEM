@@ -144,3 +144,17 @@ class PlcController(Device):
         if client is None:
             raise RuntimeError("PLC is not connected")
         return client.read_many(device, count)
+
+    def read_many(self, device: str, count: int) -> list:
+        """Read *count* consecutive devices (e.g. ``DM10.L``, 2)."""
+        client = self.client
+        if client is None:
+            raise RuntimeError("PLC is not connected")
+        return client.read_many(device, count)
+
+    def write_many(self, device: str, values) -> None:
+        """Write consecutive devices in one request (e.g. ``DM20.L``, 2)."""
+        client = self.client
+        if client is None:
+            raise RuntimeError("PLC is not connected")
+        client.write_many(device, values)

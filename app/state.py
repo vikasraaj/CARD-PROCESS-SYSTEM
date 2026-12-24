@@ -11,7 +11,7 @@ from __future__ import annotations
 from PyQt6.QtCore import QObject, pyqtSignal
 
 APP_NAME = "CARD PROCESS SYSTEM"
-APP_VERSION = "0.7.2"
+APP_VERSION = "0.7.3"
 
 #: The five working modes, in the order shown on the Devices & Modes page.
 MODES: tuple[str, ...] = (
