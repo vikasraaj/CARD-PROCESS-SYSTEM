@@ -11,6 +11,20 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.009] - 2026-12-25
+
+### Changed
+
+- **SCR3310 V2 library moved:** the vendored library now lives in
+  `app/extended_atr/` (import as `app.extended_atr`, e.g.
+  `from app.extended_atr import SCR3310V2Reader`), and the EXE bundles
+  it under that name. Library code itself is unchanged.
+
+### Removed
+
+- **SCR3310 tests folder deleted** (`tests/test_scr3310v2.py` and the
+  `tests/` directory) at the operator's request.
+
 ## [0.9.008] - 2026-12-25
 
 ### Added

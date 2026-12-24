@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.008 · Platform: Windows · Status: first window implemented
+Version: 0.9.009 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -390,15 +390,15 @@ pseudo-suffixes on ordinary word devices (DM, EM, FM, ...):
 - `.F` / `.DF` are rejected on bit, timer/counter and unit-buffer paths,
   and on values that are non-numeric, non-finite or out of range.
 
-### SCR3310 V2 library (`scr3310v2/`)
+### Extended ATR library — SCR3310 V2 (`app/extended_atr/`)
 
 The Identiv SCR3310 V2 contact-reader library (v1.0.0, built on pyscard)
-is vendored unchanged at the repo root for future ATR work: `reader.py`
+is vendored in `app/extended_atr/` for future ATR work: `reader.py`
 (`SCR3310V2Reader`), `transport.py`, `models.py`, `constants.py`,
 `exceptions.py`, `cli.py`. Typical ATR-facing API:
 
 ```python
-from scr3310v2 import SCR3310V2Reader
+from app.extended_atr import SCR3310V2Reader
 
 reader = SCR3310V2Reader()
 reader.connect(direct=False)          # powers up the inserted card
@@ -409,12 +409,12 @@ reader.close()
 ```
 
 Notes: its CCID escape commands need `EscapeCommandEnable=1` in the
-Windows registry for `VID_04E6&PID_5116` (see `scr3310v2/README.md`);
+Windows registry for `VID_04E6&PID_5116` (see `app/extended_atr/README.md`);
 standard ATR/APDU paths do not. It is **not yet wired into the live
 CONTACT READER path** (`app/devices/contact.py` still uses pyscard
 directly) — integration is future work. It is bundled into the EXE via
-PyInstaller hidden imports, and its upstream mocked unit tests live in
-`tests/test_scr3310v2.py` (`python -m unittest tests.test_scr3310v2`).
+PyInstaller hidden imports. (Its upstream tests folder was removed at the
+operator's request in v0.9.009.)
 
 ### Automatic connection (`app/auto_connect.py`)
 
@@ -474,8 +474,8 @@ All defaults live in the source (no config file yet):
 build.bat        # -> dist\CardProcessSystem.exe
 ```
 
-The EXE is a single file (Python, PyQt6, pyscard, scr3310v2, Keyence client and
-assets bundled). Deploy by copying it to the target PC.
+The EXE is a single file (Python, PyQt6, pyscard, extended ATR library,
+Keyence client and assets bundled). Deploy by copying it to the target PC.
 
 Self-check after a build:
 
@@ -497,10 +497,9 @@ app/
   resources.py      bundled-asset paths for source and EXE runs
   apdu.py           APDU manager, script parser, script runner
   devices/          hardware layer: Device abstraction + one module per device
+  extended_atr/     vendored Identiv SCR3310 V2 library (future ATR work; see §6)
   plc/              Keyence KV Host Link client library (`.F` / `.DF` float formats)
   ui/               window, pages and widgets
-scr3310v2/          vendored Identiv SCR3310 V2 library (future ATR work; see §6)
-tests/              scr3310v2 upstream unit tests
 ```
 
 Design rules (SOLID):
