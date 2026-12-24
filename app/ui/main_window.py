@@ -144,6 +144,11 @@ class MainWindow(QMainWindow):
         self._mode_lamps.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
+        self._mode_lamps.mode_synced.connect(
+            lambda mode: self._logs.add(
+                "INFO", f"Working mode read from PLC: {mode}"
+            )
+        )
 
         for device in self._devices:
             device.logged.connect(self._logs.add)

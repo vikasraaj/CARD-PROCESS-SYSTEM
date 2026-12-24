@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.8.0 · Platform: Windows · Status: first window implemented
+Version: 0.9.0 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -60,7 +60,10 @@ software must dial. Only the port matters.
 | Mode lamp 5 | `LR5` | NFC + LASER MODE |
 
 Mode lamps are one-hot: the selected mode's lamp is ON, the other four are
-OFF. They are written when the mode changes and when the PLC connects.
+OFF. They are written when the operator changes the mode. The PLC is the
+source of truth when the software opens / the PLC connects: the software
+reads `LR1`-`LR5` and adopts that mode, and keeps tracking the lamps online
+every 400 ms so changes made on the PLC side update the UI and state.
 
 ### 3.3 IO point names
 
@@ -147,8 +150,9 @@ SPEED is a 0–9999 setting shared through the application state.
 | CONTACT + LASER MODE | Contact reader + laser |
 | NFC + LASER MODE | NFC reader + laser |
 
-Exactly one mode is selected at a time; the default is CONTACT + LASER
-MODE.
+Exactly one mode is selected at a time. The default CONTACT + LASER MODE is
+only used until the PLC is reached; whenever the software opens and connects
+to the PLC, the active mode is read from `LR1`-`LR5` and used instead.
 
 ### 4.4 Colour language
 
@@ -333,10 +337,16 @@ pseudo-suffixes on ordinary word devices (DM, EM, FM, ...):
 - **LASER CONTROLLER** listens from launch and stays in WAITING TO CONNECT;
   an explicit DISCONNECT stops it.
 - **CONTACT READER** connects itself as soon as a PC/SC reader is detected.
-- **PLC CONTROLLER and NFC READER** reconnect after a lost link (two failed
-  liveness checks in a row), as long as the operator did not disconnect
-  them.
+- **PLC CONTROLLER** connects at launch (default address) so the working
+  mode can always be read from `LR1`-`LR5`, and reconnects after a lost link
+  while the operator did not disconnect it.
+- **NFC READER** reconnects after a lost link, as long as the operator did
+  not disconnect it.
 - Manual DISCONNECT always wins: it disarms the automatic retry.
+- **Working mode tracking:** reading `LR1`-`LR5` runs on worker threads,
+  never on the GUI thread. Polling pauses while a mode write is in flight;
+  a failed write re-reads the real PLC state. Invalid (not one-hot) lamp
+  states are logged and leave the current mode unchanged.
 
 ---
 
@@ -359,7 +369,7 @@ All defaults live in the source (no config file yet):
 | NFC IP / port | `app/devices/nfc.py` |
 | Laser port | `app/devices/laser.py` |
 | PLC IO map, poll rate | `app/ui/plc_io.py` |
-| Mode → LR lamp map | `app/mode_lamps.py` |
+| Mode → LR lamp map, mode poll rate | `app/mode_lamps.py` |
 | Colours, fonts, borders | `app/theme.py` |
 
 ---

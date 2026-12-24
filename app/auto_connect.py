@@ -5,9 +5,12 @@ Keeps the hardware connected without operator clicks:
 - LASER CONTROLLER: the listener is started at launch and kept waiting for
   the laser.  An explicit DISCONNECT stops it (manual intent wins).
 - CONTACT READER: connects itself as soon as a PC/SC reader is detected.
-- PLC CONTROLLER and NFC READER: after a lost connection they are
-  reconnected automatically, as long as the operator did not disconnect
-  them.
+- PLC CONTROLLER: connects at launch using the default address (so the
+  working mode is always read from the PLC when the software opens), and
+  reconnects after a lost link, as long as the operator did not disconnect
+  it.
+- NFC READER: reconnects after a lost link, as long as the operator did not
+  disconnect it.
 
 Checks run on worker threads, one at a time per device, so a slow or
 missing device can never freeze the window or pile up overlapping attempts.
@@ -20,6 +23,7 @@ import threading
 from PyQt6.QtCore import QObject, QTimer
 
 from .devices import (
+    PLC_DEFAULT_IP,
     STATUS_CONNECTED,
     STATUS_DISCONNECTED,
     STATUS_ERROR,
@@ -67,6 +71,11 @@ class AutoConnector(QObject):
         if not self._laser.listening:
             self._laser.start(self._laser.port)
         self._contact.set_desired(True)
+        # Connect the PLC at launch so the working mode can always be read
+        # from the PLC when the software opens.  A manual DISCONNECT still
+        # clears `desired` and disarms the automatic retry.
+        if not self._plc.desired and self._plc.status == STATUS_DISCONNECTED:
+            self._plc.connect(PLC_DEFAULT_IP)
         self._tick()
         self._timer.start()
 

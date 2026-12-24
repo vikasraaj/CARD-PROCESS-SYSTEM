@@ -7,6 +7,28 @@ project uses semantic-ish versions (`MAJOR.MINOR.PATCH`), tracked in
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
+### Added
+
+- Working mode is read from the PLC mode lamps (`LR1`-`LR5`) whenever the
+  software opens and the PLC connects; the app adopts that mode instead of
+  overwriting the PLC with its default.
+- Online mode tracking: `LR1`-`LR5` are polled every 400 ms while the PLC is
+  connected, so mode changes made on the PLC side update the application
+  state and mode buttons. Changes are logged (`Working mode read from PLC`).
+- PLC CONTROLLER connects automatically at launch (default
+  `192.168.1.1:8501`) so the working mode can be read when the software
+  opens. Manual DISCONNECT still disarms the automatic retry.
+
+### Fixed
+
+- Mode writes no longer race with mode reads: polling pauses while a write
+  is in flight, and a failed mode write re-reads the real PLC lamp state so
+  the UI does not keep an unconfirmed selection.
+- Invalid (not one-hot) PLC lamp patterns are reported to LOGS and leave
+  the current mode unchanged.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added
