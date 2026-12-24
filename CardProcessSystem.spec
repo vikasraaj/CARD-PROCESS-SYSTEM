@@ -9,8 +9,9 @@ or:
 Output:
     dist/CardProcessSystem.exe
 
-One-file build: the EXE contains Python, PyQt6, pyscard and the vendored
-keyence_kv package. Copy that single file to any Windows PC and run it.
+One-file build: the EXE contains Python, PyQt6, pyscard, the scr3310v2
+ATR/reader library and the vendored keyence_kv package. Copy that single
+file to any Windows PC and run it.
 """
 
 a = Analysis(
@@ -34,6 +35,15 @@ a = Analysis(
         "smartcard.scard",
         # Imported lazily when the PLC connects.
         "app.plc",
+        # Vendored SCR3310 V2 contact-reader library (future ATR work);
+        # imported lazily, so it must be named for the single-file EXE.
+        "scr3310v2",
+        "scr3310v2.reader",
+        "scr3310v2.transport",
+        "scr3310v2.models",
+        "scr3310v2.constants",
+        "scr3310v2.exceptions",
+        "scr3310v2.cli",
     ],
     hookspath=[],
     hooksconfig={},

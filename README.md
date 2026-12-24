@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.007** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.008** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -32,9 +32,10 @@ main window opens maximised.
 Double-click `build.bat` (or run
 `python -m PyInstaller --noconfirm --clean CardProcessSystem.spec`).
 
-Output: `dist\CardProcessSystem.exe` — one file containing Python, PyQt6,
-pyscard, the Keyence KV client and all assets. Copy that single file to the
-target PC and run it; no Python installation is needed there.
+Output: `dist\CardProcessSystem.exe` - one file containing Python, PyQt6,
+pyscard, the scr3310v2 ATR library, the Keyence KV client and all assets.
+Copy that single file to the target PC and run it; no Python installation
+is needed there.
 
 The EXE supports a headless self-check used after each build:
 
@@ -116,6 +117,9 @@ app/
     log_panel.py            shared logs panel
     placeholder.py          pages not implemented yet
     widgets.py              shared small widgets
+scr3310v2/                    Identiv SCR3310 V2 library (vendored, for future ATR work)
+tests/
+  test_scr3310v2.py           upstream scr3310v2 unit tests (mocked, no hardware)
 ```
 
 ## Hardware defaults

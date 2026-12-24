@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.007 · Platform: Windows · Status: first window implemented
+Version: 0.9.008 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -390,6 +390,32 @@ pseudo-suffixes on ordinary word devices (DM, EM, FM, ...):
 - `.F` / `.DF` are rejected on bit, timer/counter and unit-buffer paths,
   and on values that are non-numeric, non-finite or out of range.
 
+### SCR3310 V2 library (`scr3310v2/`)
+
+The Identiv SCR3310 V2 contact-reader library (v1.0.0, built on pyscard)
+is vendored unchanged at the repo root for future ATR work: `reader.py`
+(`SCR3310V2Reader`), `transport.py`, `models.py`, `constants.py`,
+`exceptions.py`, `cli.py`. Typical ATR-facing API:
+
+```python
+from scr3310v2 import SCR3310V2Reader
+
+reader = SCR3310V2Reader()
+reader.connect(direct=False)          # powers up the inserted card
+atr = reader.get_atr()                # bytes
+resp = reader.transmit_apdu([0x00, 0xA4, 0x04, 0x00, 0x00])
+info = reader.get_info_extended()     # firmware, serial, protocol support
+reader.close()
+```
+
+Notes: its CCID escape commands need `EscapeCommandEnable=1` in the
+Windows registry for `VID_04E6&PID_5116` (see `scr3310v2/README.md`);
+standard ATR/APDU paths do not. It is **not yet wired into the live
+CONTACT READER path** (`app/devices/contact.py` still uses pyscard
+directly) — integration is future work. It is bundled into the EXE via
+PyInstaller hidden imports, and its upstream mocked unit tests live in
+`tests/test_scr3310v2.py` (`python -m unittest tests.test_scr3310v2`).
+
 ### Automatic connection (`app/auto_connect.py`)
 
 - **LASER CONTROLLER** listens from launch and stays in WAITING TO CONNECT;
@@ -448,7 +474,7 @@ All defaults live in the source (no config file yet):
 build.bat        # -> dist\CardProcessSystem.exe
 ```
 
-The EXE is a single file (Python, PyQt6, pyscard, Keyence client and
+The EXE is a single file (Python, PyQt6, pyscard, scr3310v2, Keyence client and
 assets bundled). Deploy by copying it to the target PC.
 
 Self-check after a build:
@@ -473,6 +499,8 @@ app/
   devices/          hardware layer: Device abstraction + one module per device
   plc/              Keyence KV Host Link client library (`.F` / `.DF` float formats)
   ui/               window, pages and widgets
+scr3310v2/          vendored Identiv SCR3310 V2 library (future ATR work; see §6)
+tests/              scr3310v2 upstream unit tests
 ```
 
 Design rules (SOLID):

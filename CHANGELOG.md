@@ -11,6 +11,21 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.008] - 2026-12-25
+
+### Added
+
+- **Vendored SCR3310 V2 library (`scr3310v2/`, v1.0.0)** for future ATR
+  work: the Identiv SCR3310 V2 contact-reader library (built on pyscard,
+  already a project dependency) added unchanged at the repo root, with
+  its upstream README (`scr3310v2/README.md`, incl. the Windows
+  `EscapeCommandEnable` registry prerequisite for CCID escape commands)
+  and upstream unit tests (`tests/test_scr3310v2.py`, 18 tests). It is
+  importable (`from scr3310v2 import SCR3310V2Reader`,
+  `get_atr()`, `transmit_apdu()`, `get_info_extended()`) and bundled into
+  the single-file EXE via PyInstaller hidden imports. Not yet wired into
+  the live CONTACT READER path — that integration is future work.
+
 ## [0.9.007] - 2026-12-24
 
 ### Fixed
