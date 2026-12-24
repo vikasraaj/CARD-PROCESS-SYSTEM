@@ -40,6 +40,12 @@ PALETTE: dict[str, str] = {
     "button_press":   "#dde6f0",
     "disabled_bg":    "#f2f4f7",
     "disabled_text":  "#a8b3bf",
+    "black":          "#000000",
+    # Light station colours (black bold numbers stay readable on these):
+    # red is reserved for the rejection stations only.
+    "station_good":   "#b7e1c1",
+    "station_bad":    "#b3d4f5",
+    "station_reject": "#f4b8b1",
 }
 
 # ── Property helpers ──────────────────────────────────────────────────────────
@@ -491,40 +497,33 @@ QFrame[class="Station"][last="true"] {
 }
 
 QFrame[class="Station"][station_state="good"] {
-    background: $connected;
+    background: $station_good;
 }
 
 QFrame[class="Station"][station_state="bad"] {
-    background: $accent;
+    background: $station_bad;
 }
 
-/* The two rejection-buffer stations show red: solid before last, flashing last. */
+/* Red means rejection only: solid at the before-last station, and at the
+   last station it flashes between light red and white. No other station
+   ever turns red. */
 QFrame[class="Station"][station_state="bad"][station_alert="reject"] {
-    background: $error;
+    background: $station_reject;
 }
 
 QFrame[class="Station"][station_state="bad"][station_alert="reject_flash"] {
-    background: $error;
+    background: $station_reject;
 }
 
 QFrame[class="Station"][station_state="bad"][station_alert="reject_flash"][flash_on="false"] {
-    background: $error_soft;
+    background: $panel;
 }
 
 QLabel[class="StationIndex"] {
     font-family: Consolas;
-    font-size: 11px;
-    font-weight: 700;
-    color: $text_muted;
-}
-
-QFrame[class="Station"][station_state="good"] QLabel[class="StationIndex"],
-QFrame[class="Station"][station_state="bad"] QLabel[class="StationIndex"] {
-    color: $panel;
-}
-
-QFrame[class="Station"][station_state="bad"][station_alert="reject_flash"][flash_on="false"] QLabel[class="StationIndex"] {
-    color: $error_strong;
+    font-size: 13px;
+    font-weight: 900;
+    color: $black;
 }
 
 QFrame[class="StationSwatch"] {
@@ -533,19 +532,19 @@ QFrame[class="StationSwatch"] {
 }
 
 QFrame[class="StationSwatch"][station_state="good"] {
-    background: $connected;
-    border-color: $connected;
+    background: $station_good;
+    border-color: $station_good;
 }
 
 QFrame[class="StationSwatch"][station_state="bad"] {
-    background: $accent;
-    border-color: $accent;
+    background: $station_bad;
+    border-color: $station_bad;
 }
 
 QFrame[class="StationSwatch"][station_state="bad"][station_alert="reject"],
 QFrame[class="StationSwatch"][station_state="bad"][station_alert="reject_flash"] {
-    background: $error;
-    border-color: $error;
+    background: $station_reject;
+    border-color: $station_reject;
 }
 
 /* ── Errors / log panel ────────────────────────────────────────────────── */

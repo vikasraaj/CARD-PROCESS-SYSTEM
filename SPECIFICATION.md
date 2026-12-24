@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.005 · Platform: Windows · Status: first window implemented
+Version: 0.9.006 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -309,10 +309,17 @@ from its live PLC bits, and a legend:
 | State | Box | Meaning |
 |---|---|---|
 | idle | neutral white | neither bit ON |
-| good | green | good bit ON (bad bit OFF) |
-| bad | blue | bad bit ON (stations 01-10) |
-| reject | solid red | bad bit ON (station 11, before last) |
-| final reject | flashing red | bad bit ON (station 12, last) |
+| good | light green | good bit ON (bad bit OFF) |
+| bad | light blue | bad bit ON (stations 01-10) |
+| rejection | light red (solid) | bad bit ON (station 11, before last) |
+| final rejection | light red flashing to white | bad bit ON (station 12, last) |
+
+All station colours are light, and the station number inside every box is
+**black, bold** (`13 px`, weight `900`) in every state. **Red means
+rejection only**: it is used solely by the two rejection-buffer stations
+(11 solid, 12 flashing) when their bad bit is ON; no other station ever
+turns red, and rejection is not treated as a separate colour category for
+any other purpose. The legend swatches use the same light colours.
 
 Station **n** (1..12) has its good bit at `R1000 + (n - 1)` and its bad bit
 at `R1100 + (n - 1)`, i.e. the good bank is `R1000-R1011` and the bad bank
@@ -320,7 +327,7 @@ is `R1100-R1111`. Both banks are polled every 400 ms on a worker thread
 while the page is visible and the PLC is connected. If both bits are ON
 for a station, bad takes priority. On PLC disconnect or a failed read all
 stations return to idle; a read failure is logged once per distinct error.
-The last station flashes red at 450 ms intervals while its bad bit is ON.
+The last station flashes between light red and white at 450 ms intervals while its bad bit is ON.
 
 Hovering a station shows `STATION nn · NAME` as a tooltip.
 

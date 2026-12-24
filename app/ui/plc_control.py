@@ -5,10 +5,14 @@ matching the operator's sketch.  Each station box carries the station name
 as a tooltip and lights itself from its live PLC bits:
 
     idle    neutral white   neither bit ON
-    good    green           good bit ON (and bad bit OFF)
-    bad     blue            bad bit ON (stations 01-10)
-    bad     solid red       bad bit ON (station 11, before last)
-    bad     flashing red    bad bit ON (station 12, last)
+    good    light green     good bit ON (and bad bit OFF)
+    bad     light blue      bad bit ON (stations 01-10)
+    bad     light red       bad bit ON (station 11, rejection, before last)
+    bad     flashing light red / white
+                            bad bit ON (station 12, rejection, last)
+
+Red is reserved for the two rejection stations only; no other station
+ever turns red. The station number inside every box is black and bold.
 
 Station n good bit is R1000 + (n - 1), bad bit is R1100 + (n - 1), so the
 two contiguous banks are R1000-R1011 and R1100-R1111.  The page polls both
@@ -178,7 +182,8 @@ class PlcControlPage(QWidget):
 
         hint = QLabel(
             "INFEED (right) → REJECTION (left) · "
-            "green = good · blue = bad · red = reject (last flashes)"
+            "light green = good · light blue = bad · "
+            "light red = rejection (last station flashes)"
         )
         set_class(hint, "Hint")
         hint.setWordWrap(True)

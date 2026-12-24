@@ -11,6 +11,22 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.006] - 2026-12-24
+
+### Changed
+
+- **PLC CONTROL station colours are now light:** good stations use light
+  green, bad stations (01-10) use light blue, and the two rejection-buffer
+  stations use light red — red is reserved for rejection only and no other
+  station ever turns red. Station 11 is solid light red; station 12 (last)
+  flashes between light red and white. The legend swatches match.
+
+### Fixed
+
+- **Station numbers are now black and bold** (`13 px`, weight `900`) in
+  every station box, whatever its state, instead of white/muted text on
+  dark colours.
+
 ## [0.9.005] - 2026-12-24
 
 ### Added
