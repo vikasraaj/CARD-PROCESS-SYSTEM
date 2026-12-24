@@ -308,6 +308,13 @@ class PlcIoPage(QWidget):
         """GUI thread: apply a read result (or error text) to the bank."""
         self._busy = False
 
+        if self._plc.status != STATUS_CONNECTED:
+            # Result raced with a disconnect: drop it and show unknown,
+            # never resurrect indications from a dead link.
+            self._banks[bank].set_bits(None)
+            self._update_summary()
+            return
+
         if isinstance(payload, str):
             if payload != self._last_error:
                 self._last_error = payload

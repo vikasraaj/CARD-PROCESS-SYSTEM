@@ -183,6 +183,8 @@ class PlcManualPage(QWidget):
         self._pending: list[tuple[str, object]] = []  # FIFO of (device, value)
         self._writer_lock = threading.Lock()
         self._writer_alive = False
+        self._jog_held: set[str] = set()        # jog devices currently held ON
+        self._momentary_retried: set[str] = set()  # OFF retry already queued
         self._busy = False
         self._last_error = ""
 
@@ -329,18 +331,10 @@ class PlcManualPage(QWidget):
         layout.addLayout(jog_row)
 
         # Jog is momentary (ON while held); HOME / STEP are 0.4 s pulses.
-        self._jog_plus.pressed.connect(
-            lambda: self._queue_write(JOG_PLUS_DEVICE, True)
-        )
-        self._jog_plus.released.connect(
-            lambda: self._queue_write(JOG_PLUS_DEVICE, False)
-        )
-        self._jog_minus.pressed.connect(
-            lambda: self._queue_write(JOG_MINUS_DEVICE, True)
-        )
-        self._jog_minus.released.connect(
-            lambda: self._queue_write(JOG_MINUS_DEVICE, False)
-        )
+        self._jog_plus.pressed.connect(lambda: self._jog_pressed(JOG_PLUS_DEVICE))
+        self._jog_plus.released.connect(lambda: self._jog_released(JOG_PLUS_DEVICE))
+        self._jog_minus.pressed.connect(lambda: self._jog_pressed(JOG_MINUS_DEVICE))
+        self._jog_minus.released.connect(lambda: self._jog_released(JOG_MINUS_DEVICE))
         self._home.clicked.connect(lambda: self._pulse(HOME_DEVICE))
         self._step.clicked.connect(lambda: self._pulse(STEP_DEVICE))
         return panel
@@ -475,16 +469,39 @@ class PlcManualPage(QWidget):
             else:
                 self._write_done.emit(device, True, "")
 
+    # Momentary devices (jog / home / step) must never be left ON by a
+    # failed OFF write, so a failed write to one queues exactly one
+    # safety OFF retry (cleared by the next successful write).
+    _MOMENTARY_DEVICES = frozenset(
+        {JOG_PLUS_DEVICE, JOG_MINUS_DEVICE, HOME_DEVICE, STEP_DEVICE}
+    )
+
+    def _jog_pressed(self, device: str) -> None:
+        self._jog_held.add(device)
+        self._queue_write(device, True)
+
+    def _jog_released(self, device: str) -> None:
+        self._jog_held.discard(device)
+        self._queue_write(device, False)
+
     def _on_write_done(self, device: str, ok: bool, error: str) -> None:
         with self._writer_lock:
             still_pending = any(d == device for d, _ in self._pending)
         if not still_pending:
             self._dirty.discard(device)
-        if not ok:
-            self.log_message.emit(
-                "ERROR",
-                f"PLC write failed ({_friendly_device_name(device)}): {error}",
-            )
+        if ok:
+            self._momentary_retried.discard(device)
+            return
+        self.log_message.emit(
+            "ERROR",
+            f"PLC write failed ({_friendly_device_name(device)}): {error}",
+        )
+        if device in self._MOMENTARY_DEVICES and device not in self._momentary_retried:
+            # The bit may be (or become) ON with its OFF lost: drive it
+            # OFF once more. One retry only — no spin loop while the
+            # link is down; the held-jog flush on reconnect covers jog.
+            self._momentary_retried.add(device)
+            self._queue_write(device, False)
 
     def _pulse(self, device: str) -> None:
         """Switch *device* ON, then OFF after PULSE_SECONDS."""
@@ -542,14 +559,26 @@ class PlcManualPage(QWidget):
     def _on_bits(self, payload: object) -> None:
         self._busy = False
         if isinstance(payload, str):
-            if self._flip_up is not None:
+            # A failed read means the displayed values are unknown: clear
+            # flip/mode state so controls lock until a good read returns,
+            # instead of trusting (and acting on) stale indications.
+            if self._flip_up is not None or self._auto_mode is not None:
                 self._flip_up = None
+                self._auto_mode = None
+                self._mode_status.setText("● MODE UNKNOWN")
+                set_status(self._mode_status, "disconnected")
                 self._update_enabled()
             if payload != self._last_error:
                 self._last_error = payload
                 self.log_message.emit("ERROR", f"PLC manual read failed: {payload}")
             return
         self._last_error = ""
+
+        if self._plc.status != STATUS_CONNECTED:
+            # Result raced with a disconnect: drop it, show unknown.
+            self._flip_up = None
+            self._update_enabled()
+            return
 
         if "position" in payload:
             self._position.setText(format_float64(payload["position"]))
@@ -588,6 +617,11 @@ class PlcManualPage(QWidget):
         if connected:
             self._status.setText("● PLC CONNECTED")
             set_status(self._status, "connected")
+            # A jog held across a lost link may still be ON in the PLC
+            # (its release write never landed): drive held jogs OFF now.
+            for device in sorted(self._jog_held):
+                self._queue_write(device, False)
+            self._jog_held.clear()
         else:
             self._status.setText("○ PLC NOT CONNECTED")
             set_status(self._status, "disconnected")
@@ -595,6 +629,10 @@ class PlcManualPage(QWidget):
             self._flip_up = None
             self._mode_status.setText("● MODE UNKNOWN")
             set_status(self._mode_status, "disconnected")
+            # Indications from a dead link are unknown, not "last known".
+            for output in self._outputs:
+                output.set_active(False)
+            self._position.setText("--")
         self._update_enabled()
 
     def _update_enabled(self) -> None:

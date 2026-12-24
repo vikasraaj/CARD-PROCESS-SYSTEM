@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Callable
 
+import threading
+
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QIntValidator
 from PyQt6.QtWidgets import (
@@ -149,6 +151,7 @@ class DevicesModesPage(QWidget):
     """The first window: four device cards + the working-mode selector."""
 
     log_message = pyqtSignal(str, str)  # level, message
+    _readers_ready = pyqtSignal(list)   # PC/SC reader names, from a worker
 
     def __init__(
         self,
@@ -167,6 +170,8 @@ class DevicesModesPage(QWidget):
         self._contact = contact
         self._cards: list[DeviceCard] = []
         self._mode_buttons: dict[str, QPushButton] = {}
+        self._refreshing_readers = False
+        self._readers_ready.connect(self._apply_readers)
         self._build()
         self._contact.status_changed.connect(self._on_contact_status)
 
@@ -305,7 +310,18 @@ class DevicesModesPage(QWidget):
 
     # ── Helpers ──────────────────────────────────────────────────────────
     def _refresh_readers(self) -> None:
-        names = ContactReader.list_readers()
+        """Enumerate PC/SC readers off the GUI thread (it can stall)."""
+        if self._refreshing_readers:
+            return
+        self._refreshing_readers = True
+
+        def task() -> None:
+            self._readers_ready.emit(ContactReader.list_readers())
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _apply_readers(self, names: list[str]) -> None:
+        self._refreshing_readers = False
         current = self._reader_combo.currentText()
         self._reader_combo.clear()
         self._reader_combo.setPlaceholderText("No reader detected")

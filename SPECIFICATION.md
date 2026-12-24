@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.006 · Platform: Windows · Status: first window implemented
+Version: 0.9.007 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -359,6 +359,15 @@ built.
 
 Connection attempts and all hardware I/O run on worker threads; the UI
 thread is never blocked. Errors always surface in the LOGS panel.
+Failed connect attempts close their half-open socket so auto-retry cannot
+pile up orphan connections, and replacing a live connection closes the old
+one. Poll results that race with a disconnect are discarded, and a failed
+read marks that page's indications unknown (manual outputs lock until a
+good read). A failed write to a momentary PLC device (jog/home/step)
+queues one safety OFF retry, and a jog held across a lost link is driven
+OFF when the link returns, so momentary bits cannot stick ON. NFC and
+contact command failures record `io_error`, distinguishing a dead link
+from "no card"; DEVICES TESTING reports those as ERROR rows.
 
 ### PLC client library (`app/plc/`)
 
@@ -388,9 +397,19 @@ pseudo-suffixes on ordinary word devices (DM, EM, FM, ...):
 - **CONTACT READER** connects itself as soon as a PC/SC reader is detected.
 - **PLC CONTROLLER** connects at launch (default address) so the working
   mode can always be read from `LR1`-`LR5`, and reconnects after a lost link
-  while the operator did not disconnect it.
-- **NFC READER** reconnects after a lost link, as long as the operator did
-  not disconnect it.
+  while the operator did not disconnect it. A lost link is reported as
+  ERROR ("Connection lost — reconnecting…"), never WAITING, so the
+  supervisor retries it. PLC DISCONNECT closes the client on a worker
+  thread so it cannot freeze the window behind an in-flight read.
+- **NFC READER** reconnects after a lost link the same way, as long as the
+  operator did not disconnect it. Responses are framed by LENGTH with a
+  persistent receive buffer, so TCP chunk splits cannot corrupt parsing.
+- **CONTACT READER** reader enumeration runs off the GUI thread, and
+  DISCONNECT cancels an in-flight connect so a slow open cannot resurrect
+  a disconnected reader.
+- **LASER CONTROLLER** print-test sends run on a worker thread and go only
+  to the most recently connected client; a bind ERROR is retried quietly
+  (de-duplicated log) once the port frees up.
 - Manual DISCONNECT always wins: it disarms the automatic retry.
 - **Working mode tracking:** reading `LR1`-`LR5` runs on worker threads,
   never on the GUI thread. Polling pauses while a mode write is in flight;

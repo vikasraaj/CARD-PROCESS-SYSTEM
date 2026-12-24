@@ -17,6 +17,7 @@ from __future__ import annotations
 import select
 import socket
 import threading
+import time
 
 from PyQt6.QtCore import QObject
 
@@ -69,6 +70,15 @@ class NfcReader(Device):
         self._generation = 0
         self._address: tuple[str, int] | None = None
         self._last_error = ""
+        # Leftover stream bytes not yet consumed as a whole frame, and the
+        # reason the last command failed (kept distinct from "no card").
+        self._rx = bytearray()
+        self._io_error = ""
+
+    @property
+    def io_error(self) -> str:
+        """Why the last reader command failed ('' when it did not)."""
+        return self._io_error
 
     @property
     def socket(self):
@@ -98,12 +108,21 @@ class NfcReader(Device):
             self.connect(*self._address)
 
     def _run_connect(self, generation: int, ip: str, port: int) -> None:
+        sock = None
         try:
             sock = socket.create_connection((ip, int(port)), timeout=SOCKET_TIMEOUT)
             sock.settimeout(SOCKET_TIMEOUT)
-            sock.sendall(build_frame(*_CMD_READER_INFO))
-            response = sock.recv(64)
+            with self._io_lock:
+                self._rx.clear()
+                sock.sendall(build_frame(*_CMD_READER_INFO))
+                response = self._read_frame_locked(sock, initial_timeout=SOCKET_TIMEOUT)
         except Exception as exc:
+            # Never leak the half-open socket on a failed attempt.
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
             with self._lock:
                 cancelled = generation != self._generation
             if cancelled:
@@ -115,11 +134,22 @@ class NfcReader(Device):
                 self._log("ERROR", f"Connection to {ip}:{port} failed: {exc}")
             return
 
+        old_sock = None
         with self._lock:
             if generation != self._generation:
-                sock.close()
-                return
-            self._sock = sock
+                cancelled = True
+            else:
+                cancelled = False
+                old_sock, self._sock = self._sock, sock
+                self._rx.clear()
+        if cancelled:
+            sock.close()
+            return
+        if old_sock is not None:
+            try:
+                old_sock.close()
+            except OSError:
+                pass
         self._last_error = ""
 
         if len(response) >= 6 and response[3] == 0x00 and response[4] == 0x00:
@@ -144,6 +174,8 @@ class NfcReader(Device):
         with self._lock:
             self._generation += 1
             sock, self._sock = self._sock, None
+            self._rx.clear()
+            self._io_error = ""
         if sock is not None:
             try:
                 sock.close()
@@ -157,13 +189,17 @@ class NfcReader(Device):
         with self._lock:
             self._generation += 1
             sock, self._sock = self._sock, None
+            self._rx.clear()
+            self._io_error = ""
         if sock is not None:
             try:
                 sock.close()
             except OSError:
                 pass
         if self.desired:
-            self._set_status(STATUS_WAITING, "Connection lost — reconnecting…")
+            # ERROR (not WAITING) so the auto-connector retries: WAITING
+            # means "attempt running" and is skipped by the supervisor.
+            self._set_status(STATUS_ERROR, "Connection lost — reconnecting…")
             self._log("WARN", "Connection lost — reconnecting…")
         else:
             self._set_status(STATUS_DISCONNECTED)
@@ -183,18 +219,79 @@ class NfcReader(Device):
             return False
 
     # ── Command access used by the testing page ──────────────────────────
+    def _read_frame_locked(self, sock, initial_timeout: float) -> bytes:
+        """Read one whole response frame. Caller must hold ``_io_lock``.
+
+        TCP may deliver a frame in several chunks (or leave bytes of the
+        next frame attached), so a single ``recv`` is not a frame.  The
+        first byte is LENGTH (bytes following it, excluding the 2 CRC
+        bytes when present); keep reading until the buffer can hold the
+        frame, with a short quiet-window once enough bytes have arrived.
+        ``initial_timeout`` bounds the wait for the first chunk when the
+        buffer is empty; afterwards the socket timeout bounds the rest,
+        except that a quiet window with a plausibly complete frame
+        returns what we have.  Leftover bytes stay in ``_rx`` for the
+        next frame instead of corrupting it.
+        """
+        deadline = time.monotonic() + initial_timeout
+        while True:
+            if self._rx:
+                expected_min = self._rx[0] + 1          # LENGTH + following
+                expected_max = self._rx[0] + 3          # + CRC pair, if any
+                if len(self._rx) >= expected_max:
+                    frame = bytes(self._rx[:expected_max])
+                    del self._rx[:expected_max]
+                    return frame
+                if len(self._rx) >= expected_min:
+                    ready, _, _ = select.select([sock], [], [], 0.05)
+                    if not ready:
+                        frame = bytes(self._rx)
+                        self._rx.clear()
+                        return frame
+                wait = max(0.05, min(0.5, deadline - time.monotonic()))
+            else:
+                wait = max(0.05, deadline - time.monotonic())
+            sock.settimeout(wait)
+            try:
+                chunk = sock.recv(64)
+            except (socket.timeout, TimeoutError):
+                if self._rx:
+                    frame = bytes(self._rx)
+                    self._rx.clear()
+                    return frame
+                raise
+            if not chunk:
+                raise ConnectionError("NFC reader closed the connection")
+            self._rx.extend(chunk)
+            # Later chunks get the full socket timeout, not the short
+            # initial window already partly spent waiting for chunk one.
+            deadline = max(deadline, time.monotonic() + SOCKET_TIMEOUT)
+
     def send_command(self, *cmd_bytes: int, buf_size: int = 64) -> bytes | None:
-        """Send one framed command and return the raw response (None on failure)."""
+        """Send one framed command and return the raw response (None on failure).
+
+        On failure ``io_error`` says why (timeout / closed / socket
+        error), so callers can tell a dead link from "no card".
+        """
         with self._io_lock:
             with self._lock:
                 sock = self._sock
             if sock is None:
+                self._io_error = "NFC reader is not connected"
                 return None
             try:
                 sock.sendall(build_frame(*cmd_bytes))
-                return sock.recv(buf_size)
-            except OSError:
+                response = self._read_frame_locked(sock, initial_timeout=SOCKET_TIMEOUT)
+            except (socket.timeout, TimeoutError) as exc:
+                self._io_error = f"no response from NFC reader ({exc})"
+                self._rx.clear()
                 return None
+            except (OSError, ConnectionError) as exc:
+                self._io_error = f"NFC reader communication failed: {exc}"
+                self._rx.clear()
+                return None
+            self._io_error = ""
+            return response[:buf_size] if buf_size else response
 
     def inventory(self) -> str | None:
         """Scan for a card and return its UID as hex, or None if no card."""

@@ -35,6 +35,7 @@ class LaserController(Device):
         self._running = False
         self._port = LASER_DEFAULT_PORT
         self._lock = threading.Lock()
+        self._last_error = ""
 
     def start(self, port: int) -> None:
         self.stop(quiet=True)
@@ -46,15 +47,19 @@ class LaserController(Device):
             server.settimeout(0.5)
         except OSError as exc:
             self._set_status(STATUS_ERROR, str(exc))
-            self._log("ERROR", f"Could not listen on port {port}: {exc}")
+            # Auto-retries must not flood the log: report a message once.
+            if str(exc) != self._last_error:
+                self._last_error = str(exc)
+                self._log("ERROR", f"Could not listen on port {port}: {exc}")
             return
 
         with self._lock:
             self._server = server
             self._running = True
             self._port = int(port)
+            self._last_error = ""
         self.set_desired(True)
-        threading.Thread(target=self._accept_loop, daemon=True).start()
+        threading.Thread(target=self._accept_loop, args=(server,), daemon=True).start()
         self._set_status(STATUS_WAITING, f"Listening on port {port}")
         self._log("INFO", f"Listening on port {port} — waiting for the laser to connect.")
 
@@ -67,12 +72,14 @@ class LaserController(Device):
     def port(self) -> int:
         return self._port
 
-    def _accept_loop(self) -> None:
+    def _accept_loop(self, server: socket.socket) -> None:
+        # Bound to the server socket this thread was started for: after a
+        # restart a stale loop must exit instead of accepting on the new
+        # server alongside the new loop.
         while True:
             with self._lock:
-                if not self._running or self._server is None:
+                if not self._running or self._server is not server:
                     break
-                server = self._server
             try:
                 client, addr = server.accept()
             except socket.timeout:
@@ -116,9 +123,12 @@ class LaserController(Device):
                 client.close()
             except OSError:
                 pass
-            self._log("INFO", f"Laser disconnected ({addr[0]}:{addr[1]}).")
-            if remaining == 0 and running:
-                self._set_status(STATUS_WAITING, f"Listening on port {port}")
+            # Only report a disconnect the laser caused itself; a stop() /
+            # restart closing clients on purpose already logs its own line.
+            if running:
+                self._log("INFO", f"Laser disconnected ({addr[0]}:{addr[1]}).")
+                if remaining == 0:
+                    self._set_status(STATUS_WAITING, f"Listening on port {port}")
 
     def stop(self, quiet: bool = False) -> None:
         with self._lock:
@@ -139,23 +149,29 @@ class LaserController(Device):
         self.stop()
 
     def send(self, text: str) -> tuple[bool, str]:
-        """Send raw text to the connected laser client(s).
+        """Send raw text to the (most recently connected) laser client.
 
         Returns (ok, detail).  Used by the testing page's print test.
+        Only the newest connection is addressed: broadcasting a print
+        job to every accepted socket could mark twice if a stale
+        second connection is lingering.
         """
         with self._lock:
-            clients = list(self._clients)
-        if not clients:
+            client = self._clients[-1] if self._clients else None
+        if client is None:
             return False, "laser is not connected"
         payload = text.encode("utf-8")
-        sent = 0
-        last_error = ""
-        for client in clients:
+        try:
+            client.sendall(payload)
+        except OSError as exc:
+            with self._lock:
+                try:
+                    self._clients.remove(client)
+                except ValueError:
+                    pass
             try:
-                client.sendall(payload)
-                sent += 1
-            except OSError as exc:
-                last_error = str(exc)
-        if sent == 0:
-            return False, last_error or "send failed"
-        return True, f"sent to {sent} laser connection(s)"
+                client.close()
+            except OSError:
+                pass
+            return False, str(exc) or "send failed"
+        return True, "sent to laser"

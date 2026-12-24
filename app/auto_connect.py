@@ -90,11 +90,10 @@ class AutoConnector(QObject):
         self._check_client(self._nfc)
 
     def _check_laser(self) -> None:
-        if (
-            self._laser.desired
-            and not self._laser.listening
-            and self._laser.status != STATUS_ERROR
-        ):
+        if self._laser.desired and not self._laser.listening:
+            # Includes ERROR (e.g. port was busy): start() dedupes its
+            # error log, so retrying each tick is quiet and recovers as
+            # soon as the port frees up.
             self._laser.start(self._laser.port)
 
     def _check_contact(self) -> None:

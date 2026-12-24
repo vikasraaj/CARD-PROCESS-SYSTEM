@@ -68,6 +68,7 @@ class TestingPage(QWidget):
     log_message = pyqtSignal(str, str)          # level, message (to ERRORS)
     _row = pyqtSignal(str, str, str, str, str)  # time, device, command, response, status
     _cycle_done = pyqtSignal()
+    _laser_result_ready = pyqtSignal(bool, str, str)  # ok, value, detail
 
     COLUMNS = ("#", "TIME", "DEVICE", "COMMAND", "RESPONSE", "STATUS")
 
@@ -88,6 +89,7 @@ class TestingPage(QWidget):
         }
         self._running = False
         self._busy = False
+        self._laser_sending = False
         self._rows = 0
         self._ok = 0
         self._errors = 0
@@ -99,6 +101,7 @@ class TestingPage(QWidget):
 
         self._row.connect(self._append_row)
         self._cycle_done.connect(self._on_cycle_done)
+        self._laser_result_ready.connect(self._on_laser_result)
         self._build()
 
     # ══════════════════════════════════════════════════════════════════════
@@ -537,16 +540,24 @@ class TestingPage(QWidget):
             self._row.emit(self._now(), "PLC CONTROLLER", "READ", str(exc), "ERROR")
 
     def _test_nfc(self) -> None:
-        uid = self._devices["NFC READER"].inventory()
+        nfc = self._devices["NFC READER"]
+        uid = nfc.inventory()
         if uid:
             self._row.emit(self._now(), "NFC READER", "INVENTORY", f"UID {uid}", "OK")
+        elif getattr(nfc, "io_error", "") or nfc.status != STATUS_CONNECTED:
+            # A dead/timed-out link is an error, not "no card".
+            detail = getattr(nfc, "io_error", "") or "NFC reader is not connected"
+            self._row.emit(self._now(), "NFC READER", "INVENTORY", detail, "ERROR")
         else:
             self._row.emit(self._now(), "NFC READER", "INVENTORY", "no card / no response", "INFO")
 
     def _test_contact(self) -> None:
-        atr = self._devices["CONTACT READER"].get_atr()
+        contact = self._devices["CONTACT READER"]
+        atr = contact.get_atr()
         if atr:
             self._row.emit(self._now(), "CONTACT READER", "GET ATR", atr, "OK")
+        elif getattr(contact, "io_error", ""):
+            self._row.emit(self._now(), "CONTACT READER", "GET ATR", contact.io_error, "ERROR")
         else:
             self._row.emit(self._now(), "CONTACT READER", "GET ATR", "no card", "INFO")
 
@@ -555,11 +566,27 @@ class TestingPage(QWidget):
 
     # ── Laser print test (manual) ───────────────────────────────────────
     def _send_laser(self) -> None:
+        """Send on a worker thread: socket I/O must never block the GUI."""
+        if self._laser_sending:
+            return
         value = self._laser_value.text().strip()
         if not value:
             self._set_laser_result("Enter a value to print first.", ok=False)
             return
-        ok, detail = self._devices["LASER CONTROLLER"].send(value)
+        self._laser_sending = True
+        self._laser_send.setEnabled(False)
+
+        def task() -> None:
+            ok, detail = self._devices["LASER CONTROLLER"].send(value)
+            self._laser_result_ready.emit(ok, value, detail)
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _on_laser_result(self, ok: bool, value: str, detail: str) -> None:
+        self._laser_sending = False
+        self._laser_send.setEnabled(
+            self._module_checks["LASER CONTROLLER"].isChecked()
+        )
         if ok:
             self._set_laser_result(f"Sent {value!r} — {detail}.", ok=True)
             self._row.emit(self._now(), "LASER CONTROLLER", f"SEND {value!r}", detail, "OK")

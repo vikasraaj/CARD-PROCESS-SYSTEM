@@ -65,6 +65,7 @@ class PlcController(Device):
             self.connect(*self._address)
 
     def _run_connect(self, generation: int, ip: str, port: int) -> None:
+        client = None
         try:
             from ..plc import KVClient
 
@@ -72,6 +73,13 @@ class PlcController(Device):
             client.connect()
             model = client.get_model()
         except Exception as exc:  # KVError, OSError, ...
+            # Never leak the half-open socket: auto-retry would otherwise
+            # pile up orphan TCP connections to the PLC.
+            if client is not None:
+                try:
+                    client.close()
+                except Exception:
+                    pass
             with self._lock:
                 cancelled = generation != self._generation
             if cancelled:
@@ -83,11 +91,18 @@ class PlcController(Device):
                 self._log("ERROR", f"Connection to {ip}:{port} failed: {exc}")
             return
 
+        old_client = None
         with self._lock:
             if generation != self._generation:
-                client.close()
-                return
-            self._client = client
+                cancelled = True
+            else:
+                cancelled = False
+                old_client, self._client = self._client, client
+        if cancelled:
+            client.close()
+            return
+        if old_client is not None:
+            old_client.close()
         self._last_error = ""
         self._set_status(STATUS_CONNECTED, f"{model} · {ip}:{port}")
         self._log("OK", f"Connected to {model} at {ip}:{port}.")
@@ -100,7 +115,10 @@ class PlcController(Device):
         if client is not None:
             client.close()
         if self.desired:
-            self._set_status(STATUS_WAITING, "Connection lost — reconnecting…")
+            # ERROR (not WAITING): WAITING means "connect attempt running"
+            # for the auto-connector, which would never retry from WAITING.
+            # ERROR lets the supervisor reconnect on its next tick.
+            self._set_status(STATUS_ERROR, "Connection lost — reconnecting…")
             self._log("WARN", "Connection lost — reconnecting…")
         else:
             self._set_status(STATUS_DISCONNECTED)
@@ -119,8 +137,11 @@ class PlcController(Device):
             self._generation += 1
             client, self._client = self._client, None
         if client is not None:
-            client.close()
             self._log("INFO", "Disconnected.")
+            # Close on a worker thread: KVClient.close() waits for the
+            # client lock, which an in-flight exchange may hold for up to
+            # the socket timeout — disconnect must not freeze the GUI.
+            threading.Thread(target=client.close, daemon=True).start()
         self._set_status(STATUS_DISCONNECTED)
 
     # ── Device access used by the testing page ───────────────────────────

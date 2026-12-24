@@ -25,6 +25,16 @@ class ContactReader(Device):
         self._reader_name = ""
         self._connection = None
         self._lock = threading.Lock()
+        # Bumped on every connect/disconnect so a slow connect thread can
+        # never publish (resurrect) a connection after DISCONNECT.
+        self._generation = 0
+        self._last_error = ""
+        self._io_error = ""
+
+    @property
+    def io_error(self) -> str:
+        """Why the last card access failed ('' when it did not)."""
+        return self._io_error
 
     # ── Enumeration ──────────────────────────────────────────────────────
     @staticmethod
@@ -54,12 +64,15 @@ class ContactReader(Device):
             self._log("ERROR", "Select a contact reader first.")
             return
         self.set_desired(True)
+        with self._lock:
+            self._generation += 1
+            generation = self._generation
         self._set_status(STATUS_WAITING, f"Opening {reader_name} …")
         threading.Thread(
-            target=self._run_connect, args=(reader_name,), daemon=True
+            target=self._run_connect, args=(generation, reader_name), daemon=True
         ).start()
 
-    def _run_connect(self, reader_name: str) -> None:
+    def _run_connect(self, generation: int, reader_name: str) -> None:
         try:
             from smartcard.Exceptions import NoCardException
             from smartcard.System import readers
@@ -79,20 +92,48 @@ class ContactReader(Device):
                 detail = "Reader ready · no card"
                 level, message = "WARN", f"{reader_name} connected, but no card is inserted."
         except Exception as exc:
+            with self._lock:
+                cancelled = generation != self._generation
+            if cancelled:
+                return
             self._set_status(STATUS_ERROR, str(exc))
-            self._log("ERROR", f"Could not open {reader_name}: {exc}")
+            # Auto-retries must not flood the log: report a message once.
+            if str(exc) != self._last_error:
+                self._last_error = str(exc)
+                self._log("ERROR", f"Could not open {reader_name}: {exc}")
             return
 
+        old_connection = None
         with self._lock:
-            self._reader_name = reader_name
-            self._connection = connection
+            if generation != self._generation:
+                cancelled = True
+            else:
+                cancelled = False
+                old_connection, self._connection = self._connection, connection
+                self._reader_name = reader_name
+                self._last_error = ""
+                self._io_error = ""
+        if cancelled:
+            if connection is not None:
+                try:
+                    connection.disconnect()
+                except Exception:
+                    pass
+            return
+        if old_connection is not None and old_connection is not connection:
+            try:
+                old_connection.disconnect()
+            except Exception:
+                pass
         self._set_status(STATUS_CONNECTED, detail)
         self._log(level, message)
 
     def disconnect(self) -> None:
         self.set_desired(False)
         with self._lock:
+            self._generation += 1  # cancel any in-flight connect thread
             connection, self._connection = self._connection, None
+            self._io_error = ""
         if connection is not None:
             try:
                 connection.disconnect()
@@ -105,6 +146,7 @@ class ContactReader(Device):
         """Close a dead card connection; auto-reconnect may open it again."""
         with self._lock:
             connection, self._connection = self._connection, None
+            self._io_error = ""
         if connection is not None:
             try:
                 connection.disconnect()
@@ -114,12 +156,20 @@ class ContactReader(Device):
 
     # ── Card access used by the testing page ─────────────────────────────
     def get_atr(self) -> str | None:
-        """The seated card's ATR as hex, or None when no card is connected."""
+        """The seated card's ATR as hex, or None when no card is connected.
+
+        ``io_error`` distinguishes a failed card access (card removed /
+        communication error) from the normal no-card state.
+        """
         with self._lock:
             connection = self._connection
         if connection is None:
+            self._io_error = ""
             return None
         try:
-            return " ".join(f"{byte:02X}" for byte in connection.getATR())
-        except Exception:
+            atr = " ".join(f"{byte:02X}" for byte in connection.getATR())
+        except Exception as exc:
+            self._io_error = f"Contact reader communication failed: {exc}"
             return None
+        self._io_error = ""
+        return atr

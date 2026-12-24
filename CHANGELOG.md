@@ -11,6 +11,39 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.007] - 2026-12-24
+
+### Fixed
+
+- **Automatic reconnect after a lost PLC/NFC link:** a detected lost link
+  now reports ERROR (retryable) instead of WAITING, which the supervisor
+  skipped forever — PLC and NFC now genuinely reconnect on their own
+  after a lost link while the operator did not disconnect.
+- **NFC TCP framing:** responses are reassembled across TCP chunks using
+  the LENGTH byte with a persistent receive buffer (leftover bytes are
+  kept for the next frame), instead of one raw `recv()` per command.
+- **Socket leaks:** failed PLC/NFC connect attempts now close the
+  half-open socket, and replacing a live PLC client / NFC or contact
+  connection closes the old one.
+- **Stale indications after disconnect/read failure:** poll results that
+  race with a disconnect are discarded; a failed manual-page read locks
+  the outputs until a good read returns, and disconnect clears the
+  output/position indications to unknown.
+- **Contact reader connect race:** DISCONNECT now cancels an in-flight
+  connect (generation guard) so a slow reader open cannot resurrect a
+  disconnected reader; reader enumeration runs off the GUI thread.
+- **Laser print test:** sending runs on a worker thread (never blocks the
+  GUI), targets only the most recently connected laser client, and a
+  restart no longer logs spurious disconnects or leaves a stale accept
+  loop. The listener also retries after a bind ERROR (log de-duplicated).
+- **PLC DISCONNECT no longer freezes the window** while a read is in
+  flight: the client close runs on a worker thread.
+- **Dead links no longer masquerade as “no card”:** NFC/contact command
+  failures record `io_error`; DEVICES TESTING reports them as ERROR rows.
+- **Momentary PLC outputs cannot stick ON:** a failed jog/home/step write
+  queues one safety OFF retry, and a jog held across a lost link is
+  driven OFF on reconnect.
+
 ## [0.9.006] - 2026-12-24
 
 ### Changed
