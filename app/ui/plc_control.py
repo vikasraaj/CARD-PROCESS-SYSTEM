@@ -18,6 +18,11 @@ Station n good bit is R1000 + (n - 1), bad bit is R1100 + (n - 1), so the
 two contiguous banks are R1000-R1011 and R1100-R1111.  The page polls both
 banks every 400 ms while visible and the PLC is connected.  States can
 also be set through ``set_station_state`` / ``reset_stations``.
+
+Below the strip are two enable toggles, polled with the strip and written
+on a worker thread: COLOR SENSE (R1400) and FLIPPER (R1401).  Each button
+shows the real PLC bit (ON/OFF) and toggles it on click; the buttons are
+usable only while the PLC is connected and enable bits are known.
 """
 
 from __future__ import annotations
@@ -29,13 +34,14 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from ..devices import STATUS_CONNECTED, PlcController
 from ..theme import set_class, set_flag
-from .widgets import Card, SectionLabel
+from .widgets import Card, SectionLabel, button
 
 #: Transport stations in machine flow order: infeed first, rejection last.
 #: The machine physically runs RIGHT to LEFT, so the strip is drawn in
@@ -65,6 +71,15 @@ STATION_STATES = (STATION_IDLE, STATION_GOOD, STATION_BAD)
 STATION_COUNT = len(STATIONS)
 GOOD_BASE_DEVICE = "R1000"
 BAD_BASE_DEVICE = "R1100"
+
+#: Enable toggle bits: COLOR SENSE = R1400, FLIPPER = R1401 (consecutive).
+COLOR_SENSE_DEVICE = "R1400"
+FLIPPER_DEVICE = "R1401"
+ENABLE_BASE_DEVICE = COLOR_SENSE_DEVICE
+ENABLES: tuple[tuple[str, str], ...] = (
+    ("COLOR SENSE", COLOR_SENSE_DEVICE),
+    ("FLIPPER", FLIPPER_DEVICE),
+)
 POLL_INTERVAL_MS = 400
 FLASH_INTERVAL_MS = 450
 
@@ -152,7 +167,8 @@ class PlcControlPage(QWidget):
     """Compact station-strip view of the machine transport."""
 
     log_message = pyqtSignal(str, str)
-    _bits_ready = pyqtSignal(object)  # (good_bits, bad_bits) | error text
+    _bits_ready = pyqtSignal(object)  # (good_bits, bad_bits, enable_bits) | error text
+    _write_done = pyqtSignal(str, bool, bool, str)  # device, value, ok, error
 
     def __init__(self, plc: PlcController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -160,8 +176,16 @@ class PlcControlPage(QWidget):
         self._stations: list[Station] = []
         self._busy = False
         self._last_error = ""
+        self._enable_buttons: dict[str, QPushButton] = {}
+        self._enable_state: dict[str, bool] = {}
+        self._enables_known = False
+        self._enable_dirty: set[str] = set()
+        self._enable_pending: list[tuple[str, bool]] = []
+        self._enable_writer_lock = threading.Lock()
+        self._enable_writer_alive = False
 
         self._bits_ready.connect(self._on_bits)
+        self._write_done.connect(self._on_write_done)
         plc.status_changed.connect(self._on_plc_status)
 
         self._timer = QTimer(self)
@@ -236,6 +260,31 @@ class PlcControlPage(QWidget):
         panel_layout.addLayout(legend_row)
 
         root.addWidget(panel)
+
+        # Enable toggles: COLOR SENSE (R1400) and FLIPPER (R1401).
+        enable_panel = Card("Panel")
+        enable_layout = QVBoxLayout(enable_panel)
+        enable_layout.setContentsMargins(12, 10, 12, 10)
+        enable_layout.setSpacing(8)
+
+        enable_title = QLabel("ENABLES")
+        set_class(enable_title, "PanelTitle")
+        enable_layout.addWidget(enable_title)
+
+        enable_row = QHBoxLayout()
+        enable_row.setSpacing(12)
+        for label, device in ENABLES:
+            btn = button(f"{label} · OFF", "ManualButton")
+            btn.setCheckable(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(
+                lambda _checked=False, d=device: self._on_enable_clicked(d)
+            )
+            self._enable_buttons[device] = btn
+            self._enable_state[device] = False
+            enable_row.addWidget(btn, stretch=1)
+        enable_layout.addLayout(enable_row)
+        root.addWidget(enable_panel)
         root.addStretch(1)
 
     # ── Polling (live station good/bad bits from the PLC) ───────────────
@@ -251,10 +300,11 @@ class PlcControlPage(QWidget):
         try:
             good = self._plc.read_bits(GOOD_BASE_DEVICE, STATION_COUNT)
             bad = self._plc.read_bits(BAD_BASE_DEVICE, STATION_COUNT)
+            enables = self._plc.read_bits(ENABLE_BASE_DEVICE, len(ENABLES))
         except Exception as exc:
             self._bits_ready.emit(str(exc))
             return
-        self._bits_ready.emit((good, bad))
+        self._bits_ready.emit((good, bad, enables))
 
     def _on_bits(self, payload: object) -> None:
         self._busy = False
@@ -265,12 +315,16 @@ class PlcControlPage(QWidget):
                     "ERROR", f"PLC control read failed: {payload}"
                 )
             self.reset_stations()
+            self._enables_known = False
+            self._update_enable_enabled()
             return
         self._last_error = ""
         if self._plc.status != STATUS_CONNECTED:
             self.reset_stations()
+            self._enables_known = False
+            self._update_enable_enabled()
             return
-        good, bad = payload
+        good, bad = payload[:2]
         for index in range(STATION_COUNT):
             if bad[index]:
                 state = STATION_BAD
@@ -279,10 +333,85 @@ class PlcControlPage(QWidget):
             else:
                 state = STATION_IDLE
             self._stations[index].set_state(state)
+        if len(payload) > 2:
+            self._enables_known = True
+            for (label, device), on in zip(ENABLES, payload[2]):
+                self._enable_state[device] = bool(on)
+                if device not in self._enable_dirty:
+                    self._apply_enable_state(device, bool(on))
+            self._update_enable_enabled()
+
+    # ── Enable toggles (COLOR SENSE / FLIPPER) ───────────────────────────
+    def _enable_label(self, device: str) -> str:
+        return next(label for label, d in ENABLES if d == device)
+
+    def _apply_enable_state(self, device: str, on: bool) -> None:
+        btn = self._enable_buttons[device]
+        btn.blockSignals(True)
+        btn.setChecked(on)
+        btn.blockSignals(False)
+        btn.setText(f"{self._enable_label(device)} · {'ON' if on else 'OFF'}")
+
+    def _update_enable_enabled(self) -> None:
+        enabled = self._plc.status == STATUS_CONNECTED and self._enables_known
+        for btn in self._enable_buttons.values():
+            btn.setEnabled(enabled)
+
+    def _on_enable_clicked(self, device: str) -> None:
+        btn = self._enable_buttons[device]
+        on = btn.isChecked()
+        if self._plc.status != STATUS_CONNECTED or not self._enables_known:
+            self._apply_enable_state(device, self._enable_state.get(device, False))
+            return
+        # Optimistic text; the poll (or a failed-write revert) corrects it.
+        btn.setText(f"{self._enable_label(device)} · {'ON' if on else 'OFF'}")
+        self._queue_enable(device, on)
+
+    def _queue_enable(self, device: str, on: bool) -> None:
+        self._enable_dirty.add(device)
+        with self._enable_writer_lock:
+            self._enable_pending.append((device, on))
+            if not self._enable_writer_alive:
+                self._enable_writer_alive = True
+                threading.Thread(target=self._enable_write_loop, daemon=True).start()
+
+    def _enable_write_loop(self) -> None:
+        """Apply queued enable writes in order, one at a time (worker)."""
+        while True:
+            with self._enable_writer_lock:
+                if not self._enable_pending:
+                    self._enable_writer_alive = False
+                    return
+                device, on = self._enable_pending.pop(0)
+            try:
+                self._plc.write_device(device, on)
+            except Exception as exc:
+                self._write_done.emit(device, on, False, str(exc))
+            else:
+                self._write_done.emit(device, on, True, "")
+
+    def _on_write_done(self, device: str, on: bool, ok: bool, error: str) -> None:
+        with self._enable_writer_lock:
+            still_pending = any(d == device for d, _ in self._enable_pending)
+        if not still_pending:
+            self._enable_dirty.discard(device)
+        if ok:
+            self._enable_state[device] = on
+            return
+        self.log_message.emit(
+            "ERROR",
+            f"PLC write failed ({self._enable_label(device)}): {error}",
+        )
+        # Revert to the last state the PLC actually reported.
+        self._apply_enable_state(device, self._enable_state.get(device, False))
 
     def _on_plc_status(self, name: str, status: str, detail: str) -> None:
         if status != STATUS_CONNECTED:
             self.reset_stations()
+            self._enables_known = False
+            for device in self._enable_buttons:
+                self._apply_enable_state(device, False)
+        self._update_enable_enabled()
 
     # ── Public API (manual/override state setting) ────────────────────────
     def set_station_state(self, index: int, state: str) -> None:

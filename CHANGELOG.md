@@ -11,6 +11,17 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.011] - 2026-12-25
+
+### Added
+
+- **PLC CONTROL enable toggles:** two buttons under the station strip —
+  **COLOR SENSE** (`R1400`) and **FLIPPER** (`R1401`). Their ON/OFF state
+  follows the live PLC bits (polled with the station banks every
+  400 ms), clicking toggles the bit via the ordered worker-thread write
+  queue, failed writes revert to the last PLC state and log, and the
+  buttons lock while disconnected or enable bits are unread.
+
 ## [0.9.010] - 2026-12-25
 
 ### Fixed

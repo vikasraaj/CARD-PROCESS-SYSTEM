@@ -479,6 +479,14 @@ QPushButton[class="ManualButton"]:disabled {
     background: $disabled_bg;
 }
 
+/* Larger enable toggles on the PLC CONTROL page (inside a Panel card). */
+QFrame[class="Panel"] QPushButton[class="ManualButton"] {
+    font-size: 14px;
+    font-weight: 800;
+    padding: 8px 6px;
+    min-height: 32px;
+}
+
 /* ── PLC control station strip ────────────────────────────────────────── */
 
 QFrame[class="StationStrip"] {

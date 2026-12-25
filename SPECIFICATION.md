@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.010 · Platform: Windows · Status: first window implemented
+Version: 0.9.011 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -345,6 +345,20 @@ REJECTION BUFFER.
 
 States can also be set through `PlcControlPage.set_station_state(index,
 state)` and `reset_stations()` for manual/test overrides.
+
+Below the strip, an **ENABLES** panel has two toggle buttons, polled with
+the strip every 400 ms and written on a worker thread (newest write per
+bit wins; a write in flight is not overwritten by a poll, and a failed
+write reverts the button to the last PLC-reported state):
+
+| Button | PLC device | Behaviour |
+|---|---|---|
+| COLOR SENSE · ON/OFF | `R1400` | Toggle writes the bit ON/OFF |
+| FLIPPER · ON/OFF | `R1401` | Toggle writes the bit ON/OFF |
+
+Button text/state always follows the real PLC bits. The buttons are
+enabled only while the PLC is connected and enable bits have been read;
+on disconnect or a failed read they lock.
 
 ### 5.6 Placeholder pages
 
