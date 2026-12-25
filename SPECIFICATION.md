@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.011 · Platform: Windows · Status: first window implemented
+Version: 0.9.012 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -353,8 +353,8 @@ write reverts the button to the last PLC-reported state):
 
 | Button | PLC device | Behaviour |
 |---|---|---|
-| COLOR SENSE · ON/OFF | `R1400` | Toggle writes the bit ON/OFF |
-| FLIPPER · ON/OFF | `R1401` | Toggle writes the bit ON/OFF |
+| COLOR SENSE · ON/OFF | `LR100` | Toggle writes the bit ON/OFF |
+| FLIPPER · ON/OFF | `LR101` | Toggle writes the bit ON/OFF |
 
 Button text/state always follows the real PLC bits. The buttons are
 enabled only while the PLC is connected and enable bits have been read;

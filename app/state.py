@@ -14,7 +14,7 @@ APP_NAME = "CARD PROCESS SYSTEM"
 #: Application version in VX.X.XXX form (MAJOR.MINOR.REVISION, revision is
 #: always three zero-padded digits).  This is the single source of truth for
 #: the window title, startup log and release documentation.
-APP_VERSION = "0.9.011"
+APP_VERSION = "0.9.012"
 
 #: The five working modes, in the order shown on the Devices & Modes page.
 MODES: tuple[str, ...] = (

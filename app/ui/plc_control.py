@@ -20,7 +20,7 @@ banks every 400 ms while visible and the PLC is connected.  States can
 also be set through ``set_station_state`` / ``reset_stations``.
 
 Below the strip are two enable toggles, polled with the strip and written
-on a worker thread: COLOR SENSE (R1400) and FLIPPER (R1401).  Each button
+on a worker thread: COLOR SENSE (LR100) and FLIPPER (LR101).  Each button
 shows the real PLC bit (ON/OFF) and toggles it on click; the buttons are
 usable only while the PLC is connected and enable bits are known.
 """
@@ -72,9 +72,9 @@ STATION_COUNT = len(STATIONS)
 GOOD_BASE_DEVICE = "R1000"
 BAD_BASE_DEVICE = "R1100"
 
-#: Enable toggle bits: COLOR SENSE = R1400, FLIPPER = R1401 (consecutive).
-COLOR_SENSE_DEVICE = "R1400"
-FLIPPER_DEVICE = "R1401"
+#: Enable toggle bits: COLOR SENSE = LR100, FLIPPER = LR101 (consecutive).
+COLOR_SENSE_DEVICE = "LR100"
+FLIPPER_DEVICE = "LR101"
 ENABLE_BASE_DEVICE = COLOR_SENSE_DEVICE
 ENABLES: tuple[tuple[str, str], ...] = (
     ("COLOR SENSE", COLOR_SENSE_DEVICE),
@@ -261,7 +261,7 @@ class PlcControlPage(QWidget):
 
         root.addWidget(panel)
 
-        # Enable toggles: COLOR SENSE (R1400) and FLIPPER (R1401).
+        # Enable toggles: COLOR SENSE (LR100) and FLIPPER (LR101).
         enable_panel = Card("Panel")
         enable_layout = QVBoxLayout(enable_panel)
         enable_layout.setContentsMargins(12, 10, 12, 10)

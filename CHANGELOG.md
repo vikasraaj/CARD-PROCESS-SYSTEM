@@ -11,6 +11,14 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.012] - 2026-12-25
+
+### Changed
+
+- **PLC CONTROL enable addresses:** COLOR SENSE toggle now reads/writes
+  `LR100` and FLIPPER toggle now reads/writes `LR101` (previously
+  `R1400` / `R1401` in v0.9.011). All other behaviour unchanged.
+
 ## [0.9.011] - 2026-12-25
 
 ### Added
