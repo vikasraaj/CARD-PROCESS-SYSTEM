@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.012 · Platform: Windows · Status: first window implemented
+Version: 0.9.013 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -53,16 +53,17 @@ software must dial. Only the port matters.
 | IN 17–32 | `R33000`–`R33015` | Input 17–32 |
 | OUT 1–16 | `R30100`–`R30115` | Output 1–16 |
 | OUT 17–32 | `R33100`–`R33115` | Output 17–32 |
+| Mode lamp 0 | `LR0` | TRANSPORT ONLY MODE |
 | Mode lamp 1 | `LR1` | CONTACT MODE ONLY |
 | Mode lamp 2 | `LR2` | NFC MODE ONLY |
 | Mode lamp 3 | `LR3` | LASER MODE ONLY |
 | Mode lamp 4 | `LR4` | CONTACT + LASER MODE |
 | Mode lamp 5 | `LR5` | NFC + LASER MODE |
 
-Mode lamps are one-hot: the selected mode's lamp is ON, the other four are
+Mode lamps are one-hot: the selected mode's lamp is ON, the other five are
 OFF. They are written when the operator changes the mode. The PLC is the
 source of truth when the software opens / the PLC connects: the software
-reads `LR1`-`LR5` and adopts that mode, and keeps tracking the lamps online
+reads `LR0`-`LR5` and adopts that mode, and keeps tracking the lamps online
 every 400 ms so changes made on the PLC side update the UI and state.
 
 ### 3.3 IO point names
@@ -149,6 +150,7 @@ SPEED is a 0–9999 setting shared through the application state.
 
 | Mode | Measurement devices |
 |---|---|
+| TRANSPORT ONLY MODE | — (transport only) |
 | CONTACT MODE ONLY | Contact reader |
 | NFC MODE ONLY | NFC reader |
 | LASER MODE ONLY | Laser |
@@ -157,7 +159,7 @@ SPEED is a 0–9999 setting shared through the application state.
 
 Exactly one mode is selected at a time. The default CONTACT + LASER MODE is
 only used until the PLC is reached; whenever the software opens and connects
-to the PLC, the active mode is read from `LR1`-`LR5` and used instead.
+to the PLC, the active mode is read from `LR0`-`LR5` and used instead.
 
 ### 4.4 Colour language
 
@@ -441,7 +443,7 @@ operator's request in v0.9.009.)
   an explicit DISCONNECT stops it.
 - **CONTACT READER** connects itself as soon as a PC/SC reader is detected.
 - **PLC CONTROLLER** connects at launch (default address) so the working
-  mode can always be read from `LR1`-`LR5`, and reconnects after a lost link
+  mode can always be read from `LR0`-`LR5`, and reconnects after a lost link
   while the operator did not disconnect it. A lost link is reported as
   ERROR ("Connection lost — reconnecting…"), never WAITING, so the
   supervisor retries it. PLC DISCONNECT closes the client on a worker
@@ -456,7 +458,7 @@ operator's request in v0.9.009.)
   to the most recently connected client; a bind ERROR is retried quietly
   (de-duplicated log) once the port frees up.
 - Manual DISCONNECT always wins: it disarms the automatic retry.
-- **Working mode tracking:** reading `LR1`-`LR5` runs on worker threads,
+- **Working mode tracking:** reading `LR0`-`LR5` runs on worker threads,
   never on the GUI thread. Polling pauses while a mode write is in flight;
   a failed write re-reads the real PLC state. Invalid (not one-hot) lamp
   states are logged and leave the current mode unchanged.

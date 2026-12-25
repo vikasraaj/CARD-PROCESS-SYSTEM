@@ -45,6 +45,7 @@ from .widgets import (
 
 #: Line-broken labels for the mode buttons (as in the sketch).
 MODE_LABELS = {
+    "TRANSPORT ONLY MODE": "TRANSPORT\nONLY MODE",
     "CONTACT MODE ONLY": "CONTACT\nMODE ONLY",
     "NFC MODE ONLY": "NFC\nMODE ONLY",
     "LASER MODE ONLY": "LASER\nMODE ONLY",

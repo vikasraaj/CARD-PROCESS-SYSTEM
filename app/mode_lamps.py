@@ -1,7 +1,8 @@
-"""Drive and track the mode indicator lamps (LR1-LR5) on the PLC.
+"""Drive and track the mode indicator lamps (LR0-LR5) on the PLC.
 
-The five working modes are one-hot on the link relays LR1-LR5:
+The six working modes are one-hot on the link relays LR0-LR5:
 
+    TRANSPORT ONLY MODE   -> LR0
     CONTACT MODE ONLY     -> LR1
     NFC MODE ONLY         -> LR2
     LASER MODE ONLY       -> LR3
@@ -30,8 +31,9 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from .devices import STATUS_CONNECTED, PlcController
 from .state import AppState
 
-#: Working mode -> the lamp that is ON in that mode.
+#: Working mode -> the lamp that is ON in that mode (in lamp order LR0-LR5).
 MODE_LAMPS: dict[str, str] = {
+    "TRANSPORT ONLY MODE": "LR0",
     "CONTACT MODE ONLY": "LR1",
     "NFC MODE ONLY": "LR2",
     "LASER MODE ONLY": "LR3",
@@ -40,8 +42,8 @@ MODE_LAMPS: dict[str, str] = {
 }
 
 #: First lamp and how many consecutive lamps are read/written in one command.
-FIRST_LAMP = "LR1"
-LAMP_COUNT = 5
+FIRST_LAMP = "LR0"
+LAMP_COUNT = 6
 
 #: Online mode tracking interval while the PLC is connected (milliseconds).
 POLL_INTERVAL_MS = 400
@@ -50,13 +52,13 @@ _MODE_BY_LAMP = {lamp: mode for mode, lamp in MODE_LAMPS.items()}
 
 
 def mode_lamp_values(mode: str) -> tuple[bool, ...]:
-    """One-hot LR1-LR5 values for *mode* (all OFF for an unknown mode)."""
+    """One-hot LR0-LR5 values for *mode* (all OFF for an unknown mode)."""
     active = MODE_LAMPS.get(mode)
     return tuple(lamp == active for lamp in MODE_LAMPS.values())
 
 
 def decode_mode(lamps: Sequence[bool]) -> str | None:
-    """Return the mode when *lamps* (LR1-LR5) are exactly one-hot, else None."""
+    """Return the mode when *lamps* (LR0-LR5) are exactly one-hot, else None."""
     values = tuple(bool(value) for value in lamps)
     if len(values) != LAMP_COUNT:
         return None
@@ -177,7 +179,7 @@ class ModeLampController(QObject):
         if mode is None:
             state_text = "".join("1" if value else "0" for value in lamps)
             message = (
-                "PLC mode lamps LR1-LR5 are not one-hot "
+                "PLC mode lamps LR0-LR5 are not one-hot "
                 f"({state_text}); mode not changed."
             )
             if message != self._last_error:

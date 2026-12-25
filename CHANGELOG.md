@@ -11,6 +11,17 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.013] - 2026-12-25
+
+### Added
+
+- **TRANSPORT ONLY MODE** in the Modes window, with the same behaviour
+  as the other working modes: its lamp is `LR0`, the six lamps `LR0`-`LR5`
+  are one-hot, written on a worker thread when the operator selects a
+  mode and tracked online every 400 ms (adopted from the PLC on connect).
+  It is the first of the six mode buttons; the default mode until the PLC
+  is reached remains CONTACT + LASER MODE.
+
 ## [0.9.012] - 2026-12-25
 
 ### Changed

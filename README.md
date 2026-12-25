@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.012** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.013** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -131,7 +131,7 @@ app/
 
 Connections are automatic: the laser listener starts with the app, the
 contact reader attaches itself when detected, the PLC connects at launch to
-read the working mode (from `LR1`-`LR5`, tracked online every 400 ms), and
+read the working mode (from `LR0`-`LR5`, tracked online every 400 ms), and
 the PLC / NFC reader reconnect after a lost link unless you disconnect them.
 
 ## Testing page
