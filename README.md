@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.009** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.010** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 

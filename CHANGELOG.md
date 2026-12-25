@@ -11,6 +11,21 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.010] - 2026-12-25
+
+### Fixed
+
+- **UI overlap on smaller/scaled displays:** the PLC INPUT & OUTPUT,
+  PLC MANUAL CONTROL and PLC CONTROL pages are now wrapped in scroll
+  areas (`_scrollable` in `app/ui/main_window.py`). When the window or
+  the display's logical area (e.g. a scaled 1366×768 screen) is smaller
+  than a page's minimum size, the page keeps its minimum size and
+  scrolls instead of being squeezed until widgets overlap or clip.
+  At 1366×768 everything still fits with no scrollbars. (DEVICES &
+  MODES and DEVICES TESTING already scroll internally.)
+- PLC IO tiles use slightly tighter margins/spacing so that page also
+  fits 1366×768 without a horizontal scrollbar.
+
 ## [0.9.009] - 2026-12-25
 
 ### Changed

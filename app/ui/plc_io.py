@@ -123,7 +123,7 @@ class IoTile(QFrame):
         self.setToolTip(f"{label} · {name}")
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 5, 6, 5)
+        layout.setContentsMargins(4, 5, 4, 5)
         layout.setSpacing(6)
 
         self._lamp = QLabel()
@@ -174,7 +174,7 @@ class IoBank(QWidget):
 
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(6)
+        grid.setSpacing(5)
 
         self._tiles: list[IoTile] = []
         for index in range(IO_COUNT):

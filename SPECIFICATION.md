@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.009 · Platform: Windows · Status: first window implemented
+Version: 0.9.010 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -125,7 +125,12 @@ each indicator tile.
 4. **LOGS** — shared log panel, visible on every tab
 
 The window opens maximised and is designed to fit 1366×768 without
-clipping.
+clipping. On a smaller logical area (smaller window, or a scaled display
+such as 150% on a 1366×768 panel) the PLC INPUT & OUTPUT, PLC MANUAL
+CONTROL and PLC CONTROL pages scroll instead of shrinking: they are
+wrapped in scroll areas in the main window, keep their minimum size, and
+show scrollbars as needed, so controls never overlap or clip. DEVICES &
+MODES and DEVICES TESTING already scroll internally.
 
 ### 4.2 Machine states and toolbar
 

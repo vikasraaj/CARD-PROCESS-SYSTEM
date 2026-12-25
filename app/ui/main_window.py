@@ -7,9 +7,12 @@ pages and widgets stay unaware of each other.
 
 from __future__ import annotations
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication,
+    QFrame,
     QMainWindow,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -52,6 +55,24 @@ TAB_TITLES = [
     "CONTROLS",
     "PRODUCTION",
 ]
+
+
+def _scrollable(page: QWidget) -> QScrollArea:
+    """Wrap a page so it scrolls instead of being squeezed.
+
+    On a smaller screen (or a scaled display, where the logical area is
+    smaller than the physical one) a page whose minimum size exceeds the
+    viewport would otherwise be shrunk below its fonts/controls and the
+    widgets overlap or clip. Inside a scroll area the page keeps its
+    minimum size and scrolls in both directions.
+    """
+    scroll = QScrollArea()
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    scroll.setWidget(page)
+    return scroll
 
 
 class MainWindow(QMainWindow):
@@ -108,11 +129,11 @@ class MainWindow(QMainWindow):
         )
         self._stack.addWidget(self._testing_page)
         self._plc_io_page = PlcIoPage(self._plc)
-        self._stack.addWidget(self._plc_io_page)
+        self._stack.addWidget(_scrollable(self._plc_io_page))
         self._plc_manual_page = PlcManualPage(self._plc)
-        self._stack.addWidget(self._plc_manual_page)
+        self._stack.addWidget(_scrollable(self._plc_manual_page))
         self._plc_control_page = PlcControlPage(self._plc)
-        self._stack.addWidget(self._plc_control_page)
+        self._stack.addWidget(_scrollable(self._plc_control_page))
         for title in TAB_TITLES[5:]:
             self._stack.addWidget(PlaceholderPage(title))
         root.addWidget(self._stack, stretch=1)
