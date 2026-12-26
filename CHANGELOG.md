@@ -11,6 +11,20 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.018] - 2026-12-27
+
+### Added
+
+- **PLC initialize handshake** (`app/initialize.py`): clicking
+  INITIALIZE sends `B02` to the PLC once (worker thread; nothing sent
+  while already initialized, while a send is in flight, or while the
+  PLC is disconnected). `R300` is polled every 400 ms while connected:
+  ON shows the toolbar button as green **INITIALIZED** and blocks
+  re-sends; OFF — including emergency/power-cut release of `R300` —
+  shows red **INITIALIZE** again. Green comes only from the `R300` poll,
+  never from the click or a successful write. Read/write failures log
+  (de-duplicated) and fail safe to not-initialized.
+
 ## [0.9.017] - 2026-12-27
 
 ### Added

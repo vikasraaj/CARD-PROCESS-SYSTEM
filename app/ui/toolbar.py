@@ -24,7 +24,7 @@ from ..state import (
     MACHINE_READY,
     MACHINE_RUNNING,
 )
-from ..theme import set_class
+from ..theme import set_class, set_flag
 from .widgets import button
 
 #: Which toolbar buttons are enabled in each machine state.
@@ -48,6 +48,8 @@ class Toolbar(QFrame):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self._machine_state = MACHINE_IDLE
+        self._initialized = False
         set_class(self, "Toolbar")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 8)
@@ -55,7 +57,7 @@ class Toolbar(QFrame):
 
         self._buttons: dict[str, QPushButton] = {}
         specs = [
-            ("initialize", "INITIALIZE", self.initialize_requested, "info"),
+            ("initialize", "INITIALIZE", self.initialize_requested, "danger"),
             ("start", "START", self.start_requested, "start"),
             ("pause", "PAUSE", self.pause_requested, None),
             ("final", "FINAL", self.final_requested, None),
@@ -100,6 +102,26 @@ class Toolbar(QFrame):
         return self._speed_input.value()
 
     def apply_state(self, machine_state: str) -> None:
+        self._machine_state = machine_state
         enabled = _ENABLED.get(machine_state, set())
         for key, btn in self._buttons.items():
             btn.setEnabled(key in enabled)
+        self._refresh_initialize_button()
+
+    def set_initialized(self, initialized: bool) -> None:
+        """Reflect the PLC initialized bit R300 on the INITIALIZE button.
+
+        INITIALIZED + green while R300 is ON; INITIALIZE + red while it
+        is OFF (including after an emergency/power drop of R300).
+        """
+        self._initialized = initialized
+        self._refresh_initialize_button()
+
+    def _refresh_initialize_button(self) -> None:
+        btn = self._buttons["initialize"]
+        btn.setText("INITIALIZED" if self._initialized else "INITIALIZE")
+        set_flag(btn, "tone", "start" if self._initialized else "danger")
+        # Green INITIALIZED stays visible/enabled in every machine state;
+        # clicks while initialized simply send nothing (see MainWindow).
+        if self._initialized:
+            btn.setEnabled(True)
