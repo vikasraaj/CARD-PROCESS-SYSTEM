@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.014 · Platform: Windows · Status: first window implemented
+Version: 0.9.023 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -56,6 +56,15 @@ software must dial. Only the port matters.
 | Mode lamp 0 | `LR0` | TRANSPORT ONLY MODE |
 | PLC errors 1-16 | `R2000`-`R2015` | Error bits, polled every 20 ms (see §6) |
 | PLC errors 17-32 | `R2100`-`R2115` | Error bits, polled every 20 ms (see §6) |
+| PLC busy bits | `R1200`-`R1208` | FEEDER/DOUBLE/COLOR/ATR/FLIP/ATS/LASER/OUTFEEDER/CENTERING BUSY — defined in `app/plc_busy.py`, silent/not used yet (future work) |
+| PLC ready bits | `R1500`-`R1503` | ATR READY / ATS READ / LASER READY / LASER TRIGGER READY - defined in `app/plc_ready.py`, silent/not used yet (future work) |
+| PLC result bits | `R1507`-`R1512` | ATR/ATS/LASER RESULT GOOD/BAD - CPS will set these on completion (future work); defined in `app/plc_results.py`, silent/not used yet |
+| Initialize send | `B02` | Written ON when INITIALIZE is clicked while not initialized |
+| Initialized | `R300` | PLC bit ON while initialized; polled every 400 ms |
+| Run send | `B03` | START sets ON, PAUSE sets OFF (only when initialized / running) |
+| Running | `R400` | PLC bit ON while running; polled every 400 ms |
+| Pause flag | `B01` | Reserved pause-flag bit (`PAUSE_FLAG_DEVICE` in `app/run_control.py`); silent/not used yet (future work) |
+| Speed pulse | `R1000` | Rising edges counted while running for the cards/hour average (see §4.2) |
 | Mode lamp 1 | `LR1` | CONTACT MODE ONLY |
 | Mode lamp 2 | `LR2` | NFC MODE ONLY |
 | Mode lamp 3 | `LR3` | LASER MODE ONLY |
@@ -145,8 +154,36 @@ MODES and DEVICES TESTING already scroll internally.
 | PAUSED | START, FINAL, RESET |
 | FINISHED | INITIALIZE, RESET |
 
-INITIALIZE connects every configured device and moves the machine to READY.
-SPEED is a 0–9999 setting shared through the application state.
+INITIALIZE connects every configured device, moves the machine to READY,
+and sends the start bit `B02` to the PLC (once per request, on a worker
+thread — and only while not initialized and the PLC is connected).
+The machine is initialized only when the PLC bit `R300` is ON, polled
+every 400 ms: the button then reads **INITIALIZED** in green and further
+clicks send nothing. While `R300` is OFF (including after an emergency
+stop or power cut drops it) the button reads **INITIALIZE** in red and
+can be clicked again. The UI never latches initialized optimistically —
+a successful `B02` write alone does not turn the button green.
+
+START is clickable only while the machine is initialized (`R300` ON) and
+not running (READY/PAUSED). Clicking it sends `B03` ON to the PLC once
+(worker thread; nothing sent while uninitialized, already running, a
+send is in flight, or disconnected). The machine is **running** only
+when `R400` is ON, polled every 400 ms — the machine state follows that
+bit, never the click. PAUSE uses the same `B03` bit (sets it OFF) and is
+clickable only while running; when `R400` drops, the machine is PAUSED,
+PAUSE locks again and START (if still initialized) unlocks.
+SPEED shows the measured machine speed in **cards/hour** (0-9999,
+shared through the application state). It is measured automatically
+while the machine is running — there is no measure button: while
+`R400` is ON, `R1000` is polled every 20 ms on a worker thread, rising
+edges are timestamped, and SPEED is their trailing 10-second average
+(edges × 3600 / 10 s). While not running the speed reads 0 and `R1000`
+is not polled. If the machine state is IDLE the speed is always zero:
+entering IDLE clears the window and stops polling even if `R400` still
+signals running, until the machine leaves IDLE again. A read failure
+clears the window (fail-safe 0,
+de-duplicated log). Pulses shorter than the poll interval may be missed
+on a slow link — the result is the window average.
 
 ### 4.3 Working modes
 
@@ -535,6 +572,12 @@ app/
   resources.py      bundled-asset paths for source and EXE runs
   apdu.py           APDU manager, script parser, script runner
   plc_errors.py     20 ms polling of PLC error bits R2000-R2015 / R2100-R2115
+  plc_busy.py       PLC busy-bit definitions R1200-R1208 (silent, future use)
+  plc_ready.py      PLC ready-bit definitions R1500-R1503 (silent, future use)
+  plc_results.py    PLC result-bit definitions R1507-R1512 (silent, future use)
+  initialize.py     INITIALIZE handshake: send B02, poll R300 every 400 ms
+  run_control.py    START/PAUSE handshake: send B03, poll R400 every 400 ms
+  speed_measure.py  machine speed while running: R1000 edges -> cards/hour average
   devices/          hardware layer: Device abstraction + one module per device
   extended_atr/     vendored Identiv SCR3310 V2 library (future ATR work; see §6)
   plc/              Keyence KV Host Link client library (`.F` / `.DF` float formats)

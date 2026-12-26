@@ -11,6 +11,106 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.023] - 2026-12-27
+
+### Changed
+
+- **IDLE means zero speed:** entering the IDLE machine state clears the
+  speed window, reads 0 cards/hour and stops `R1000` polling even if
+  `R400` still signals running; measuring resumes (clean baseline) only
+  after leaving IDLE.
+
+## [0.9.022] - 2026-12-27
+
+### Changed
+
+- **Speed is measured while running, in cards/hour; MEASURE button
+  removed.** The v0.9.021 measure button and its 10-second triggered
+  window (pulses/minute) are gone. Now `R1000` rising edges are counted
+  automatically only while the machine is running (`R400` ON), as a
+  trailing 10-second average displayed in SPEED as cards/hour
+  (edges × 3600 / 10 s, clamped to the 0-9999 display). Not running
+  reads 0 and polls nothing.
+
+## [0.9.021] - 2026-12-27
+
+### Added
+
+- **SPEED MEASURE button** (`app/speed_measure.py`): measures average
+  machine speed from rising edges of `R1000` over a 10-second window
+  (polls every 20 ms on a worker thread; the button counts down and is
+  disabled while measuring) and sets the SPEED value to
+  edges × 60 / window. `R1000` is polled only during measurement;
+  read failure/disconnect aborts without changing SPEED, and the first
+  sample is a baseline (no false edge).
+
+## [0.9.020] - 2026-12-27
+
+### Added
+
+- **PAUSE FLAG bit noted** (`B01`, `PAUSE_FLAG_DEVICE` in
+  `app/run_control.py`): defined for future pause-flag work, silent for
+  now — not read, written, polled or shown anywhere.
+
+## [0.9.019] - 2026-12-27
+
+### Added
+
+- **PLC run handshake** (`app/run_control.py`): START is clickable only
+  while the machine is initialized (`R300` ON) and not running; clicking
+  sends `B03` ON once on a worker thread. `R400` is polled every 400 ms
+  and alone drives RUNNING/PAUSED machine state — a successful write
+  never marks running optimistically. PAUSE uses the same `B03` bit
+  (sets it OFF) and is clickable only while running. Guards: no send
+  while uninitialized (START), not running (PAUSE), a send in flight,
+  or disconnected; read failures fail safe to not-running, de-duplicated.
+
+## [0.9.018] - 2026-12-27
+
+### Added
+
+- **PLC initialize handshake** (`app/initialize.py`): clicking
+  INITIALIZE sends `B02` to the PLC once (worker thread; nothing sent
+  while already initialized, while a send is in flight, or while the
+  PLC is disconnected). `R300` is polled every 400 ms while connected:
+  ON shows the toolbar button as green **INITIALIZED** and blocks
+  re-sends; OFF — including emergency/power-cut release of `R300` —
+  shows red **INITIALIZE** again. Green comes only from the `R300` poll,
+  never from the click or a successful write. Read/write failures log
+  (de-duplicated) and fail safe to not-initialized.
+
+## [0.9.017] - 2026-12-27
+
+### Added
+
+- **PLC result bits noted for future work** (`app/plc_results.py`): ATR
+  RESULT GOOD `R1507` / BAD `R1508`, ATS RESULT GOOD `R1509` / BAD
+  `R1510`, LASER RESULT GOOD `R1511` / BAD `R1512` — recorded as
+  `RESULT_BITS` constants only. These are the bits CPS will set on the
+  PLC when it completes a result; for now they are not read or written
+  anywhere, and are bundled into the EXE for that future work.
+
+## [0.9.016] - 2026-12-27
+
+### Added
+
+- **PLC ready bits noted for future use** (`app/plc_ready.py`): ATR READY
+  `R1500`, ATS READ `R1501`, LASER READY `R1502`, LASER TRIGGER READY
+  `R1503` — recorded as `READY_BITS` constants only. Silent for now:
+  not polled, not logged, not shown in the UI, bundled into the EXE for
+  future work.
+
+## [0.9.015] - 2026-12-27
+
+### Added
+
+- **PLC busy bits noted for future use** (`app/plc_busy.py`): FEEDER BUSY
+  `R1200`, DOUBLE BUSY `R1201`, COLOR BUSY `R1202`, ATR BUSY `R1203`,
+  FLIP BUSY `R1204`, ATS BUSY `R1205`, LASER BUSY `R1206`, OUTFEEDER BUSY
+  `R1207`, CENTERING BUSY `R1208` — recorded as `BUSY_BITS` constants
+  only. They are silent for now: not polled, not logged, not shown in
+  the UI, and bundled into the EXE for future ATR/busy work.
+
 ## [0.9.014] - 2026-12-27
 
 ### Added

@@ -34,8 +34,11 @@ from ..devices import (
     PlcController,
 )
 from ..auto_connect import AutoConnector
+from ..initialize import PlcInitializeController
 from ..mode_lamps import ModeLampController
 from ..plc_errors import PlcErrorPoller
+from ..run_control import PlcRunController
+from ..speed_measure import PlcSpeedMeasure
 from ..state import (
     APP_NAME,
     APP_VERSION,
@@ -139,6 +142,9 @@ class MainWindow(QMainWindow):
         self._devices = [self._plc, self._laser, self._nfc, self._contact]
         self._mode_lamps = ModeLampController(self._plc, self._state, self)
         self._error_poller = PlcErrorPoller(self._plc, self)
+        self._initialize = PlcInitializeController(self._plc, self)
+        self._run_control = PlcRunController(self._plc, self._initialize, self)
+        self._speed_measure = PlcSpeedMeasure(self._plc, self._run_control, self._state, self)
 
         self._build()
         self._wire()
@@ -249,6 +255,19 @@ class MainWindow(QMainWindow):
         self._error_poller.error_cleared.connect(self._on_plc_error_cleared)
         self._error_poller.read_failed.connect(
             lambda text: self._logs.add("ERROR", f"PLC error read failed: {text}")
+        )
+        self._initialize.state_changed.connect(self._toolbar.set_initialized)
+        self._initialize.failed.connect(
+            lambda message: self._logs.add("ERROR", message)
+        )
+        self._run_control.running_changed.connect(self._toolbar.set_running)
+        self._run_control.running_changed.connect(self._on_running_changed)
+        self._run_control.failed.connect(
+            lambda message: self._logs.add("ERROR", message)
+        )
+        self._speed_measure.speed_changed.connect(self._toolbar.set_speed_value)
+        self._speed_measure.failed.connect(
+            lambda message: self._logs.add("ERROR", message)
         )
 
         for device in self._devices:
@@ -393,17 +412,55 @@ class MainWindow(QMainWindow):
 
     # ── Toolbar actions ──────────────────────────────────────────────────
     def _on_initialize(self) -> None:
-        self._logs.add("INFO", "INITIALIZE requested — connecting devices.")
+        self._logs.add("INFO", "INITIALIZE requested - connecting devices.")
         self._devices_page.connect_all()
         self._state.set_machine_state(MACHINE_READY)
+        if self._initialize.initialized:
+            # R300 is ON: the machine is already initialized, send nothing.
+            self._logs.add("INFO", "Already initialized - start bit not sent.")
+        elif self._initialize.request_initialize():
+            self._logs.add("INFO", "INITIALIZE start signal sent to PLC.")
+        else:
+            self._logs.add(
+                "WARN",
+                "INITIALIZE start signal not sent (PLC not connected "
+                "or a previous request is still in progress).",
+            )
 
     def _on_start(self) -> None:
-        self._logs.add("INFO", f"START requested. Mode: {self._state.mode}.")
-        self._state.set_machine_state(MACHINE_RUNNING)
+        if not self._initialize.initialized:
+            self._logs.add("WARN", "START ignored - machine is not initialized.")
+            return
+        if self._run_control.request_start():
+            self._logs.add(
+                "INFO", f"START signal sent to PLC. Mode: {self._state.mode}."
+            )
+        else:
+            self._logs.add(
+                "WARN",
+                "START signal not sent (already running, PLC not "
+                "connected, or a previous request is still in progress).",
+            )
 
     def _on_pause(self) -> None:
-        self._logs.add("WARN", "PAUSE requested.")
-        self._state.set_machine_state(MACHINE_PAUSED)
+        if not self._run_control.running:
+            self._logs.add("WARN", "PAUSE ignored - machine is not running.")
+            return
+        if self._run_control.request_pause():
+            self._logs.add("INFO", "PAUSE signal sent to PLC.")
+        else:
+            self._logs.add(
+                "WARN",
+                "PAUSE signal not sent (PLC not connected or a previous "
+                "request is still in progress).",
+            )
+
+    def _on_running_changed(self, running: bool) -> None:
+        """Sync the machine state with the PLC running bit R400."""
+        if running:
+            self._state.set_machine_state(MACHINE_RUNNING)
+        elif self._state.machine_state == MACHINE_RUNNING:
+            self._state.set_machine_state(MACHINE_PAUSED)
 
     def _on_final(self) -> None:
         self._logs.add("INFO", "FINAL requested.")
@@ -421,6 +478,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         self._auto_connector.stop()
         self._error_poller.stop()
+        self._initialize.stop()
+        self._run_control.stop()
+        self._speed_measure.stop()
         self._testing_page.stop()
         for device in self._devices:
             device.disconnect()
