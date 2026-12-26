@@ -144,7 +144,7 @@ class MainWindow(QMainWindow):
         self._error_poller = PlcErrorPoller(self._plc, self)
         self._initialize = PlcInitializeController(self._plc, self)
         self._run_control = PlcRunController(self._plc, self._initialize, self)
-        self._speed_measure = PlcSpeedMeasure(self._plc, self)
+        self._speed_measure = PlcSpeedMeasure(self._plc, self._run_control, self)
 
         self._build()
         self._wire()
@@ -265,10 +265,10 @@ class MainWindow(QMainWindow):
         self._run_control.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
-        self._toolbar.measure_requested.connect(self._on_measure_speed)
-        self._speed_measure.progress.connect(self._toolbar.set_measuring)
-        self._speed_measure.finished.connect(self._on_speed_measured)
-        self._speed_measure.failed.connect(self._on_speed_measure_failed)
+        self._speed_measure.speed_changed.connect(self._toolbar.set_speed_value)
+        self._speed_measure.failed.connect(
+            lambda message: self._logs.add("ERROR", message)
+        )
 
         for device in self._devices:
             device.logged.connect(self._logs.add)
@@ -454,31 +454,6 @@ class MainWindow(QMainWindow):
                 "PAUSE signal not sent (PLC not connected or a previous "
                 "request is still in progress).",
             )
-
-    def _on_measure_speed(self) -> None:
-        if self._speed_measure.start():
-            self._logs.add(
-                "INFO", "Measuring machine speed over 10 seconds (pulse bit)..."
-            )
-        else:
-            self._logs.add(
-                "WARN",
-                "Speed measurement not started (PLC not connected or "
-                "already measuring).",
-            )
-
-    def _on_speed_measured(self, average: int, count: int, window: float) -> None:
-        self._toolbar.set_measuring(None)
-        self._toolbar.set_speed_value(average)
-        self._logs.add(
-            "INFO",
-            f"Machine speed measured: {average}/min "
-            f"({count} pulses in {window:g}s average).",
-        )
-
-    def _on_speed_measure_failed(self, message: str) -> None:
-        self._toolbar.set_measuring(None)
-        self._logs.add("ERROR", message)
 
     def _on_running_changed(self, running: bool) -> None:
         """Sync the machine state with the PLC running bit R400."""

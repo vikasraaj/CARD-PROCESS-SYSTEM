@@ -11,6 +11,18 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.022] - 2026-12-27
+
+### Changed
+
+- **Speed is measured while running, in cards/hour; MEASURE button
+  removed.** The v0.9.021 measure button and its 10-second triggered
+  window (pulses/minute) are gone. Now `R1000` rising edges are counted
+  automatically only while the machine is running (`R400` ON), as a
+  trailing 10-second average displayed in SPEED as cards/hour
+  (edges × 3600 / 10 s, clamped to the 0-9999 display). Not running
+  reads 0 and polls nothing.
+
 ## [0.9.021] - 2026-12-27
 
 ### Added

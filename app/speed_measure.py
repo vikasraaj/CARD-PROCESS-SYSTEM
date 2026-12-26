@@ -1,67 +1,70 @@
-"""Measure the average machine speed from the R1000 pulse bit.
+"""Measure machine speed (cards/hour) from R1000 while running.
 
-On request, the controller polls ``R1000`` every 20 ms for a fixed
-window (10 seconds by default) and counts rising edges (OFF -> ON).
-The average speed is ``edges * 60 / window_seconds`` (units per
-minute), reported once when the window ends.  Outside a measurement
-the bit is never polled.
+There is no measure button: measurement runs automatically while the
+machine is running (PLC bit ``R400`` ON, see ``app/run_control.py``).
+While running, ``R1000`` is polled every 20 ms on a worker thread and
+its rising edges are timestamped.  The displayed speed is the trailing
+average over the last window (10 seconds by default):
 
-Care taken here:
+    cards/hour = edges_in_window * 3600 / window_seconds
 
-- Reads run on worker threads with a busy guard, so a slow PLC can
-  never pile up overlapping reads behind the 20 ms ticks.
-- The first sample only establishes the baseline level; a bit already
-  ON when measurement starts is not counted as an edge.
-- A failed read or a disconnect aborts the measurement (reported via
-  ``failed``) instead of publishing a bogus average.
-- Pulses shorter than the poll interval may be missed on a slow link;
-  the result is an average over the window, as intended.
+Outside running the bit is never polled and the speed reads 0.  The
+first sample after starting only sets the baseline level, so a bit
+already ON does not count as an edge.  A failed read clears the window
+(fail-safe 0, de-duplicated failure signal) until good reads resume;
+reads never pile up behind a slow link (busy guard), so pulses shorter
+than the poll interval may be missed — again, the result is the
+window average.
 """
 
 from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from .devices import STATUS_CONNECTED, PlcController
+from .run_control import PlcRunController
 
-#: Bit whose rising edges are counted as machine-speed pulses.
+#: Bit whose rising edges are counted as cards for the speed average.
 SPEED_PULSE_DEVICE = "R1000"
 
-#: Default measurement window (seconds) and poll interval (milliseconds).
-MEASURE_WINDOW_SECONDS = 10.0
+#: Trailing averaging window (seconds) and poll interval (milliseconds).
+WINDOW_SECONDS = 10.0
 POLL_INTERVAL_MS = 20
 
 
 class PlcSpeedMeasure(QObject):
-    """Count R1000 rising edges over a timed window; report the average."""
+    """Continuously average R1000 edges into cards/hour while running."""
 
-    finished = pyqtSignal(int, int, float)  # average/min, edge count, window s
-    progress = pyqtSignal(int)              # whole seconds remaining
-    failed = pyqtSignal(str)
+    speed_changed = pyqtSignal(int)  # cards per hour
+    failed = pyqtSignal(str)         # de-duplicated read-failure message
 
-    _bits_ready = pyqtSignal(object)        # bool | error text
+    _bits_ready = pyqtSignal(object)  # bool | error text
 
     def __init__(
         self,
         plc: PlcController,
+        run_control: PlcRunController,
         parent: QObject | None = None,
-        window_seconds: float = MEASURE_WINDOW_SECONDS,
+        window_seconds: float = WINDOW_SECONDS,
     ) -> None:
         super().__init__(parent)
         self._plc = plc
         self._window_seconds = float(window_seconds)
-        self._active = False
+        self._running = False
         self._busy = False
-        self._deadline = 0.0
-        self._count = 0
         self._prev: bool | None = None
-        self._last_progress: int | None = None
+        self._edges: deque[float] = deque()
+        self._speed = 0
+        self._last_error = ""
 
         self._bits_ready.connect(self._on_bits)
-        plc.status_changed.connect(self._on_plc_status)
+        run_control.running_changed.connect(self._on_running_changed)
+        if run_control.running:  # already running when constructed
+            self._on_running_changed(True)
 
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_INTERVAL_MS)
@@ -70,35 +73,30 @@ class PlcSpeedMeasure(QObject):
 
     def stop(self) -> None:
         """Stop measuring/polling (window closing)."""
-        self._active = False
+        self._running = False
         self._timer.stop()
 
     @property
     def measuring(self) -> bool:
-        return self._active
+        return self._running
 
-    # ── Start ─────────────────────────────────────────────────────────────
-    def start(self) -> bool:
-        """Begin a measurement window. False when not possible now."""
-        if self._active or self._plc.status != STATUS_CONNECTED:
-            return False
-        self._active = True
-        self._count = 0
+    @property
+    def speed(self) -> int:
+        """Current average speed in cards/hour (0 while not running)."""
+        return self._speed
+
+    # ── Running gate ──────────────────────────────────────────────────────
+    def _on_running_changed(self, running: bool) -> None:
+        self._running = running
         self._prev = None
-        self._deadline = time.monotonic() + self._window_seconds
-        self._last_progress = None
-        self._emit_progress()
-        return True
+        self._edges.clear()
+        self._emit_speed(0)
 
-    # ── Polling (only while a measurement is active) ──────────────────────
+    # ── Polling (only while running) ──────────────────────────────────────
     def _poll(self) -> None:
-        if not self._active or self._busy:
+        if not self._running or self._busy:
             return
         if self._plc.status != STATUS_CONNECTED:
-            self._abort("PLC disconnected during speed measurement")
-            return
-        if time.monotonic() >= self._deadline:
-            self._finish()
             return
         self._busy = True
         threading.Thread(target=self._read, daemon=True).start()
@@ -113,40 +111,33 @@ class PlcSpeedMeasure(QObject):
 
     def _on_bits(self, payload: object) -> None:
         self._busy = False
-        if not self._active:
+        if not self._running:
             return
         if isinstance(payload, str):
-            self._abort(f"Speed measurement read failed: {payload}")
+            # Unknown pulse state: drop the window, fail safe to 0.
+            self._prev = None
+            self._edges.clear()
+            self._emit_speed(0)
+            message = f"Speed read failed: {payload}"
+            if message != self._last_error:
+                self._last_error = message
+                self.failed.emit(message)
             return
-        if time.monotonic() >= self._deadline:
-            self._finish()
+        self._last_error = ""
+        if self._plc.status != STATUS_CONNECTED:
             return
+        now = time.monotonic()
         on = bool(payload)
         if self._prev is not None and on and not self._prev:
-            self._count += 1
+            self._edges.append(now)
         self._prev = on
-        self._emit_progress()
+        cutoff = now - self._window_seconds
+        while self._edges and self._edges[0] <= cutoff:
+            self._edges.popleft()
+        self._emit_speed(int(round(len(self._edges) * 3600.0 / self._window_seconds)))
 
-    def _emit_progress(self) -> None:
-        seconds_left = self._deadline - time.monotonic()
-        remaining = max(0, int(seconds_left + 0.999)) if seconds_left > 0 else 0
-        if remaining != self._last_progress:
-            self._last_progress = remaining
-            self.progress.emit(remaining)
-
-    def _finish(self) -> None:
-        if not self._active:
+    def _emit_speed(self, speed: int) -> None:
+        if speed == self._speed:
             return
-        self._active = False
-        average = int(round(self._count * 60.0 / self._window_seconds))
-        self.finished.emit(average, self._count, self._window_seconds)
-
-    def _abort(self, message: str) -> None:
-        if not self._active:
-            return
-        self._active = False
-        self.failed.emit(message)
-
-    def _on_plc_status(self, name: str, status: str, detail: str) -> None:
-        if status != STATUS_CONNECTED and self._active:
-            self._abort("PLC disconnected during speed measurement")
+        self._speed = speed
+        self.speed_changed.emit(speed)
