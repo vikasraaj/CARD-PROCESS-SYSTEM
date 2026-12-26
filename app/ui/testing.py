@@ -17,6 +17,8 @@ it stays independent of how each driver works.
 from __future__ import annotations
 
 import datetime
+import os
+import subprocess
 import threading
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal, pyqtSlot
@@ -163,22 +165,24 @@ class TestingPage(QWidget):
         file_row.addWidget(self._ezd_field, stretch=1)
 
         browse_btn = button("BROWSE", "RefreshButton")
-        browse_btn.setStyleSheet("padding: 6px 12px;")
+        browse_btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
         browse_btn.clicked.connect(self._browse_ezd)
         file_row.addWidget(browse_btn)
         layout.addLayout(file_row)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(6)
-        open_btn = button("OPEN TO EZECAD", "RefreshButton")
-        open_btn.setStyleSheet("padding: 6px 12px;")
-        open_btn.clicked.connect(lambda: self.log_message.emit("INFO", "Open to EzCad requested."))
-        btn_row.addWidget(open_btn)
+        self._open_ezd_btn = button("OPEN TO EZECAD", "RefreshButton")
+        self._open_ezd_btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
+        self._open_ezd_btn.setEnabled(False)
+        self._open_ezd_btn.clicked.connect(self._open_in_ezecad)
+        btn_row.addWidget(self._open_ezd_btn)
 
-        send_btn = button("SEND TO TEST DATA", "RefreshButton")
-        send_btn.setStyleSheet("padding: 6px 12px;")
-        send_btn.clicked.connect(lambda: self.log_message.emit("INFO", "Sent .ezd path to test data."))
-        btn_row.addWidget(send_btn)
+        self._send_data_btn = button("SEND TO TEST DATA", "RefreshButton")
+        self._send_data_btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
+        self._send_data_btn.setEnabled(False)
+        self._send_data_btn.clicked.connect(lambda: self.log_message.emit("INFO", "Sent .ezd path to test data."))
+        btn_row.addWidget(self._send_data_btn)
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
         layout.addStretch(1)
@@ -190,6 +194,28 @@ class TestingPage(QWidget):
         )
         if path:
             self._ezd_field.setText(path)
+            self._open_ezd_btn.setEnabled(True)
+            self._send_data_btn.setEnabled(True)
+            self._laser_send.setEnabled(True)
+
+    def _open_in_ezecad(self) -> None:
+        path = self._ezd_field.text().strip()
+        if not path or not os.path.isfile(path):
+            self.log_message.emit("ERROR", "No valid .ezd file selected.")
+            return
+        try:
+            os.startfile(path)
+            self.log_message.emit("INFO", f"Opened in EzCad: {path}")
+        except OSError:
+            exe, _ = QFileDialog.getOpenFileName(
+                self, "Select EzCad Executable", "", "Executable (*.exe);;All Files (*)"
+            )
+            if exe:
+                try:
+                    subprocess.Popen([exe, path])
+                    self.log_message.emit("INFO", f"Opened in EzCad: {path}")
+                except OSError as exc:
+                    self.log_message.emit("ERROR", f"Failed to open EzCad: {exc}")
 
     def _build_contact_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
@@ -209,7 +235,7 @@ class TestingPage(QWidget):
         script_row.addWidget(self._script_field, stretch=1)
 
         load_btn = button("LOAD SCRIPT", "RefreshButton")
-        load_btn.setStyleSheet("padding: 6px 12px;")
+        load_btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
         load_btn.clicked.connect(self._load_script)
         script_row.addWidget(load_btn)
         col.addLayout(script_row)
@@ -224,12 +250,12 @@ class TestingPage(QWidget):
             ("ATR TEST", self._atr_test_action),
         ):
             btn = button(label, "RefreshButton")
-            btn.setStyleSheet("padding: 6px 12px;")
+            btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
             btn.clicked.connect(handler)
             ctrl_row.addWidget(btn)
 
         clear_btn = button("CLEAR", "RefreshButton")
-        clear_btn.setStyleSheet("padding: 6px 12px;")
+        clear_btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
         clear_btn.clicked.connect(self._clear_contact_log)
         ctrl_row.addWidget(clear_btn)
         ctrl_row.addStretch(1)
@@ -258,19 +284,19 @@ class TestingPage(QWidget):
             ("NFC SCAN", self._test_nfc),
         ):
             btn = button(label, "RefreshButton")
-            btn.setStyleSheet("padding: 6px 12px;")
+            btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
             btn.clicked.connect(handler)
             quick_row.addWidget(btn)
 
         clear_btn = button("CLEAR", "RefreshButton")
-        clear_btn.setStyleSheet("padding: 6px 12px;")
+        clear_btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
         clear_btn.clicked.connect(lambda: self._nfc_log.clear())
         quick_row.addWidget(clear_btn)
         quick_row.addStretch(1)
         col.addLayout(quick_row)
 
         nfc_log_hdr = QWidget()
-        nfc_log_hdr.setMinimumHeight(32)
+        nfc_log_hdr.setFixedHeight(42)
         nfc_log_hdr_layout = QHBoxLayout(nfc_log_hdr)
         nfc_log_hdr_layout.setContentsMargins(0, 0, 0, 0)
         nfc_log_hdr_layout.addWidget(SectionLabel("EXCHANGE LOG"))
@@ -284,15 +310,10 @@ class TestingPage(QWidget):
 
     def _make_log_box(self, placeholder: str, default_filename: str) -> tuple[QFrame, QTextEdit]:
         frame = QFrame()
-        frame.setStyleSheet("QFrame { background: #ffffff; border: 1px solid #1d2939; }")
-        layout = QVBoxLayout(frame)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(2)
-
-        icon_row = QHBoxLayout()
-        icon_row.setContentsMargins(0, 0, 2, 0)
-        icon_row.setSpacing(4)
-        icon_row.addStretch(1)
+        frame.setStyleSheet("QFrame { background: #ffffff; border: 1.5px solid #1d2939; }")
+        grid = QGridLayout(frame)
+        grid.setContentsMargins(2, 2, 2, 2)
+        grid.setSpacing(0)
 
         text_edit = QTextEdit()
         text_edit.setReadOnly(True)
@@ -300,6 +321,13 @@ class TestingPage(QWidget):
         text_edit.setStyleSheet(
             "QTextEdit { font-family: Consolas; font-size: 12px; background: #ffffff; border: none; }"
         )
+        grid.addWidget(text_edit, 0, 0)
+
+        icon_bar = QWidget()
+        icon_bar.setStyleSheet("background: transparent; border: none;")
+        icon_row = QHBoxLayout(icon_bar)
+        icon_row.setContentsMargins(0, 2, 4, 0)
+        icon_row.setSpacing(4)
 
         save_btn = QPushButton("💾")
         save_btn.setFixedSize(24, 24)
@@ -323,8 +351,7 @@ class TestingPage(QWidget):
         copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(text_edit.toPlainText()))
         icon_row.addWidget(copy_btn)
 
-        layout.addLayout(icon_row)
-        layout.addWidget(text_edit, stretch=1)
+        grid.addWidget(icon_bar, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
         return frame, text_edit
 
     def _save_log_text(self, text_edit: QTextEdit, default_filename: str) -> None:
@@ -409,6 +436,7 @@ class TestingPage(QWidget):
         self._laser_value.setMaxLength(128)
         self._laser_value.returnPressed.connect(self._send_laser)
         self._laser_send = button("SEND TO LASER", "ToolButton")
+        self._laser_send.setEnabled(False)
         self._laser_send.clicked.connect(self._send_laser)
         row.addWidget(self._laser_value, stretch=1)
         row.addWidget(self._laser_send)

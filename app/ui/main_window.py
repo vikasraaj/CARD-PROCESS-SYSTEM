@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
     QDialog,
@@ -45,6 +45,7 @@ from ..state import (
     MACHINE_RUNNING,
     AppState,
 )
+from .controls import ControlsPage
 from .devices_modes import DeviceErrorDialog, DevicesModesPage
 from .log_panel import LogPanel
 from .placeholder import PlaceholderPage
@@ -87,9 +88,11 @@ def _scrollable(page: QWidget) -> QScrollArea:
 class _ErrorArrowButton(QPushButton):
     """Draggable red arrow tab that can be moved up/down along the edge."""
 
+    moved = pyqtSignal()
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("▸", parent)
-        self.setFixedSize(20, 48)
+        self.setFixedSize(28, 64)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._drag_start_y: int | None = None
         self._btn_start_y: int = 0
@@ -108,9 +111,11 @@ class _ErrorArrowButton(QPushButton):
             if abs(dy) > 4:
                 self._dragged = True
             if self._dragged and self.parentWidget() is not None:
-                max_y = max(0, self.parentWidget().height() - self.height())
-                new_y = max(0, min(max_y, self._btn_start_y + dy))
+                min_y = getattr(self, "_min_y", 0)
+                max_y = getattr(self, "_max_y", max(0, self.parentWidget().height() - self.height()))
+                new_y = max(min_y, min(max_y, self._btn_start_y + dy))
                 self.move(self.x(), new_y)
+                self.moved.emit()
                 return
         super().mouseMoveEvent(event)
 
@@ -131,6 +136,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME}  ·  v{APP_VERSION}")
 
         self._state = AppState(self)
+        self._admin_password = "Admin@12345"
+        self._admin_logged_in = False
+        self._dev_logged_in = False
         self._plc = PlcController(self)
         self._laser = LaserController(self)
         self._nfc = NfcReader(self)
@@ -185,8 +193,9 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(_scrollable(self._plc_manual_page))
         self._plc_control_page = PlcControlPage(self._plc)
         self._stack.addWidget(_scrollable(self._plc_control_page))
-        for title in TAB_TITLES[5:]:
-            self._stack.addWidget(PlaceholderPage(title))
+        self._controls_page = ControlsPage()
+        self._stack.addWidget(self._controls_page)
+        self._stack.addWidget(PlaceholderPage("PRODUCTION"))
 
         self._errors: list[str] = []
         self._contact_errors: list[str] = []
@@ -197,15 +206,19 @@ class MainWindow(QMainWindow):
 
         self._arrow_on_right = False
         self._stack_host = QWidget()
+        self._stack_host.setObjectName("PageHost")
+        self._stack_host.setStyleSheet("#PageHost { border: 2px solid #d92d20; }")
         stack_layout = QVBoxLayout(self._stack_host)
         stack_layout.setContentsMargins(0, 0, 0, 0)
         stack_layout.addWidget(self._stack)
         root.addWidget(self._stack_host, stretch=1)
 
-        self._err_btn = _ErrorArrowButton(self._stack_host)
-        self._err_btn.move(0, 36)
+        self._err_btn = _ErrorArrowButton(central)
+        self._err_btn.move(0, 110)
         self._err_btn.setToolTip("View PLC errors (drag up/down to move)")
         self._err_btn.clicked.connect(self._show_errors)
+        self._err_btn.moved.connect(self._sync_error_dialog_pos)
+        self._error_dlg: DeviceErrorDialog | None = None
         self._apply_arrow_style()
         self._err_btn.raise_()
 
@@ -221,6 +234,7 @@ class MainWindow(QMainWindow):
     # ── Wiring ────────────────────────────────────────────────────────────
     def _wire(self) -> None:
         self._tab_bar.tab_changed.connect(self._stack.setCurrentIndex)
+        self._tab_bar.tab_changed.connect(lambda _: self._err_btn.raise_())
 
         self._toolbar.initialize_requested.connect(self._on_initialize)
         self._toolbar.start_requested.connect(self._on_start)
@@ -232,17 +246,36 @@ class MainWindow(QMainWindow):
         self._testing_page.log_message.connect(self._on_device_logged)
 
     def _on_admin_login(self) -> None:
+        if self._admin_logged_in:
+            dlg = QDialog(self)
+            dlg.setWindowTitle("Developer" if self._dev_logged_in else "Admin")
+            dlg.setFixedSize(280, 110)
+            layout = QVBoxLayout(dlg)
+            layout.setContentsMargins(16, 14, 16, 14)
+            layout.setSpacing(10)
+            btn_row = QHBoxLayout()
+            if not self._dev_logged_in:
+                reset_btn = QPushButton("Reset Password")
+                reset_btn.clicked.connect(lambda: (dlg.accept(), self._on_reset_password()))
+                btn_row.addWidget(reset_btn)
+            logout_btn = QPushButton("Logout")
+            def _logout() -> None:
+                self._admin_logged_in = False
+                self._dev_logged_in = False
+                dlg.accept()
+            logout_btn.clicked.connect(_logout)
+            btn_row.addWidget(logout_btn)
+            layout.addLayout(btn_row)
+            dlg.exec()
+            return
+
         dlg = QDialog(self)
         dlg.setWindowTitle("Admin Login")
-        dlg.setFixedSize(320, 170)
+        dlg.setFixedSize(320, 130)
 
         layout = QVBoxLayout(dlg)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(10)
-
-        user_edit = QLineEdit()
-        user_edit.setPlaceholderText("Username")
-        layout.addWidget(user_edit)
 
         pass_edit = QLineEdit()
         pass_edit.setPlaceholderText("Password")
@@ -259,14 +292,67 @@ class MainWindow(QMainWindow):
         login_btn.setDefault(True)
 
         def _try_login() -> None:
-            if user_edit.text().strip() == "admin" and pass_edit.text() in ("admin", "1234"):
+            entered = pass_edit.text()
+            if entered == "Super@8040":
+                self._admin_logged_in = True
+                self._dev_logged_in = True
+                QMessageBox.information(dlg, "Admin Login", "Logged in as Developer.")
+                dlg.accept()
+            elif entered == self._admin_password:
+                self._admin_logged_in = True
+                self._dev_logged_in = False
                 QMessageBox.information(dlg, "Admin Login", "Logged in as Admin.")
                 dlg.accept()
             else:
-                QMessageBox.warning(dlg, "Admin Login", "Invalid username or password.")
+                QMessageBox.warning(dlg, "Admin Login", "Invalid password.")
 
         login_btn.clicked.connect(_try_login)
         btn_row.addWidget(login_btn)
+        layout.addLayout(btn_row)
+        dlg.exec()
+
+    def _on_reset_password(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Reset Password")
+        dlg.setFixedSize(320, 170)
+
+        layout = QVBoxLayout(dlg)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        new_pass = QLineEdit()
+        new_pass.setPlaceholderText("Password")
+        new_pass.setEchoMode(QLineEdit.EchoMode.Password)
+        layout.addWidget(new_pass)
+
+        confirm_pass = QLineEdit()
+        confirm_pass.setPlaceholderText("Confirm Password")
+        confirm_pass.setEchoMode(QLineEdit.EchoMode.Password)
+        layout.addWidget(confirm_pass)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(dlg.reject)
+        btn_row.addWidget(cancel_btn)
+
+        update_btn = QPushButton("Update")
+        update_btn.setDefault(True)
+
+        def _try_update() -> None:
+            p1, p2 = new_pass.text(), confirm_pass.text()
+            if not p1:
+                QMessageBox.warning(dlg, "Reset Password", "Password cannot be empty.")
+                return
+            if p1 != p2:
+                QMessageBox.warning(dlg, "Reset Password", "Passwords do not match.")
+                return
+            self._admin_password = p1
+            QMessageBox.information(dlg, "Reset Password", "Password updated.")
+            dlg.accept()
+
+        update_btn.clicked.connect(_try_update)
+        btn_row.addWidget(update_btn)
         layout.addLayout(btn_row)
         dlg.exec()
 
@@ -301,9 +387,17 @@ class MainWindow(QMainWindow):
     def _position_arrow(self) -> None:
         if not hasattr(self, "_err_btn"):
             return
-        max_y = max(0, self._stack_host.height() - self._err_btn.height())
-        y = max(0, min(max_y, self._err_btn.y()))
-        x = max(0, self._stack_host.width() - self._err_btn.width()) if self._arrow_on_right else 0
+        host = self._err_btn.parentWidget()
+        if host is None:
+            return
+        min_y = self._toolbar.geometry().bottom() + 4 if hasattr(self, "_toolbar") else 0
+        max_y = (self._logs.y() - self._err_btn.height() - 4) if hasattr(self, "_logs") else (host.height() - self._err_btn.height())
+        if max_y < min_y:
+            max_y = min_y
+        self._err_btn._min_y = min_y
+        self._err_btn._max_y = max_y
+        y = max(min_y, min(max_y, self._err_btn.y()))
+        x = max(0, host.width() - self._err_btn.width()) if self._arrow_on_right else 0
         self._err_btn.move(x, y)
 
     def _apply_arrow_style(self) -> None:
@@ -336,7 +430,22 @@ class MainWindow(QMainWindow):
         pos = self._err_btn.mapToGlobal(self._err_btn.rect().topRight())
         return (pos.x() + 4, self._clamp_dialog_y(pos.y(), dlg_height))
 
+    def _sync_error_dialog_pos(self) -> None:
+        dlg = getattr(self, "_error_dlg", None)
+        if dlg is None or not dlg.isVisible():
+            return
+        if self._arrow_on_right:
+            pos = self._err_btn.mapToGlobal(self._err_btn.rect().topLeft())
+            dlg.move(pos.x() - dlg.width() - 4, self._clamp_dialog_y(pos.y(), dlg.height()))
+        else:
+            pos = self._err_btn.mapToGlobal(self._err_btn.rect().topRight())
+            dlg.move(pos.x() + 4, self._clamp_dialog_y(pos.y(), dlg.height()))
+
     def _show_errors(self) -> None:
+        if self._error_dlg is not None and self._error_dlg.isVisible():
+            self._error_dlg.raise_()
+            self._error_dlg.activateWindow()
+            return
         dlg = DeviceErrorDialog(
             self._errors,
             self._contact_errors,
@@ -344,13 +453,9 @@ class MainWindow(QMainWindow):
             self,
             flip_cb=lambda: self._flip_arrow_and_dialog(360, 260),
         )
-        if self._arrow_on_right:
-            pos = self._err_btn.mapToGlobal(self._err_btn.rect().topLeft())
-            dlg.move(pos.x() - dlg.width() - 4, self._clamp_dialog_y(pos.y(), dlg.height()))
-        else:
-            pos = self._err_btn.mapToGlobal(self._err_btn.rect().topRight())
-            dlg.move(pos.x() + 4, self._clamp_dialog_y(pos.y(), dlg.height()))
-        dlg.exec()
+        self._error_dlg = dlg
+        self._sync_error_dialog_pos()
+        dlg.show()
 
         self._state.machine_state_changed.connect(self._on_machine_state)
         self._state.mode_changed.connect(

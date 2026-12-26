@@ -308,22 +308,11 @@ class DevicesModesPage(QWidget):
             self._connect_laser,
         )
 
-        self._reader_combo = QComboBox()
-        set_class(self._reader_combo, "DeviceInput")
-        self._reader_combo.setMinimumWidth(240)
-        self._reader_combo.setToolTip("PC/SC contact readers attached to this PC")
-        refresh_btn = button("RESCAN", "RefreshButton")
-        refresh_btn.setToolTip("Rescan for readers")
-        refresh_btn.clicked.connect(self._refresh_readers)
-        reader_row = QWidget()
-        reader_row.setStyleSheet("background: transparent;")
-        reader_layout = QHBoxLayout(reader_row)
-        reader_layout.setContentsMargins(0, 0, 0, 0)
-        reader_layout.setSpacing(6)
-        reader_layout.addWidget(self._reader_combo)
-        reader_layout.addWidget(refresh_btn)
+        self._reader_field = _input("Auto-detecting reader...", read_only=True)
+        self._reader_field.setMinimumWidth(240)
+        self._reader_field.setToolTip("PC/SC contact reader attached to this PC")
         contact_card = DeviceCard(
-            self._contact, [("SELECT DEVICE", reader_row)], self._connect_contact
+            self._contact, [("DETECTED DEVICE", self._reader_field)], self._connect_contact
         )
         self._refresh_readers()
 
@@ -390,7 +379,8 @@ class DevicesModesPage(QWidget):
         self._laser.start(port)
 
     def _connect_contact(self, card: DeviceCard) -> None:
-        self._contact.connect(self._reader_combo.currentText().strip())
+        text = self._reader_field.text().strip()
+        self._contact.connect("" if text == "Auto-detecting reader..." else text)
 
     def _connect_nfc(self, card: DeviceCard) -> None:
         ip = card.inputs["IP ADDRESS"].text().strip()
@@ -411,28 +401,20 @@ class DevicesModesPage(QWidget):
 
     def _apply_readers(self, names: list[str]) -> None:
         self._refreshing_readers = False
-        current = self._reader_combo.currentText()
-        self._reader_combo.clear()
-        self._reader_combo.setPlaceholderText("No reader detected")
-        self._reader_combo.addItems(names)
-        if current in names:
-            self._reader_combo.setCurrentText(current)
+        self._reader_field.setText(names[0] if names else "Auto-detecting reader...")
 
     def _on_contact_status(self, name: str, status: str, detail: str) -> None:
-        """Keep the dropdown in step with a self-connected reader."""
+        """Keep the field in step with a self-connected reader."""
         if status != STATUS_CONNECTED:
             return
         reader = self._contact.reader_name
-        if not reader:
-            return
-        if self._reader_combo.findText(reader) < 0:
-            self._reader_combo.addItem(reader)
-        self._reader_combo.setCurrentText(reader)
+        if reader:
+            self._reader_field.setText(reader)
 
     def selected_contact_reader(self, readers: list[str]) -> str:
-        """The reader chosen in the dropdown, if it is still attached."""
-        current = self._reader_combo.currentText().strip()
-        return current if current in readers else ""
+        """Pick the reader AutoConnector should attach to."""
+        current = self._reader_field.text().strip()
+        return current if current in readers else readers[0]
 
     def _on_mode_changed(self, mode: str) -> None:
         btn = self._mode_buttons.get(mode)

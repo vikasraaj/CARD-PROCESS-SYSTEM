@@ -45,7 +45,7 @@ class LogPanel(QWidget):
         hdr.setSpacing(6)
         hdr.addWidget(SectionLabel("LOGS"))
 
-        self._toggle_btn = QPushButton("▼")
+        self._toggle_btn = QPushButton("▲")
         self._toggle_btn.setFixedSize(20, 20)
         self._toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._toggle_btn.setStyleSheet(
@@ -86,6 +86,7 @@ class LogPanel(QWidget):
         self._list.setFocusPolicy(self._list.focusPolicy())
         box_layout.addWidget(self._list)
 
+        self._box.setVisible(False)
         layout.addWidget(self._box)
 
     def _all_text(self) -> str:

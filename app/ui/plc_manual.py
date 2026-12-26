@@ -281,6 +281,8 @@ class PlcManualPage(QWidget):
         body.setSpacing(16)
 
         readout = QFrame()
+        readout.setObjectName("ActualPosBox")
+        readout.setStyleSheet("#ActualPosBox { border: 1px solid #155eef; }")
         set_class(readout, "PositionBox")
         readout_layout = QVBoxLayout(readout)
         readout_layout.setContentsMargins(12, 0, 12, 0)
@@ -291,7 +293,7 @@ class PlcManualPage(QWidget):
         self._position.setAlignment(Qt.AlignmentFlag.AlignCenter)
         readout_layout.addWidget(self._position)
         pos_col = FieldColumn("ACTUAL POSITION", readout)
-        pos_col.setStyleSheet("background: transparent; QLabel { color: #0052a5; }")
+        pos_col.setStyleSheet("QWidget { background: transparent; } QLabel { color: #0052a5; }")
         body.addWidget(pos_col, stretch=1)
 
         offset_row = QWidget()
@@ -308,7 +310,7 @@ class PlcManualPage(QWidget):
         self._offset_set.setStyleSheet("color: #000000; border: 1px solid #800080;")
         self._offset_set.clicked.connect(self._write_offset)
         offset_col = FieldColumn("OFFSET", self._offset_input)
-        offset_col.setStyleSheet("background: transparent; QLabel { color: #0052a5; }")
+        offset_col.setStyleSheet("QWidget { background: transparent; } QLabel { color: #0052a5; }")
         offset_layout.addWidget(offset_col, stretch=1)
         offset_layout.addWidget(self._offset_set, alignment=Qt.AlignmentFlag.AlignBottom)
         body.addWidget(offset_row, stretch=1)
@@ -320,7 +322,7 @@ class PlcManualPage(QWidget):
         self._speed_input.setValidator(self._float_validator())
         self._speed_input.editingFinished.connect(self._speed_changed)
         speed_col = FieldColumn("STEP SPEED", self._speed_input)
-        speed_col.setStyleSheet("background: transparent; QLabel { color: #0052a5; }")
+        speed_col.setStyleSheet("QWidget { background: transparent; } QLabel { color: #0052a5; }")
         body.addWidget(speed_col, stretch=1)
 
         layout.addLayout(body)

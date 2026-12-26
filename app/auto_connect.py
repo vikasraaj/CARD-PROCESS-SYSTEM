@@ -76,6 +76,8 @@ class AutoConnector(QObject):
         # clears `desired` and disarms the automatic retry.
         if not self._plc.desired and self._plc.status == STATUS_DISCONNECTED:
             self._plc.connect(PLC_DEFAULT_IP)
+        if not self._nfc.desired and self._nfc.status == STATUS_DISCONNECTED:
+            self._nfc.connect("192.168.1.200", 9090)
         self._tick()
         self._timer.start()
 
