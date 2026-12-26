@@ -35,6 +35,7 @@ from ..devices import (
 )
 from ..auto_connect import AutoConnector
 from ..mode_lamps import ModeLampController
+from ..plc_errors import PlcErrorPoller
 from ..state import (
     APP_NAME,
     APP_VERSION,
@@ -137,6 +138,7 @@ class MainWindow(QMainWindow):
         self._contact = ContactReader(self)
         self._devices = [self._plc, self._laser, self._nfc, self._contact]
         self._mode_lamps = ModeLampController(self._plc, self._state, self)
+        self._error_poller = PlcErrorPoller(self._plc, self)
 
         self._build()
         self._wire()
@@ -230,6 +232,43 @@ class MainWindow(QMainWindow):
         self._toolbar.speed_changed.connect(self._state.set_speed)
         self._toolbar.admin_login_requested.connect(self._on_admin_login)
         self._testing_page.log_message.connect(self._on_device_logged)
+
+        self._state.machine_state_changed.connect(self._on_machine_state)
+        self._state.mode_changed.connect(
+            lambda mode: self._logs.add("INFO", f"Working mode: {mode}")
+        )
+        self._mode_lamps.failed.connect(
+            lambda message: self._logs.add("ERROR", message)
+        )
+        self._mode_lamps.mode_synced.connect(
+            lambda mode: self._logs.add(
+                "INFO", f"Working mode read from PLC: {mode}"
+            )
+        )
+        self._error_poller.error_raised.connect(self._on_plc_error_raised)
+        self._error_poller.error_cleared.connect(self._on_plc_error_cleared)
+        self._error_poller.read_failed.connect(
+            lambda text: self._logs.add("ERROR", f"PLC error read failed: {text}")
+        )
+
+        for device in self._devices:
+            device.logged.connect(self._logs.add)
+        self._devices_page.log_message.connect(self._logs.add)
+        self._testing_page.log_message.connect(self._logs.add)
+        self._plc_io_page.log_message.connect(self._logs.add)
+        self._plc_manual_page.log_message.connect(self._logs.add)
+        self._plc_control_page.log_message.connect(self._logs.add)
+
+        self._toolbar.apply_state(self._state.machine_state)
+        self._logs.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
+        self._auto_connector.start()
+
+    def _on_plc_error_raised(self, name: str, device: str) -> None:
+        self._logs.add("ERROR", name)
+        self._record_error(name)
+
+    def _on_plc_error_cleared(self, name: str, device: str) -> None:
+        self._logs.add("OK", f"{name} cleared")
 
     def _on_admin_login(self) -> None:
         dlg = QDialog(self)
@@ -352,31 +391,6 @@ class MainWindow(QMainWindow):
             dlg.move(pos.x() + 4, self._clamp_dialog_y(pos.y(), dlg.height()))
         dlg.exec()
 
-        self._state.machine_state_changed.connect(self._on_machine_state)
-        self._state.mode_changed.connect(
-            lambda mode: self._logs.add("INFO", f"Working mode: {mode}")
-        )
-        self._mode_lamps.failed.connect(
-            lambda message: self._logs.add("ERROR", message)
-        )
-        self._mode_lamps.mode_synced.connect(
-            lambda mode: self._logs.add(
-                "INFO", f"Working mode read from PLC: {mode}"
-            )
-        )
-
-        for device in self._devices:
-            device.logged.connect(self._logs.add)
-        self._devices_page.log_message.connect(self._logs.add)
-        self._testing_page.log_message.connect(self._logs.add)
-        self._plc_io_page.log_message.connect(self._logs.add)
-        self._plc_manual_page.log_message.connect(self._logs.add)
-        self._plc_control_page.log_message.connect(self._logs.add)
-
-        self._toolbar.apply_state(self._state.machine_state)
-        self._logs.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
-        self._auto_connector.start()
-
     # ── Toolbar actions ──────────────────────────────────────────────────
     def _on_initialize(self) -> None:
         self._logs.add("INFO", "INITIALIZE requested — connecting devices.")
@@ -406,6 +420,7 @@ class MainWindow(QMainWindow):
     # ── Lifecycle ─────────────────────────────────────────────────────────
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         self._auto_connector.stop()
+        self._error_poller.stop()
         self._testing_page.stop()
         for device in self._devices:
             device.disconnect()

@@ -11,6 +11,27 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.014] - 2026-12-27
+
+### Added
+
+- **PLC error polling every 20 ms** (`app/plc_errors.py`): the 32 error
+  bits `R2000`-`R2015` and `R2100`-`R2115` (FEEDER DOWN/UP, DOUBLE CARD,
+  COLOR SENSOR, ATR, FLIP, LASER, OUTFEEDER, SERVO, spares, wait errors —
+  full table in `ERROR_BITS`) are read on a worker thread whenever the
+  PLC is connected. Rising edges log ERROR and appear in the error popup
+  exactly once per activation; clears log OK; disconnect/reconnect and
+  read failures never duplicate or flood. Slow reads skip ticks instead
+  of piling up.
+
+### Fixed
+
+- **Main-window wiring after the error popup:** the startup wiring block
+  (device/page logging, mode tracking, auto-connector start) sat after
+  `dlg.exec()` inside `_show_errors`, so it only ran after the popup was
+  first closed (and re-ran on every opening). It now runs once in
+  `_wire()` at startup, and the error poller connects there too.
+
 ## [0.9.013] - 2026-12-25
 
 ### Added
