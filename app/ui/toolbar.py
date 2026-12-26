@@ -44,6 +44,7 @@ class Toolbar(QFrame):
     final_requested = pyqtSignal()
     reset_requested = pyqtSignal()
     speed_changed = pyqtSignal(int)
+    measure_requested = pyqtSignal()
     admin_login_requested = pyqtSignal()
 
     def __init__(self, parent=None) -> None:
@@ -92,6 +93,13 @@ class Toolbar(QFrame):
 
         speed_layout.addWidget(speed_label)
         speed_layout.addWidget(self._speed_input, stretch=1)
+
+        self._measure_btn = button("MEASURE", "ToolButton")
+        self._measure_btn.setToolTip(
+            "Measure average machine speed from the PLC pulse bit over 10 seconds"
+        )
+        self._measure_btn.clicked.connect(self.measure_requested)
+        speed_layout.addWidget(self._measure_btn)
         layout.addWidget(speed_box, stretch=1)
 
         self._admin_btn = button("ADMIN LOGIN", "ToolButton")
@@ -101,6 +109,19 @@ class Toolbar(QFrame):
 
     def speed(self) -> int:
         return self._speed_input.value()
+
+    def set_speed_value(self, value: int) -> None:
+        """Show a measured speed (also updates the application state)."""
+        self._speed_input.setValue(max(0, min(9999, int(value))))
+
+    def set_measuring(self, seconds_left: int | None) -> None:
+        """MEASURE button state: countdown while measuring, else ready."""
+        if seconds_left is None:
+            self._measure_btn.setText("MEASURE")
+            self._measure_btn.setEnabled(True)
+        else:
+            self._measure_btn.setText(f"{seconds_left}s")
+            self._measure_btn.setEnabled(False)
 
     def apply_state(self, machine_state: str) -> None:
         self._machine_state = machine_state

@@ -11,6 +11,18 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.021] - 2026-12-27
+
+### Added
+
+- **SPEED MEASURE button** (`app/speed_measure.py`): measures average
+  machine speed from rising edges of `R1000` over a 10-second window
+  (polls every 20 ms on a worker thread; the button counts down and is
+  disabled while measuring) and sets the SPEED value to
+  edges × 60 / window. `R1000` is polled only during measurement;
+  read failure/disconnect aborts without changing SPEED, and the first
+  sample is a baseline (no false edge).
+
 ## [0.9.020] - 2026-12-27
 
 ### Added
