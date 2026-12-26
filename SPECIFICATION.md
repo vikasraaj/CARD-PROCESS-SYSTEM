@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.018 · Platform: Windows · Status: first window implemented
+Version: 0.9.019 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -61,6 +61,8 @@ software must dial. Only the port matters.
 | PLC result bits | `R1507`-`R1512` | ATR/ATS/LASER RESULT GOOD/BAD - CPS will set these on completion (future work); defined in `app/plc_results.py`, silent/not used yet |
 | Initialize send | `B02` | Written ON when INITIALIZE is clicked while not initialized |
 | Initialized | `R300` | PLC bit ON while initialized; polled every 400 ms |
+| Run send | `B03` | START sets ON, PAUSE sets OFF (only when initialized / running) |
+| Running | `R400` | PLC bit ON while running; polled every 400 ms |
 | Mode lamp 1 | `LR1` | CONTACT MODE ONLY |
 | Mode lamp 2 | `LR2` | NFC MODE ONLY |
 | Mode lamp 3 | `LR3` | LASER MODE ONLY |
@@ -159,6 +161,15 @@ clicks send nothing. While `R300` is OFF (including after an emergency
 stop or power cut drops it) the button reads **INITIALIZE** in red and
 can be clicked again. The UI never latches initialized optimistically —
 a successful `B02` write alone does not turn the button green.
+
+START is clickable only while the machine is initialized (`R300` ON) and
+not running (READY/PAUSED). Clicking it sends `B03` ON to the PLC once
+(worker thread; nothing sent while uninitialized, already running, a
+send is in flight, or disconnected). The machine is **running** only
+when `R400` is ON, polled every 400 ms — the machine state follows that
+bit, never the click. PAUSE uses the same `B03` bit (sets it OFF) and is
+clickable only while running; when `R400` drops, the machine is PAUSED,
+PAUSE locks again and START (if still initialized) unlocks.
 SPEED is a 0–9999 setting shared through the application state.
 
 ### 4.3 Working modes
@@ -552,6 +563,7 @@ app/
   plc_ready.py      PLC ready-bit definitions R1500-R1503 (silent, future use)
   plc_results.py    PLC result-bit definitions R1507-R1512 (silent, future use)
   initialize.py     INITIALIZE handshake: send B02, poll R300 every 400 ms
+  run_control.py    START/PAUSE handshake: send B03, poll R400 every 400 ms
   devices/          hardware layer: Device abstraction + one module per device
   extended_atr/     vendored Identiv SCR3310 V2 library (future ATR work; see §6)
   plc/              Keyence KV Host Link client library (`.F` / `.DF` float formats)

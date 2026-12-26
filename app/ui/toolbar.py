@@ -50,6 +50,7 @@ class Toolbar(QFrame):
         super().__init__(parent)
         self._machine_state = MACHINE_IDLE
         self._initialized = False
+        self._running = False
         set_class(self, "Toolbar")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 8)
@@ -107,6 +108,7 @@ class Toolbar(QFrame):
         for key, btn in self._buttons.items():
             btn.setEnabled(key in enabled)
         self._refresh_initialize_button()
+        self._refresh_run_buttons()
 
     def set_initialized(self, initialized: bool) -> None:
         """Reflect the PLC initialized bit R300 on the INITIALIZE button.
@@ -116,6 +118,24 @@ class Toolbar(QFrame):
         """
         self._initialized = initialized
         self._refresh_initialize_button()
+        self._refresh_run_buttons()
+
+    def set_running(self, running: bool) -> None:
+        """Reflect the PLC running bit R400 on START/PAUSE clickability.
+
+        START is clickable only when initialized and not running (in
+        READY/PAUSED); PAUSE is clickable only while running.
+        """
+        self._running = running
+        self._refresh_run_buttons()
+
+    def _refresh_run_buttons(self) -> None:
+        self._buttons["start"].setEnabled(
+            self._initialized
+            and not self._running
+            and self._machine_state in (MACHINE_READY, MACHINE_PAUSED)
+        )
+        self._buttons["pause"].setEnabled(self._running)
 
     def _refresh_initialize_button(self) -> None:
         btn = self._buttons["initialize"]

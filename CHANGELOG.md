@@ -11,6 +11,19 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.019] - 2026-12-27
+
+### Added
+
+- **PLC run handshake** (`app/run_control.py`): START is clickable only
+  while the machine is initialized (`R300` ON) and not running; clicking
+  sends `B03` ON once on a worker thread. `R400` is polled every 400 ms
+  and alone drives RUNNING/PAUSED machine state — a successful write
+  never marks running optimistically. PAUSE uses the same `B03` bit
+  (sets it OFF) and is clickable only while running. Guards: no send
+  while uninitialized (START), not running (PAUSE), a send in flight,
+  or disconnected; read failures fail safe to not-running, de-duplicated.
+
 ## [0.9.018] - 2026-12-27
 
 ### Added
