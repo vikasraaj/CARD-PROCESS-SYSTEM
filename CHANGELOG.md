@@ -11,6 +11,17 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.015] - 2026-12-27
+
+### Added
+
+- **PLC busy bits noted for future use** (`app/plc_busy.py`): FEEDER BUSY
+  `R1200`, DOUBLE BUSY `R1201`, COLOR BUSY `R1202`, ATR BUSY `R1203`,
+  FLIP BUSY `R1204`, ATS BUSY `R1205`, LASER BUSY `R1206`, OUTFEEDER BUSY
+  `R1207`, CENTERING BUSY `R1208` — recorded as `BUSY_BITS` constants
+  only. They are silent for now: not polled, not logged, not shown in
+  the UI, and bundled into the EXE for future ATR/busy work.
+
 ## [0.9.014] - 2026-12-27
 
 ### Added

@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.014 · Platform: Windows · Status: first window implemented
+Version: 0.9.015 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -56,6 +56,7 @@ software must dial. Only the port matters.
 | Mode lamp 0 | `LR0` | TRANSPORT ONLY MODE |
 | PLC errors 1-16 | `R2000`-`R2015` | Error bits, polled every 20 ms (see §6) |
 | PLC errors 17-32 | `R2100`-`R2115` | Error bits, polled every 20 ms (see §6) |
+| PLC busy bits | `R1200`-`R1208` | FEEDER/DOUBLE/COLOR/ATR/FLIP/ATS/LASER/OUTFEEDER/CENTERING BUSY — defined in `app/plc_busy.py`, silent/not used yet (future work) |
 | Mode lamp 1 | `LR1` | CONTACT MODE ONLY |
 | Mode lamp 2 | `LR2` | NFC MODE ONLY |
 | Mode lamp 3 | `LR3` | LASER MODE ONLY |
@@ -535,6 +536,7 @@ app/
   resources.py      bundled-asset paths for source and EXE runs
   apdu.py           APDU manager, script parser, script runner
   plc_errors.py     20 ms polling of PLC error bits R2000-R2015 / R2100-R2115
+  plc_busy.py       PLC busy-bit definitions R1200-R1208 (silent, future use)
   devices/          hardware layer: Device abstraction + one module per device
   extended_atr/     vendored Identiv SCR3310 V2 library (future ATR work; see §6)
   plc/              Keyence KV Host Link client library (`.F` / `.DF` float formats)
