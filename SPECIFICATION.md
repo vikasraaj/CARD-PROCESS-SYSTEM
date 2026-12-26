@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.013 · Platform: Windows · Status: first window implemented
+Version: 0.9.014 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -54,6 +54,8 @@ software must dial. Only the port matters.
 | OUT 1–16 | `R30100`–`R30115` | Output 1–16 |
 | OUT 17–32 | `R33100`–`R33115` | Output 17–32 |
 | Mode lamp 0 | `LR0` | TRANSPORT ONLY MODE |
+| PLC errors 1-16 | `R2000`-`R2015` | Error bits, polled every 20 ms (see §6) |
+| PLC errors 17-32 | `R2100`-`R2115` | Error bits, polled every 20 ms (see §6) |
 | Mode lamp 1 | `LR1` | CONTACT MODE ONLY |
 | Mode lamp 2 | `LR2` | NFC MODE ONLY |
 | Mode lamp 3 | `LR3` | LASER MODE ONLY |
@@ -390,6 +392,21 @@ OFF when the link returns, so momentary bits cannot stick ON. NFC and
 contact command failures record `io_error`, distinguishing a dead link
 from "no card"; DEVICES TESTING reports those as ERROR rows.
 
+### PLC error polling (`app/plc_errors.py`)
+
+The 32 PLC error bits — `R2000`-`R2015` (FEEDER DOWN ERROR, FEEDER UP
+ERROR, …, OUTFEEDER DOWN ERROR) and `R2100`-`R2115` (OUTFEEDER UP ERROR,
+SERVO ERROR, SPARE ERROR 1-8, ATR WAIT OUT ERROR, ATS RESPONSE WAIT
+ERROR, LASER WAIT RESPONSE ERROR, SPARE ERROR 9-11; full name/address
+table in `ERROR_BITS`) — are polled every **20 ms** on a worker thread,
+one request per bank, whenever the PLC is connected. Only rising edges
+are reported as ERROR log entries and recorded in the error popup (red
+arrow); a cleared error logs OK. A bit that stays ON is reported once —
+not every poll — and disconnect/reconnect does not re-report errors
+that are still ON. A failed read logs once per distinct message. If a
+read overruns the 20 ms tick, further ticks are skipped until it
+finishes, so polls never pile up behind a slow link.
+
 ### PLC client library (`app/plc/`)
 
 Host Link has no native floating-point format, but the client accepts
@@ -517,6 +534,7 @@ app/
   theme.py          palette and QSS (single styling source)
   resources.py      bundled-asset paths for source and EXE runs
   apdu.py           APDU manager, script parser, script runner
+  plc_errors.py     20 ms polling of PLC error bits R2000-R2015 / R2100-R2115
   devices/          hardware layer: Device abstraction + one module per device
   extended_atr/     vendored Identiv SCR3310 V2 library (future ATR work; see §6)
   plc/              Keyence KV Host Link client library (`.F` / `.DF` float formats)
