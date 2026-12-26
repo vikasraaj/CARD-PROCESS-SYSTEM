@@ -11,6 +11,15 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.023] - 2026-12-27
+
+### Changed
+
+- **IDLE means zero speed:** entering the IDLE machine state clears the
+  speed window, reads 0 cards/hour and stops `R1000` polling even if
+  `R400` still signals running; measuring resumes (clean baseline) only
+  after leaving IDLE.
+
 ## [0.9.022] - 2026-12-27
 
 ### Changed

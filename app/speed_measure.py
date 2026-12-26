@@ -15,6 +15,10 @@ already ON does not count as an edge.  A failed read clears the window
 reads never pile up behind a slow link (busy guard), so pulses shorter
 than the poll interval may be missed — again, the result is the
 window average.
+
+If the machine state is IDLE the speed is always zero: entering IDLE
+clears the window and stops polling even if ``R400`` still signals
+running, until the machine leaves IDLE again.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from .devices import STATUS_CONNECTED, PlcController
 from .run_control import PlcRunController
+from .state import MACHINE_IDLE, AppState
 
 #: Bit whose rising edges are counted as cards for the speed average.
 SPEED_PULSE_DEVICE = "R1000"
@@ -48,11 +53,13 @@ class PlcSpeedMeasure(QObject):
         self,
         plc: PlcController,
         run_control: PlcRunController,
+        state: AppState | None = None,
         parent: QObject | None = None,
         window_seconds: float = WINDOW_SECONDS,
     ) -> None:
         super().__init__(parent)
         self._plc = plc
+        self._state = state
         self._window_seconds = float(window_seconds)
         self._running = False
         self._busy = False
@@ -63,6 +70,8 @@ class PlcSpeedMeasure(QObject):
 
         self._bits_ready.connect(self._on_bits)
         run_control.running_changed.connect(self._on_running_changed)
+        if self._state is not None:
+            self._state.machine_state_changed.connect(self._on_machine_state)
         if run_control.running:  # already running when constructed
             self._on_running_changed(True)
 
@@ -78,12 +87,22 @@ class PlcSpeedMeasure(QObject):
 
     @property
     def measuring(self) -> bool:
-        return self._running
+        return self._running and not self._is_idle()
 
     @property
     def speed(self) -> int:
-        """Current average speed in cards/hour (0 while not running)."""
+        """Current average speed in cards/hour (0 while not running/idle)."""
         return self._speed
+
+    def _is_idle(self) -> bool:
+        return self._state is not None and self._state.machine_state == MACHINE_IDLE
+
+    def _on_machine_state(self, machine_state: str) -> None:
+        if machine_state == MACHINE_IDLE:
+            # IDLE means zero speed, whatever R400 says.
+            self._prev = None
+            self._edges.clear()
+            self._emit_speed(0)
 
     # ── Running gate ──────────────────────────────────────────────────────
     def _on_running_changed(self, running: bool) -> None:
@@ -94,7 +113,7 @@ class PlcSpeedMeasure(QObject):
 
     # ── Polling (only while running) ──────────────────────────────────────
     def _poll(self) -> None:
-        if not self._running or self._busy:
+        if not self.measuring or self._busy:
             return
         if self._plc.status != STATUS_CONNECTED:
             return
@@ -111,7 +130,7 @@ class PlcSpeedMeasure(QObject):
 
     def _on_bits(self, payload: object) -> None:
         self._busy = False
-        if not self._running:
+        if not self.measuring:
             return
         if isinstance(payload, str):
             # Unknown pulse state: drop the window, fail safe to 0.

@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.022 · Platform: Windows · Status: first window implemented
+Version: 0.9.023 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -178,7 +178,10 @@ while the machine is running — there is no measure button: while
 `R400` is ON, `R1000` is polled every 20 ms on a worker thread, rising
 edges are timestamped, and SPEED is their trailing 10-second average
 (edges × 3600 / 10 s). While not running the speed reads 0 and `R1000`
-is not polled. A read failure clears the window (fail-safe 0,
+is not polled. If the machine state is IDLE the speed is always zero:
+entering IDLE clears the window and stops polling even if `R400` still
+signals running, until the machine leaves IDLE again. A read failure
+clears the window (fail-safe 0,
 de-duplicated log). Pulses shorter than the poll interval may be missed
 on a slow link — the result is the window average.
 

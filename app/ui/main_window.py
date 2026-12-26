@@ -144,7 +144,7 @@ class MainWindow(QMainWindow):
         self._error_poller = PlcErrorPoller(self._plc, self)
         self._initialize = PlcInitializeController(self._plc, self)
         self._run_control = PlcRunController(self._plc, self._initialize, self)
-        self._speed_measure = PlcSpeedMeasure(self._plc, self._run_control, self)
+        self._speed_measure = PlcSpeedMeasure(self._plc, self._run_control, self._state, self)
 
         self._build()
         self._wire()
