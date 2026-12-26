@@ -11,6 +11,16 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.016] - 2026-12-27
+
+### Added
+
+- **PLC ready bits noted for future use** (`app/plc_ready.py`): ATR READY
+  `R1500`, ATS READ `R1501`, LASER READY `R1502`, LASER TRIGGER READY
+  `R1503` — recorded as `READY_BITS` constants only. Silent for now:
+  not polled, not logged, not shown in the UI, bundled into the EXE for
+  future work.
+
 ## [0.9.015] - 2026-12-27
 
 ### Added
