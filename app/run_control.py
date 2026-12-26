@@ -10,6 +10,9 @@ PAUSE uses the same ``B03`` bit: it is clickable only while running
 (``R400`` ON), and clicking it sends ``B03`` OFF.  When ``R400`` drops,
 the machine is no longer running and PAUSE locks again while START
 (with initialization still ON) becomes clickable.
+
+``B01`` is reserved as the PAUSE FLAG bit for future use; it is defined
+here (``PAUSE_FLAG_DEVICE``) but intentionally not read or written yet.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from .initialize import PlcInitializeController
 RUN_SEND_DEVICE = "B03"
 #: Bit the PLC holds ON while the machine is running.
 RUNNING_DEVICE = "R400"
+#: PAUSE FLAG bit — noted for future use; silent (not read/written yet).
+PAUSE_FLAG_DEVICE = "B01"
 
 #: How often the running bit is polled (milliseconds).
 POLL_INTERVAL_MS = 400

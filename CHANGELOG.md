@@ -11,6 +11,14 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.020] - 2026-12-27
+
+### Added
+
+- **PAUSE FLAG bit noted** (`B01`, `PAUSE_FLAG_DEVICE` in
+  `app/run_control.py`): defined for future pause-flag work, silent for
+  now — not read, written, polled or shown anywhere.
+
 ## [0.9.019] - 2026-12-27
 
 ### Added

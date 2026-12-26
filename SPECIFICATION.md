@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.019 · Platform: Windows · Status: first window implemented
+Version: 0.9.020 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -63,6 +63,7 @@ software must dial. Only the port matters.
 | Initialized | `R300` | PLC bit ON while initialized; polled every 400 ms |
 | Run send | `B03` | START sets ON, PAUSE sets OFF (only when initialized / running) |
 | Running | `R400` | PLC bit ON while running; polled every 400 ms |
+| Pause flag | `B01` | Reserved pause-flag bit (`PAUSE_FLAG_DEVICE` in `app/run_control.py`); silent/not used yet (future work) |
 | Mode lamp 1 | `LR1` | CONTACT MODE ONLY |
 | Mode lamp 2 | `LR2` | NFC MODE ONLY |
 | Mode lamp 3 | `LR3` | LASER MODE ONLY |
