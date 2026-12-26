@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.016 · Platform: Windows · Status: first window implemented
+Version: 0.9.017 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -57,7 +57,8 @@ software must dial. Only the port matters.
 | PLC errors 1-16 | `R2000`-`R2015` | Error bits, polled every 20 ms (see §6) |
 | PLC errors 17-32 | `R2100`-`R2115` | Error bits, polled every 20 ms (see §6) |
 | PLC busy bits | `R1200`-`R1208` | FEEDER/DOUBLE/COLOR/ATR/FLIP/ATS/LASER/OUTFEEDER/CENTERING BUSY — defined in `app/plc_busy.py`, silent/not used yet (future work) |
-| PLC ready bits | `R1500`-`R1503` | ATR READY / ATS READ / LASER READY / LASER TRIGGER READY — defined in `app/plc_ready.py`, silent/not used yet (future work) |
+| PLC ready bits | `R1500`-`R1503` | ATR READY / ATS READ / LASER READY / LASER TRIGGER READY - defined in `app/plc_ready.py`, silent/not used yet (future work) |
+| PLC result bits | `R1507`-`R1512` | ATR/ATS/LASER RESULT GOOD/BAD — CPS will set these on completion (future work); defined in `app/plc_results.py`, silent/not used yet |
 | Mode lamp 1 | `LR1` | CONTACT MODE ONLY |
 | Mode lamp 2 | `LR2` | NFC MODE ONLY |
 | Mode lamp 3 | `LR3` | LASER MODE ONLY |
@@ -539,6 +540,7 @@ app/
   plc_errors.py     20 ms polling of PLC error bits R2000-R2015 / R2100-R2115
   plc_busy.py       PLC busy-bit definitions R1200-R1208 (silent, future use)
   plc_ready.py      PLC ready-bit definitions R1500-R1503 (silent, future use)
+  plc_results.py    PLC result-bit definitions R1507-R1512 (silent, future use)
   devices/          hardware layer: Device abstraction + one module per device
   extended_atr/     vendored Identiv SCR3310 V2 library (future ATR work; see §6)
   plc/              Keyence KV Host Link client library (`.F` / `.DF` float formats)

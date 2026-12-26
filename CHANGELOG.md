@@ -11,6 +11,17 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.017] - 2026-12-27
+
+### Added
+
+- **PLC result bits noted for future work** (`app/plc_results.py`): ATR
+  RESULT GOOD `R1507` / BAD `R1508`, ATS RESULT GOOD `R1509` / BAD
+  `R1510`, LASER RESULT GOOD `R1511` / BAD `R1512` — recorded as
+  `RESULT_BITS` constants only. These are the bits CPS will set on the
+  PLC when it completes a result; for now they are not read or written
+  anywhere, and are bundled into the EXE for that future work.
+
 ## [0.9.016] - 2026-12-27
 
 ### Added
