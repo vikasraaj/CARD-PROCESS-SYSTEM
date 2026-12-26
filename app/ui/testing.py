@@ -23,6 +23,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QFileDialog,
     QFrame,
@@ -31,9 +32,11 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QPushButton,
     QScrollArea,
     QTableWidget,
     QTableWidgetItem,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -121,29 +124,221 @@ class TestingPage(QWidget):
         root.setContentsMargins(12, 8, 12, 8)
         root.setSpacing(8)
 
-        # ── Upper row: module selector + laser print test ────────────────
+        # ── Upper row: EzCad Control + Laser Print Test ──────────────────
         upper = QHBoxLayout()
         upper.setSpacing(8)
-        upper.addWidget(self._build_modules_panel(), stretch=3)
-        upper.addWidget(self._build_laser_panel(), stretch=2)
+        upper.addWidget(self._build_ezecad_panel(), stretch=1)
+        upper.addWidget(self._build_laser_panel(), stretch=1)
         root.addLayout(upper)
 
-        # ── Quick device actions (like the Config window's test panels) ──
-        root.addWidget(self._build_quick_actions())
+        # ── Lower row: Contact Reader (left) + NFC Reader (right) ────────
+        readers = QHBoxLayout()
+        readers.setSpacing(12)
+        contact_wrap = QWidget()
+        contact_wrap.setMinimumWidth(0)
+        contact_wrap.setLayout(self._build_contact_column())
+        nfc_wrap = QWidget()
+        nfc_wrap.setMinimumWidth(0)
+        nfc_wrap.setLayout(self._build_nfc_column())
+        readers.addWidget(contact_wrap, stretch=1)
+        readers.addWidget(nfc_wrap, stretch=1)
+        root.addLayout(readers, stretch=1)
 
-        # ── ATR test with an optional APDU script ────────────────────────
-        root.addWidget(self._build_contact_script_row())
+    def _build_ezecad_panel(self) -> QFrame:
+        panel = Card("Panel")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
 
-        # ── Control row ──────────────────────────────────────────────────
-        root.addWidget(self._build_controls())
+        title = QLabel("EZECAD CONTROL")
+        set_class(title, "PanelTitle")
+        layout.addWidget(title)
 
-        # ── Exchange log ─────────────────────────────────────────────────
-        root.addWidget(SectionLabel("EXCHANGE LOG"))
-        table_box = Card("Panel")
-        table_layout = QVBoxLayout(table_box)
-        table_layout.setContentsMargins(0, 0, 0, 0)
-        table_layout.addWidget(self._build_table())
-        root.addWidget(table_box, stretch=1)
+        file_row = QHBoxLayout()
+        file_row.setSpacing(6)
+        self._ezd_field = QLineEdit()
+        self._ezd_field.setReadOnly(True)
+        self._ezd_field.setPlaceholderText("No .ezd file selected")
+        set_class(self._ezd_field, "DeviceInput")
+        file_row.addWidget(self._ezd_field, stretch=1)
+
+        browse_btn = button("BROWSE", "RefreshButton")
+        browse_btn.setStyleSheet("padding: 6px 12px;")
+        browse_btn.clicked.connect(self._browse_ezd)
+        file_row.addWidget(browse_btn)
+        layout.addLayout(file_row)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(6)
+        open_btn = button("OPEN TO EZECAD", "RefreshButton")
+        open_btn.setStyleSheet("padding: 6px 12px;")
+        open_btn.clicked.connect(lambda: self.log_message.emit("INFO", "Open to EzCad requested."))
+        btn_row.addWidget(open_btn)
+
+        send_btn = button("SEND TO TEST DATA", "RefreshButton")
+        send_btn.setStyleSheet("padding: 6px 12px;")
+        send_btn.clicked.connect(lambda: self.log_message.emit("INFO", "Sent .ezd path to test data."))
+        btn_row.addWidget(send_btn)
+        btn_row.addStretch(1)
+        layout.addLayout(btn_row)
+        layout.addStretch(1)
+        return panel
+
+    def _browse_ezd(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select EzCad File", "", "EzCad Files (*.ezd);;All Files (*)"
+        )
+        if path:
+            self._ezd_field.setText(path)
+
+    def _build_contact_column(self) -> QVBoxLayout:
+        col = QVBoxLayout()
+        col.setSpacing(6)
+        col.addWidget(SectionLabel("CONTACT READER"))
+
+        script_row = QHBoxLayout()
+        script_row.setSpacing(6)
+        lbl = QLabel("ATR TEST SCRIPT")
+        set_class(lbl, "FieldLabel")
+        script_row.addWidget(lbl)
+
+        self._script_field = QLineEdit()
+        self._script_field.setReadOnly(True)
+        self._script_field.setPlaceholderText("No APDU script — ATR only")
+        set_class(self._script_field, "DeviceInput")
+        script_row.addWidget(self._script_field, stretch=1)
+
+        load_btn = button("LOAD SCRIPT", "RefreshButton")
+        load_btn.setStyleSheet("padding: 6px 12px;")
+        load_btn.clicked.connect(self._load_script)
+        script_row.addWidget(load_btn)
+        col.addLayout(script_row)
+
+        ctrl_row = QHBoxLayout()
+        ctrl_row.setSpacing(6)
+        ctrl_row.addWidget(SectionLabel("EXCHANGE LOG"))
+
+        for label, handler in (
+            ("ATR INFO", self._test_contact),
+            ("ATR SCAN", self._test_contact),
+            ("ATR TEST", self._atr_test_action),
+        ):
+            btn = button(label, "RefreshButton")
+            btn.setStyleSheet("padding: 6px 12px;")
+            btn.clicked.connect(handler)
+            ctrl_row.addWidget(btn)
+
+        clear_btn = button("CLEAR", "RefreshButton")
+        clear_btn.setStyleSheet("padding: 6px 12px;")
+        clear_btn.clicked.connect(self._clear_contact_log)
+        ctrl_row.addWidget(clear_btn)
+        ctrl_row.addStretch(1)
+        col.addLayout(ctrl_row)
+
+        contact_frame, self._contact_log = self._make_log_box(
+            "contact reader logs", "contact_reader_logs.txt"
+        )
+        col.addWidget(contact_frame, stretch=1)
+        return col
+
+    def _build_nfc_column(self) -> QVBoxLayout:
+        col = QVBoxLayout()
+        col.setSpacing(6)
+        col.addWidget(SectionLabel("NFC READER"))
+
+        quick_row = QHBoxLayout()
+        quick_row.setSpacing(6)
+        lbl = QLabel("QUICK TEST")
+        set_class(lbl, "FieldLabel")
+        quick_row.addWidget(lbl)
+
+        for label, handler in (
+            ("NFC INFO", self._test_nfc),
+            ("NFC BEEP", self._test_nfc),
+            ("NFC SCAN", self._test_nfc),
+        ):
+            btn = button(label, "RefreshButton")
+            btn.setStyleSheet("padding: 6px 12px;")
+            btn.clicked.connect(handler)
+            quick_row.addWidget(btn)
+
+        clear_btn = button("CLEAR", "RefreshButton")
+        clear_btn.setStyleSheet("padding: 6px 12px;")
+        clear_btn.clicked.connect(lambda: self._nfc_log.clear())
+        quick_row.addWidget(clear_btn)
+        quick_row.addStretch(1)
+        col.addLayout(quick_row)
+
+        nfc_log_hdr = QWidget()
+        nfc_log_hdr.setMinimumHeight(32)
+        nfc_log_hdr_layout = QHBoxLayout(nfc_log_hdr)
+        nfc_log_hdr_layout.setContentsMargins(0, 0, 0, 0)
+        nfc_log_hdr_layout.addWidget(SectionLabel("EXCHANGE LOG"))
+        nfc_log_hdr_layout.addStretch(1)
+        col.addWidget(nfc_log_hdr)
+        nfc_frame, self._nfc_log = self._make_log_box(
+            "nfc reader logs", "nfc_reader_logs.txt"
+        )
+        col.addWidget(nfc_frame, stretch=1)
+        return col
+
+    def _make_log_box(self, placeholder: str, default_filename: str) -> tuple[QFrame, QTextEdit]:
+        frame = QFrame()
+        frame.setStyleSheet("QFrame { background: #ffffff; border: 1px solid #1d2939; }")
+        layout = QVBoxLayout(frame)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(2)
+
+        icon_row = QHBoxLayout()
+        icon_row.setContentsMargins(0, 0, 2, 0)
+        icon_row.setSpacing(4)
+        icon_row.addStretch(1)
+
+        text_edit = QTextEdit()
+        text_edit.setReadOnly(True)
+        text_edit.setPlaceholderText(placeholder)
+        text_edit.setStyleSheet(
+            "QTextEdit { font-family: Consolas; font-size: 12px; background: #ffffff; border: none; }"
+        )
+
+        save_btn = QPushButton("💾")
+        save_btn.setFixedSize(24, 24)
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.setToolTip("Save logs")
+        save_btn.setStyleSheet(
+            "QPushButton { border: none; background: transparent; font-size: 13px; }"
+            "QPushButton:hover { background: #eef2f6; border-radius: 4px; }"
+        )
+        save_btn.clicked.connect(lambda: self._save_log_text(text_edit, default_filename))
+        icon_row.addWidget(save_btn)
+
+        copy_btn = QPushButton("📋")
+        copy_btn.setFixedSize(24, 24)
+        copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        copy_btn.setToolTip("Copy logs")
+        copy_btn.setStyleSheet(
+            "QPushButton { border: none; background: transparent; font-size: 13px; }"
+            "QPushButton:hover { background: #eef2f6; border-radius: 4px; }"
+        )
+        copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(text_edit.toPlainText()))
+        icon_row.addWidget(copy_btn)
+
+        layout.addLayout(icon_row)
+        layout.addWidget(text_edit, stretch=1)
+        return frame, text_edit
+
+    def _save_log_text(self, text_edit: QTextEdit, default_filename: str) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Logs", default_filename, "Text Files (*.txt);;All Files (*)"
+        )
+        if path:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text_edit.toPlainText())
+
+    def _clear_contact_log(self) -> None:
+        self._contact_log.clear()
+        self._ok = 0
+        self._errors = 0
 
     # ── Module selector ──────────────────────────────────────────────────
     def _build_modules_panel(self) -> QFrame:
@@ -224,10 +419,6 @@ class TestingPage(QWidget):
         self._laser_result.setWordWrap(True)
         layout.addWidget(self._laser_result)
         layout.addStretch(1)
-
-        self._module_checks["LASER CONTROLLER"].toggled.connect(
-            self._laser_send.setEnabled
-        )
         return panel
 
     # ── Quick device actions ────────────────────────────────────────────
@@ -607,13 +798,17 @@ class TestingPage(QWidget):
     @pyqtSlot(str, str, str, str, str)
     def _append_row(self, ts: str, device: str, command: str,
                     response: str, status: str) -> None:
-        row = self._table.rowCount()
-        self._table.setRowCount(row + 1)
         self._rows += 1
         if status == "OK":
             self._ok += 1
         elif status == "ERROR":
             self._errors += 1
+        line = f"[{ts}] {command} -> {response} ({status})"
+        if "NFC" in device.upper():
+            self._nfc_log.append(line)
+        else:
+            self._contact_log.append(line)
+        return
 
         status_color = {
             "OK": PALETTE["connected"],

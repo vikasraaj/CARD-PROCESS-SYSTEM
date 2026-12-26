@@ -7,11 +7,19 @@ pages and widgets stay unaware of each other.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication,
+    QDialog,
     QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
     QMainWindow,
+    QMessageBox,
+    QPushButton,
     QScrollArea,
     QStackedWidget,
     QVBoxLayout,
@@ -19,6 +27,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..devices import (
+    STATUS_ERROR,
     ContactReader,
     LaserController,
     NfcReader,
@@ -36,7 +45,7 @@ from ..state import (
     MACHINE_RUNNING,
     AppState,
 )
-from .devices_modes import DevicesModesPage
+from .devices_modes import DeviceErrorDialog, DevicesModesPage
 from .log_panel import LogPanel
 from .placeholder import PlaceholderPage
 from .plc_control import PlcControlPage
@@ -75,6 +84,47 @@ def _scrollable(page: QWidget) -> QScrollArea:
     return scroll
 
 
+class _ErrorArrowButton(QPushButton):
+    """Draggable red arrow tab that can be moved up/down along the edge."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("▸", parent)
+        self.setFixedSize(20, 48)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._drag_start_y: int | None = None
+        self._btn_start_y: int = 0
+        self._dragged = False
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_start_y = int(event.globalPosition().y())
+            self._btn_start_y = self.y()
+            self._dragged = False
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_start_y is not None and (event.buttons() & Qt.MouseButton.LeftButton):
+            dy = int(event.globalPosition().y()) - self._drag_start_y
+            if abs(dy) > 4:
+                self._dragged = True
+            if self._dragged and self.parentWidget() is not None:
+                max_y = max(0, self.parentWidget().height() - self.height())
+                new_y = max(0, min(max_y, self._btn_start_y + dy))
+                self.move(self.x(), new_y)
+                return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        was_dragged = self._dragged
+        self._drag_start_y = None
+        self._dragged = False
+        if was_dragged:
+            self.setDown(False)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -90,6 +140,7 @@ class MainWindow(QMainWindow):
 
         self._build()
         self._wire()
+        self._logs.add("INFO", "Application started.")
 
         screen = self.screen() or QApplication.primaryScreen()
         available = screen.availableGeometry() if screen is not None else None
@@ -136,7 +187,27 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(_scrollable(self._plc_control_page))
         for title in TAB_TITLES[5:]:
             self._stack.addWidget(PlaceholderPage(title))
-        root.addWidget(self._stack, stretch=1)
+
+        self._errors: list[str] = []
+        self._contact_errors: list[str] = []
+        self._nfc_errors: list[str] = []
+        for dev in self._devices:
+            dev.status_changed.connect(self._on_device_status)
+            dev.logged.connect(self._on_device_logged)
+
+        self._arrow_on_right = False
+        self._stack_host = QWidget()
+        stack_layout = QVBoxLayout(self._stack_host)
+        stack_layout.setContentsMargins(0, 0, 0, 0)
+        stack_layout.addWidget(self._stack)
+        root.addWidget(self._stack_host, stretch=1)
+
+        self._err_btn = _ErrorArrowButton(self._stack_host)
+        self._err_btn.move(0, 36)
+        self._err_btn.setToolTip("View PLC errors (drag up/down to move)")
+        self._err_btn.clicked.connect(self._show_errors)
+        self._apply_arrow_style()
+        self._err_btn.raise_()
 
         self._auto_connector = AutoConnector(
             self._plc, self._laser, self._nfc, self._contact,
@@ -157,6 +228,129 @@ class MainWindow(QMainWindow):
         self._toolbar.final_requested.connect(self._on_final)
         self._toolbar.reset_requested.connect(self._on_reset)
         self._toolbar.speed_changed.connect(self._state.set_speed)
+        self._toolbar.admin_login_requested.connect(self._on_admin_login)
+        self._testing_page.log_message.connect(self._on_device_logged)
+
+    def _on_admin_login(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Admin Login")
+        dlg.setFixedSize(320, 170)
+
+        layout = QVBoxLayout(dlg)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        user_edit = QLineEdit()
+        user_edit.setPlaceholderText("Username")
+        layout.addWidget(user_edit)
+
+        pass_edit = QLineEdit()
+        pass_edit.setPlaceholderText("Password")
+        pass_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        layout.addWidget(pass_edit)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(dlg.reject)
+        btn_row.addWidget(cancel_btn)
+
+        login_btn = QPushButton("Login")
+        login_btn.setDefault(True)
+
+        def _try_login() -> None:
+            if user_edit.text().strip() == "admin" and pass_edit.text() in ("admin", "1234"):
+                QMessageBox.information(dlg, "Admin Login", "Logged in as Admin.")
+                dlg.accept()
+            else:
+                QMessageBox.warning(dlg, "Admin Login", "Invalid username or password.")
+
+        login_btn.clicked.connect(_try_login)
+        btn_row.addWidget(login_btn)
+        layout.addLayout(btn_row)
+        dlg.exec()
+
+    def _on_device_status(self, name: str, status: str, detail: str) -> None:
+        if status == STATUS_ERROR and detail:
+            self._record_error(f"{name}: {detail}")
+
+    def _on_device_logged(self, level: str, message: str) -> None:
+        if level.upper() == "ERROR":
+            self._record_error(message)
+
+    def _record_error(self, message: str) -> None:
+        stamp = datetime.now().strftime("%H:%M:%S")
+        entry = f"[{stamp}] {message}"
+        upper = message.upper()
+        if "CONTACT" in upper:
+            if not self._contact_errors or not self._contact_errors[-1].endswith(message):
+                self._contact_errors.append(entry)
+        elif "NFC" in upper:
+            if not self._nfc_errors or not self._nfc_errors[-1].endswith(message):
+                self._nfc_errors.append(entry)
+        else:
+            if not self._errors or not self._errors[-1].endswith(message):
+                self._errors.append(entry)
+        total = len(self._errors) + len(self._contact_errors) + len(self._nfc_errors)
+        self._err_btn.setToolTip(f"View PLC errors ({total})")
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._position_arrow()
+
+    def _position_arrow(self) -> None:
+        if not hasattr(self, "_err_btn"):
+            return
+        max_y = max(0, self._stack_host.height() - self._err_btn.height())
+        y = max(0, min(max_y, self._err_btn.y()))
+        x = max(0, self._stack_host.width() - self._err_btn.width()) if self._arrow_on_right else 0
+        self._err_btn.move(x, y)
+
+    def _apply_arrow_style(self) -> None:
+        if self._arrow_on_right:
+            self._err_btn.setText("◂")
+            radius = "border-top-left-radius: 4px; border-bottom-left-radius: 4px;"
+        else:
+            self._err_btn.setText("▸")
+            radius = "border-top-right-radius: 4px; border-bottom-right-radius: 4px;"
+        self._err_btn.setStyleSheet(
+            "QPushButton { border: none; background: #d92d20; color: #ffffff; "
+            f"font-size: 13px; font-weight: bold; {radius} }}"
+            "QPushButton:hover { background: #b42318; }"
+        )
+
+    def _clamp_dialog_y(self, y: int, dlg_height: int) -> int:
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return y
+        avail = screen.availableGeometry()
+        return max(avail.top() + 8, min(y, avail.bottom() - dlg_height - 44))
+
+    def _flip_arrow_and_dialog(self, dlg_width: int, dlg_height: int = 260) -> tuple[int, int]:
+        self._arrow_on_right = not self._arrow_on_right
+        self._apply_arrow_style()
+        self._position_arrow()
+        if self._arrow_on_right:
+            pos = self._err_btn.mapToGlobal(self._err_btn.rect().topLeft())
+            return (pos.x() - dlg_width - 4, self._clamp_dialog_y(pos.y(), dlg_height))
+        pos = self._err_btn.mapToGlobal(self._err_btn.rect().topRight())
+        return (pos.x() + 4, self._clamp_dialog_y(pos.y(), dlg_height))
+
+    def _show_errors(self) -> None:
+        dlg = DeviceErrorDialog(
+            self._errors,
+            self._contact_errors,
+            self._nfc_errors,
+            self,
+            flip_cb=lambda: self._flip_arrow_and_dialog(360, 260),
+        )
+        if self._arrow_on_right:
+            pos = self._err_btn.mapToGlobal(self._err_btn.rect().topLeft())
+            dlg.move(pos.x() - dlg.width() - 4, self._clamp_dialog_y(pos.y(), dlg.height()))
+        else:
+            pos = self._err_btn.mapToGlobal(self._err_btn.rect().topRight())
+            dlg.move(pos.x() + 4, self._clamp_dialog_y(pos.y(), dlg.height()))
+        dlg.exec()
 
         self._state.machine_state_changed.connect(self._on_machine_state)
         self._state.mode_changed.connect(

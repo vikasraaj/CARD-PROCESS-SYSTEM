@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Callable
 
 import threading
@@ -11,6 +12,8 @@ from PyQt6.QtGui import QIntValidator
 from PyQt6.QtWidgets import (
     QButtonGroup,
     QComboBox,
+    QDialog,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -18,12 +21,14 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from ..devices import (
     STATUS_CONNECTED,
+    STATUS_ERROR,
     STATUS_WAITING,
     ContactReader,
     Device,
@@ -68,6 +73,89 @@ def _input(
     if validator is not None:
         field.setValidator(validator)
     return field
+
+
+class DeviceErrorDialog(QDialog):
+    """Popup dialog showing recorded PLC, Contact Reader, and NFC Reader errors."""
+
+    def __init__(
+        self,
+        plc_errors: list[str],
+        contact_errors: list[str] | None = None,
+        nfc_errors: list[str] | None = None,
+        parent: QWidget | None = None,
+        flip_cb: Callable[[], tuple[int, int]] | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("PLC Error")
+        self.resize(360, 260)
+        self._plc_errors = list(plc_errors)
+        self._on_right = False
+        self._flip_cb = flip_cb
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+
+        header = QLabel("PLC ERROR")
+        header.setStyleSheet("color: #d92d20; font-size: 13px; font-weight: bold;")
+        layout.addWidget(header)
+
+        box_style = (
+            "font-family: Consolas; font-size: 12px; color: #475467;"
+            "background: #f2f4f7; border: 1px solid #d0d5dd; border-radius: 4px; padding: 6px;"
+        )
+
+        self._text = QTextEdit()
+        self._text.setReadOnly(True)
+        self._text.setStyleSheet(box_style)
+        self._text.setPlainText(
+            "\n".join(self._plc_errors) if self._plc_errors else "No PLC errors recorded."
+        )
+        layout.addWidget(self._text, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+
+        flip_btn = QPushButton("⇄ Flip")
+        flip_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        flip_btn.clicked.connect(self._flip)
+        btn_row.addWidget(flip_btn)
+
+        save_btn = QPushButton("💾 Save")
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.clicked.connect(self._save)
+        btn_row.addWidget(save_btn)
+
+        hide_btn = QPushButton("Hide")
+        hide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        hide_btn.clicked.connect(self.accept)
+        btn_row.addWidget(hide_btn)
+
+        layout.addLayout(btn_row)
+
+    def _flip(self) -> None:
+        if self._flip_cb is not None:
+            x, y = self._flip_cb()
+            self.move(x, y)
+            return
+        self._on_right = not self._on_right
+        parent = self.parentWidget()
+        if parent is not None:
+            geo = parent.frameGeometry()
+            if self._on_right:
+                x = geo.right() - self.width() - 24
+            else:
+                x = geo.left() + 28
+            self.move(x, self.y())
+
+    def _save(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save PLC Errors", "plc_errors.txt", "Text Files (*.txt);;All Files (*)"
+        )
+        if path:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(self._text.toPlainText() + "\n")
 
 
 class DeviceCard(Card):

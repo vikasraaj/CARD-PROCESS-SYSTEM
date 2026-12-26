@@ -44,6 +44,7 @@ class Toolbar(QFrame):
     final_requested = pyqtSignal()
     reset_requested = pyqtSignal()
     speed_changed = pyqtSignal(int)
+    admin_login_requested = pyqtSignal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -89,6 +90,11 @@ class Toolbar(QFrame):
         speed_layout.addWidget(speed_label)
         speed_layout.addWidget(self._speed_input, stretch=1)
         layout.addWidget(speed_box, stretch=1)
+
+        self._admin_btn = button("ADMIN LOGIN", "ToolButton")
+        self._admin_btn.setStyleSheet("color: #000000;")
+        self._admin_btn.clicked.connect(self.admin_login_requested)
+        layout.addWidget(self._admin_btn, stretch=1)
 
     def speed(self) -> int:
         return self._speed_input.value()

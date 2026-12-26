@@ -4,8 +4,19 @@ from __future__ import annotations
 
 import datetime
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..theme import PALETTE, set_class
 from .widgets import Card, SectionLabel
@@ -29,10 +40,44 @@ class LogPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
 
-        layout.addWidget(SectionLabel("LOGS"))
+        hdr = QHBoxLayout()
+        hdr.setContentsMargins(0, 0, 0, 0)
+        hdr.setSpacing(6)
+        hdr.addWidget(SectionLabel("LOGS"))
 
-        box = Card("LogPanel")
-        box_layout = QVBoxLayout(box)
+        self._toggle_btn = QPushButton("▼")
+        self._toggle_btn.setFixedSize(20, 20)
+        self._toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._toggle_btn.setStyleSheet(
+            "QPushButton { border: none; background: transparent; color: #027a48; font-size: 12px; font-weight: bold; }"
+            "QPushButton:hover { background: #eef2f6; border-radius: 4px; }"
+        )
+        self._toggle_btn.setToolTip("Collapse / Expand logs")
+        self._toggle_btn.clicked.connect(self._toggle_collapse)
+        hdr.addWidget(self._toggle_btn)
+
+        hdr.addStretch(1)
+
+        link_style = (
+            "QPushButton { border: none; background: transparent; color: #175cd3; font-size: 11px; padding: 2px 6px; }"
+            "QPushButton:hover { background: #eef2f6; border-radius: 4px; }"
+        )
+        save_btn = QPushButton("💾 Save")
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.setStyleSheet(link_style)
+        save_btn.clicked.connect(self._save_logs)
+        hdr.addWidget(save_btn)
+
+        view_btn = QPushButton("⤢ View")
+        view_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        view_btn.setStyleSheet(link_style)
+        view_btn.clicked.connect(self._view_logs)
+        hdr.addWidget(view_btn)
+
+        layout.addLayout(hdr)
+
+        self._box = Card("LogPanel")
+        box_layout = QVBoxLayout(self._box)
         box_layout.setContentsMargins(4, 4, 4, 4)
 
         self._list = QListWidget()
@@ -41,7 +86,48 @@ class LogPanel(QWidget):
         self._list.setFocusPolicy(self._list.focusPolicy())
         box_layout.addWidget(self._list)
 
-        layout.addWidget(box)
+        layout.addWidget(self._box)
+
+    def _all_text(self) -> str:
+        return "\n".join(self._list.item(i).text() for i in range(self._list.count()))
+
+    def _toggle_collapse(self) -> None:
+        visible = not self._box.isVisible()
+        self._box.setVisible(visible)
+        self._toggle_btn.setText("▼" if visible else "▲")
+
+    def _save_logs(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Logs", "logs.txt", "Text Files (*.txt);;All Files (*)"
+        )
+        if path:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(self._all_text() + "\n")
+
+    def _view_logs(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Logs")
+        dlg.resize(760, 460)
+        v = QVBoxLayout(dlg)
+        txt = QTextEdit()
+        txt.setReadOnly(True)
+        txt.setStyleSheet("font-family: Consolas; font-size: 12px; color: #1d2939; background: #ffffff;")
+        txt.setPlainText(self._all_text() or "No logs recorded.")
+        v.addWidget(txt, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        save_btn = QPushButton("💾 Save")
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.clicked.connect(self._save_logs)
+        btn_row.addWidget(save_btn)
+
+        close_btn = QPushButton("Close")
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_btn.clicked.connect(dlg.accept)
+        btn_row.addWidget(close_btn)
+        v.addLayout(btn_row)
+        dlg.exec()
 
     def add(self, level: str, message: str) -> None:
         level = level.upper()

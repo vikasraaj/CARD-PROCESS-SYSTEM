@@ -119,21 +119,17 @@ class ManualOutput(QWidget):
     def __init__(self, bit: int, name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._bit = bit
+        self._name = name
         self._number = BASE_OUTPUT_NUMBER + bit
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-
-        caption = QLabel(name)
-        set_class(caption, "IoName")
-        caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        caption.setWordWrap(True)
-        layout.addWidget(caption)
-        self._caption = caption
+        layout.setSpacing(0)
 
         self._button = QPushButton()
         set_class(self._button, "ManualButton")
+        self._button.setMinimumHeight(44)
+        self._button.setStyleSheet("color: #000000;")
         self._button.setCheckable(True)
         self._button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._button.toggled.connect(self._on_toggled)
@@ -141,7 +137,7 @@ class ManualOutput(QWidget):
         self._refresh_text(False)
 
     def _refresh_text(self, on: bool) -> None:
-        self._button.setText(f"OUT {self._number:02d} · {'ON' if on else 'OFF'}")
+        self._button.setText(f"{self._name}\nOUT {self._number:02d} · {'ON' if on else 'OFF'}")
 
     def _on_toggled(self, checked: bool) -> None:
         self._refresh_text(checked)
@@ -161,7 +157,6 @@ class ManualOutput(QWidget):
 
     def set_tooltip(self, text: str) -> None:
         self.setToolTip(text)
-        self._caption.setToolTip(text)
         self._button.setToolTip(text)
 
 
@@ -278,6 +273,7 @@ class PlcManualPage(QWidget):
 
         title = QLabel("TRANSPORT")
         set_class(title, "PanelTitle")
+        title.setStyleSheet("color: #027a48; font-weight: bold;")
         layout.addWidget(title)
 
         # Row 1: position readout | offset | step speed (equal columns)
@@ -294,28 +290,38 @@ class PlcManualPage(QWidget):
         set_class(self._position, "PositionValue")
         self._position.setAlignment(Qt.AlignmentFlag.AlignCenter)
         readout_layout.addWidget(self._position)
-        body.addWidget(FieldColumn("ACTUAL POSITION", readout), stretch=1)
+        pos_col = FieldColumn("ACTUAL POSITION", readout)
+        pos_col.setStyleSheet("background: transparent; QLabel { color: #0052a5; }")
+        body.addWidget(pos_col, stretch=1)
 
         offset_row = QWidget()
+        offset_row.setStyleSheet("background: transparent;")
         offset_layout = QHBoxLayout(offset_row)
         offset_layout.setContentsMargins(0, 0, 0, 0)
         offset_layout.setSpacing(6)
         self._offset_input = QLineEdit("0")
+        self._offset_input.setStyleSheet("border: 1px solid #155eef;")
         set_class(self._offset_input, "DeviceInput")
         self._offset_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._offset_input.setValidator(self._float_validator())
         self._offset_set = button("SET", "ToolButton")
+        self._offset_set.setStyleSheet("color: #000000; border: 1px solid #800080;")
         self._offset_set.clicked.connect(self._write_offset)
-        offset_layout.addWidget(self._offset_input, stretch=1)
-        offset_layout.addWidget(self._offset_set)
-        body.addWidget(FieldColumn("OFFSET", offset_row), stretch=1)
+        offset_col = FieldColumn("OFFSET", self._offset_input)
+        offset_col.setStyleSheet("background: transparent; QLabel { color: #0052a5; }")
+        offset_layout.addWidget(offset_col, stretch=1)
+        offset_layout.addWidget(self._offset_set, alignment=Qt.AlignmentFlag.AlignBottom)
+        body.addWidget(offset_row, stretch=1)
 
         self._speed_input = QLineEdit("1000")
+        self._speed_input.setStyleSheet("border: 1px solid #155eef;")
         set_class(self._speed_input, "DeviceInput")
         self._speed_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._speed_input.setValidator(self._float_validator())
         self._speed_input.editingFinished.connect(self._speed_changed)
-        body.addWidget(FieldColumn("STEP SPEED", self._speed_input), stretch=1)
+        speed_col = FieldColumn("STEP SPEED", self._speed_input)
+        speed_col.setStyleSheet("background: transparent; QLabel { color: #0052a5; }")
+        body.addWidget(speed_col, stretch=1)
 
         layout.addLayout(body)
 
@@ -326,7 +332,8 @@ class PlcManualPage(QWidget):
         self._jog_plus = button("JOG +", "ManualButton")
         self._home = button("TRANSPORT HOME", "ManualButton")
         self._step = button("STEP", "ManualButton")
-        for widget in (self._jog_minus, self._jog_plus, self._home, self._step):
+        for widget in (self._jog_plus, self._jog_minus, self._home, self._step):
+            widget.setStyleSheet("color: #000000; border: 1px solid #800080;")
             jog_row.addWidget(widget, stretch=1)
         layout.addLayout(jog_row)
 
