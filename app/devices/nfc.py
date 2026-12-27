@@ -293,6 +293,11 @@ class NfcReader(Device):
             self._io_error = ""
             return response[:buf_size] if buf_size else response
 
+    def buzzer(self) -> bool:
+        """Trigger a short beep on the NFC reader."""
+        resp = self.send_command(0x04, 0x28, 0x00, 0x00)
+        return bool(resp)
+
     def inventory(self) -> str | None:
         """Scan for a card and return its UID as hex, or None if no card."""
         response = self.send_command(0x2F, 0x01)  # ISO 14443A inventory

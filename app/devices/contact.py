@@ -163,13 +163,31 @@ class ContactReader(Device):
         """
         with self._lock:
             connection = self._connection
+            reader_name = self._reader_name
+        if connection is None and reader_name:
+            try:
+                from smartcard.System import readers as pcsc_readers
+
+                for r in pcsc_readers():
+                    if str(r) == reader_name:
+                        connection = r.createConnection()
+                        with self._lock:
+                            self._connection = connection
+                        break
+            except Exception:
+                connection = None
         if connection is None:
             self._io_error = ""
             return None
         try:
+            connection.connect()
             atr = " ".join(f"{byte:02X}" for byte in connection.getATR())
         except Exception as exc:
-            self._io_error = f"Contact reader communication failed: {exc}"
+            msg = str(exc).lower()
+            if "0x80100069" in msg or "removed" in msg or "no smart card" in msg:
+                self._io_error = ""
+            else:
+                self._io_error = f"Contact reader communication failed: {exc}"
             return None
         self._io_error = ""
         return atr

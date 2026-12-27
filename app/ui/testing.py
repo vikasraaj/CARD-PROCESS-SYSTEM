@@ -22,7 +22,7 @@ import subprocess
 import threading
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QColor, QTextCursor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -279,8 +279,8 @@ class TestingPage(QWidget):
         quick_row.addWidget(lbl)
 
         for label, handler in (
-            ("NFC INFO", self._test_nfc),
-            ("NFC BEEP", self._test_nfc),
+            ("NFC INFO", self._test_nfc_info),
+            ("NFC BEEP", self._test_nfc_beep),
             ("NFC SCAN", self._test_nfc),
         ):
             btn = button(label, "RefreshButton")
@@ -326,7 +326,7 @@ class TestingPage(QWidget):
         icon_bar = QWidget()
         icon_bar.setStyleSheet("background: transparent; border: none;")
         icon_row = QHBoxLayout(icon_bar)
-        icon_row.setContentsMargins(0, 2, 4, 0)
+        icon_row.setContentsMargins(0, 2, 22, 0)
         icon_row.setSpacing(4)
 
         save_btn = QPushButton("💾")
@@ -535,25 +535,41 @@ class TestingPage(QWidget):
         return row
 
     def _load_script(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(
+        paths, _ = QFileDialog.getOpenFileNames(
             self,
-            "Select APDU script",
+            "Select APDU script(s)",
             "",
             "APDU scripts (*.txt *.apdu);;All files (*)",
         )
-        if not path:
+        if not paths:
             return
-        try:
-            script = APDUScript.load(path)
-        except Exception as exc:
-            self.log_message.emit("ERROR", f"APDU script could not be loaded: {exc}")
+        scripts: list[APDUScript] = []
+        for path in paths:
+            try:
+                scripts.append(APDUScript.load(path))
+            except Exception as exc:
+                self.log_message.emit("ERROR", f"APDU script could not be loaded ({path}): {exc}")
+        if not scripts:
             return
-        self._apdu_script = script
-        self._script_field.setText(path)
-        self._script_field.setToolTip(path)
+        combined = APDUScript([step for s in scripts for step in s.steps])
+        script_names = ", ".join(s.name for s in scripts)
+        self._apdu_script = combined
+        self._script_field.setText("; ".join(paths))
+        self._script_field.setToolTip("\n".join(paths))
         self.log_message.emit(
-            "INFO", f"APDU script loaded: {script.name} ({len(script)} steps)."
+            "INFO", f"APDU script(s) loaded: {script_names} ({len(combined)} steps)."
         )
+        for path, script in zip(paths, scripts):
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                    content = fh.read().strip()
+            except OSError:
+                content = ""
+            self._prepend_log(
+                self._contact_log,
+                f"[{self._now()}] APDU SCRIPT LOADED: {script.name} ({len(script)} steps)\n{content}\n",
+                "#1d2939",
+            )
 
     def _clear_script(self) -> None:
         self._apdu_script = None
@@ -749,7 +765,7 @@ class TestingPage(QWidget):
 
     @staticmethod
     def _now() -> str:
-        return datetime.datetime.now().strftime("%H:%M:%S")
+        return datetime.datetime.now().strftime("%I:%M:%S %p")
 
     def _test_plc(self, device: str) -> None:
         try:
@@ -757,6 +773,24 @@ class TestingPage(QWidget):
             self._row.emit(self._now(), "PLC CONTROLLER", "READ", str(value), "OK")
         except Exception as exc:
             self._row.emit(self._now(), "PLC CONTROLLER", "READ", str(exc), "ERROR")
+
+    def _test_nfc_info(self) -> None:
+        nfc = self._devices["NFC READER"]
+        info = nfc.reader_info()
+        if info:
+            self._row.emit(self._now(), "NFC READER", "READER INFO", info, "OK")
+        else:
+            detail = getattr(nfc, "io_error", "") or "NFC reader is not connected"
+            self._row.emit(self._now(), "NFC READER", "READER INFO", detail, "ERROR")
+
+    def _test_nfc_beep(self) -> None:
+        nfc = self._devices["NFC READER"]
+        ok = nfc.buzzer()
+        if ok:
+            self._row.emit(self._now(), "NFC READER", "BUZZER", "Beep OK", "OK")
+        else:
+            detail = getattr(nfc, "io_error", "") or "NFC reader is not connected"
+            self._row.emit(self._now(), "NFC READER", "BUZZER", detail, "ERROR")
 
     def _test_nfc(self) -> None:
         nfc = self._devices["NFC READER"]
@@ -772,6 +806,9 @@ class TestingPage(QWidget):
 
     def _test_contact(self) -> None:
         contact = self._devices["CONTACT READER"]
+        if contact.status != STATUS_CONNECTED:
+            self._row.emit(self._now(), "CONTACT READER", "GET ATR", "Reader is not connected", "ERROR")
+            return
         atr = contact.get_atr()
         if atr:
             self._row.emit(self._now(), "CONTACT READER", "GET ATR", atr, "OK")
@@ -823,6 +860,14 @@ class TestingPage(QWidget):
     # ══════════════════════════════════════════════════════════════════════
     # Log table (GUI thread only)
     # ══════════════════════════════════════════════════════════════════════
+    def _prepend_log(self, text_edit: QTextEdit, text: str, color: str) -> None:
+        cursor = text_edit.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.Start)
+        text_edit.setTextCursor(cursor)
+        text_edit.setTextColor(QColor(color))
+        text_edit.insertPlainText(text + "\n")
+        text_edit.moveCursor(QTextCursor.MoveOperation.Start)
+
     @pyqtSlot(str, str, str, str, str)
     def _append_row(self, ts: str, device: str, command: str,
                     response: str, status: str) -> None:
@@ -831,11 +876,21 @@ class TestingPage(QWidget):
             self._ok += 1
         elif status == "ERROR":
             self._errors += 1
-        line = f"[{ts}] {command} -> {response} ({status})"
+        color = {
+            "OK": "#027a48",
+            "ERROR": "#d92d20",
+        }.get(status, "#475467")
         if "NFC" in device.upper():
-            self._nfc_log.append(line)
+            self._prepend_log(self._nfc_log, f"[{ts}] {command} -> {response} ({status})", color)
         else:
-            self._contact_log.append(line)
+            if status == "ERROR" and "not connected" in response.lower():
+                self._prepend_log(self._contact_log, f"[{ts}] Reader is not connected", color)
+            else:
+                self._prepend_log(
+                    self._contact_log,
+                    f"[{ts}] {command}\nATR / Data: {response}\nStatus: {status}\n",
+                    color,
+                )
         return
 
         status_color = {
