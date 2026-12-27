@@ -11,6 +11,18 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.026] - 2026-12-27
+
+### Added
+
+- **PARAMETER button** in the CONTACT READER card (bottom-right):
+  opens an ATR Parameters popup powered by the vendored extended ATR
+  library (`app/atr_parameters.py`, read on a worker thread) showing
+  ATR Info, ATR Current Protocol, ATR Current Voltage Level, ATR
+  Current Frequency and ATR Baud Speed (clock ÷ ETU). Per-field
+  failures (no card, escape commands disabled, non-SCR3310 reader)
+  degrade to "Unavailable (…)" instead of failing the popup.
+
 ## [0.9.025] - 2026-12-27
 
 ### Added

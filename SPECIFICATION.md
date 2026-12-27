@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.025 · Platform: Windows · Status: first window implemented
+Version: 0.9.026 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -239,7 +239,16 @@ Four device cards in a 2×2 grid, each with address fields and a status:
 Status values: `○ DISCONNECTED`, `◌ WAITING TO CONNECT`, `● CONNECTED`,
 `× ERROR` (details in the log). Card borders follow the status colour.
 
-Below the cards, the five mode buttons.
+Below the cards, the six mode buttons.
+
+The CONTACT READER card has a **PARAMETER** button (bottom-right) that
+opens an ATR Parameters popup, read on a worker thread through the
+vendored extended ATR library (`app/atr_parameters.py`): ATR Info
+(hex), ATR Current Protocol (active T=0/T=1), ATR Current Voltage Level
+(enabled classes from the power-up settings), ATR Current Frequency
+(clock MHz) and ATR Baud Speed (clock ÷ ETU). Each field degrades
+independently to "Unavailable (…)" (e.g. no card, or CCID escape
+commands disabled) instead of failing the whole popup.
 
 ### 5.2 DEVICES TESTING
 

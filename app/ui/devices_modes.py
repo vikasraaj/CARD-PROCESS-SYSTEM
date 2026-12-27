@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -26,6 +27,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..atr_parameters import read_atr_parameters as _fetch_atr_parameters
 from ..devices import (
     STATUS_CONNECTED,
     STATUS_ERROR,
@@ -167,11 +169,13 @@ class DeviceCard(Card):
         fields: list[tuple[str, QWidget]],
         connect_cb: Callable[["DeviceCard"], None],
         parent: QWidget | None = None,
+        footer: QWidget | None = None,
     ) -> None:
         super().__init__("DeviceCard", parent)
         self.device = device
         self.inputs: dict[str, QWidget] = {}
         self._connect_cb = connect_cb
+        self._footer = footer
         self.setMinimumHeight(150)
         self._build(fields)
         device.status_changed.connect(self._on_status)
@@ -214,6 +218,12 @@ class DeviceCard(Card):
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
 
+        if self._footer is not None:
+            footer_row = QHBoxLayout()
+            footer_row.addStretch(1)
+            footer_row.addWidget(self._footer)
+            layout.addLayout(footer_row)
+
         layout.addStretch(1)
 
     # ── Behaviour ─────────────────────────────────────────────────────────
@@ -241,6 +251,7 @@ class DevicesModesPage(QWidget):
 
     log_message = pyqtSignal(str, str)  # level, message
     _readers_ready = pyqtSignal(list)   # PC/SC reader names, from a worker
+    _atr_params_ready = pyqtSignal(dict)  # ATR parameter strings, from a worker
 
     def __init__(
         self,
@@ -260,7 +271,10 @@ class DevicesModesPage(QWidget):
         self._cards: list[DeviceCard] = []
         self._mode_buttons: dict[str, QPushButton] = {}
         self._refreshing_readers = False
+        self._atr_value_labels: dict[str, QLabel] = {}
+        self._atr_dialog: QDialog | None = None
         self._readers_ready.connect(self._apply_readers)
+        self._atr_params_ready.connect(self._fill_atr_parameters)
         self._build()
         self._contact.status_changed.connect(self._on_contact_status)
 
@@ -311,8 +325,18 @@ class DevicesModesPage(QWidget):
         self._reader_field = _input("Auto-detecting reader...", read_only=True)
         self._reader_field.setMinimumWidth(240)
         self._reader_field.setToolTip("PC/SC contact reader attached to this PC")
+        self._parameter_btn = button("PARAMETER", "ToolButton")
+        self._parameter_btn.setMinimumWidth(150)
+        self._parameter_btn.setMinimumHeight(36)
+        self._parameter_btn.setToolTip(
+            "Show ATR information, protocol, voltage, frequency and baud speed"
+        )
+        self._parameter_btn.clicked.connect(self._show_atr_parameters)
         contact_card = DeviceCard(
-            self._contact, [("DETECTED DEVICE", self._reader_field)], self._connect_contact
+            self._contact,
+            [("DETECTED DEVICE", self._reader_field)],
+            self._connect_contact,
+            footer=self._parameter_btn,
         )
         self._refresh_readers()
 
@@ -388,6 +412,78 @@ class DevicesModesPage(QWidget):
         self._nfc.connect(ip, port)
 
     # ── Helpers ──────────────────────────────────────────────────────────
+    # ── ATR parameters popup (PARAMETER button, extended ATR library) ─────
+    def _show_atr_parameters(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("ATR Parameters")
+        dlg.resize(520, 280)
+        layout = QVBoxLayout(dlg)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        title = QLabel("ATR PARAMETERS")
+        set_class(title, "PanelTitle")
+        layout.addWidget(title)
+
+        form = QFormLayout()
+        self._atr_value_labels = {}
+        for key, caption in (
+            ("atr_info", "ATR Info:"),
+            ("protocol", "ATR Current Protocol:"),
+            ("voltage", "ATR Current Voltage Level:"),
+            ("frequency", "ATR Current Frequency:"),
+            ("baud", "ATR Baud Speed:"),
+        ):
+            value = QLabel("Reading…")
+            set_class(value, "DetailLabel")
+            value.setWordWrap(True)
+            value.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            self._atr_value_labels[key] = value
+            form.addRow(caption, value)
+        layout.addLayout(form)
+        layout.addStretch(1)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        close_btn = button("Close", "ToolButton")
+        close_btn.clicked.connect(dlg.accept)
+        btn_row.addWidget(close_btn)
+        layout.addLayout(btn_row)
+
+        self._atr_dialog = dlg
+        reader_name = self._contact.reader_name or None
+        threading.Thread(
+            target=self._read_atr_parameters_thread, args=(reader_name,), daemon=True
+        ).start()
+        try:
+            dlg.exec()
+        finally:
+            self._atr_dialog = None
+            self._atr_value_labels = {}
+
+    def _read_atr_parameters_thread(self, reader_name: str | None) -> None:
+        try:
+            data = _fetch_atr_parameters(reader_name)
+        except Exception as exc:  # factory-level failure guard
+            data = {key: f"Unavailable ({exc})" for key in self._atr_value_labels}
+        self._atr_params_ready.emit(data)
+
+    def _fill_atr_parameters(self, data: dict) -> None:
+        for key, label in self._atr_value_labels.items():
+            if key in data:
+                label.setText(str(data[key]))
+        if self._atr_value_labels:
+            unavailable = all(
+                str(data.get(k, "")).startswith("Unavailable")
+                for k in self._atr_value_labels
+            )
+            if unavailable:
+                self.log_message.emit(
+                    "WARN", "ATR parameters could not be read (see popup)."
+                )
+
     def _refresh_readers(self) -> None:
         """Enumerate PC/SC readers off the GUI thread (it can stall)."""
         if self._refreshing_readers:
