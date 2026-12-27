@@ -220,8 +220,11 @@ class TCPConfig:
 
     @classmethod
     def from_bytes(cls, data: bytes) -> "TCPConfig":
-        if len(data) < 50:
-            raise ProtocolError(f"Expected >= 50 bytes for TCPConfig, got {len(data)}")
+        # Some firmware revisions return only the 34-byte core config
+        # (addresses + MAC + ports) without the 16-byte NetBIOS name
+        # field (35-byte replies seen in the field) - accept those too.
+        if len(data) < 34:
+            raise ProtocolError(f"Expected >= 34 bytes for TCPConfig, got {len(data)}")
         ip = _bytes_to_ip(data[0:4])
         mask = _bytes_to_ip(data[4:8])
         gw = _bytes_to_ip(data[8:12])
@@ -231,7 +234,7 @@ class TCPConfig:
         mac = ":".join(f"{b:02X}" for b in data[24:30])
         client_port = int.from_bytes(data[30:32], "big")
         server_port = int.from_bytes(data[32:34], "big")
-        nbios = data[34:50].split(b"\x00", 1)[0].decode("ascii", errors="replace").strip()
+        nbios = data[34:50].split(b"\x00", 1)[0].decode("ascii", errors="replace").strip() if len(data) > 34 else ""
         return cls(
             ip=ip,
             subnet_mask=mask,

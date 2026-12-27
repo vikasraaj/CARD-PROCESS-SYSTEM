@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.038 · Platform: Windows · Status: first window implemented
+Version: 0.9.039 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -253,6 +253,9 @@ read-only reader info/IP/subnet/gateway/MAC/ports on top; editable
 14443A) below; Read / Apply (then read-back) / Beep Test / Save to
 File… / Load from File… / Close. Network identity fields stay
 read-only so an edit cannot strand the reader at a new address.
+TCP-info replies without the NetBIOS name field (34/35 bytes) are
+accepted. The auto-inventory status byte is decoded into the two
+checkboxes (bit0 = ISO 15693, bit1 = ISO 14443A; raw hex in tooltip).
 
 - Read-only card facts: **ATR READER INFO** (hex) and **CARD SUPPORTED
   PROTOCOL** (protocols parsed from the card ATR's TD interface bytes,

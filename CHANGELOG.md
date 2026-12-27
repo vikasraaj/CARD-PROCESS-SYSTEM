@@ -11,6 +11,23 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.039] - 2026-12-27
+
+### Fixed
+
+- **NFC TCP fields unavailable (35-byte TCPConfig):** this firmware
+  returns its TCP configuration without the 16-byte NetBIOS name field
+  (35 bytes), which the vendored parser rejected (≥50 bytes required).
+  `TCPConfig.from_bytes` now accepts the 34-byte core layout (name
+  optional), so IP/subnet/gateway/MAC/ports populate from the reader.
+- **Auto-inventory checkboxes lied:** the status reply's first byte is
+  a flags bitmask (`0x03` = both ISO 15693 and 14443A auto-inventory
+  ON in the screenshot, while the UI showed both off — an Apply would
+  have wrongly disabled both). The popup now decodes it into the
+  checkboxes and shows it human-readably, with the raw hex in the
+  tooltip. Short reader-info replies are shown as hex instead of a
+  bare generic string.
+
 ## [0.9.038] - 2026-12-27
 
 ### Added

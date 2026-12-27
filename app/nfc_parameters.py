@@ -33,7 +33,10 @@ def read_nfc_parameters(client) -> dict:
         "server_port": "Unavailable",
         "client_port": "Unavailable",
         "rf_power": None,
+        "auto_15693": None,
+        "auto_14443": None,
         "auto_status": "Unavailable",
+        "auto_status_raw": "",
     }
     if client is None:
         for key in result:
@@ -47,7 +50,7 @@ def read_nfc_parameters(client) -> dict:
             serial = (data[14] << 16) | (data[15] << 8) | data[16]
             result["reader_info"] = f"RRHFOEM04 · S/N {serial:05d}"
         elif data:
-            result["reader_info"] = "RRHFOEM04"
+            result["reader_info"] = f"RRHFOEM04 · {bytes(data).hex(' ').upper()}"
     except Exception as exc:
         result["reader_info"] = _unavailable(exc)
 
@@ -69,8 +72,18 @@ def read_nfc_parameters(client) -> dict:
         result["rf_power"] = None
 
     try:
-        raw = client.get_auto_inventory_status()
-        result["auto_status"] = bytes(raw).hex(" ").upper() or "(none)"
+        raw = bytes(client.get_auto_inventory_status())
+        result["auto_status_raw"] = raw.hex(" ").upper()
+        if raw and raw[0] <= 0x03:
+            # First status byte is a flags bitmask: bit0 = 15693, bit1 = 14443A.
+            result["auto_15693"] = bool(raw[0] & 0x01)
+            result["auto_14443"] = bool(raw[0] & 0x02)
+            result["auto_status"] = (
+                f"0x{raw[0]:02X} (ISO 15693 {'ON' if raw[0] & 1 else 'OFF'}, "
+                f"ISO 14443A {'ON' if raw[0] & 2 else 'OFF'})"
+            )
+        else:
+            result["auto_status"] = raw.hex(" ").upper() or "(none)"
     except Exception as exc:
         result["auto_status"] = _unavailable(exc)
     return result

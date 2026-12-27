@@ -987,7 +987,9 @@ class DevicesModesPage(QWidget):
                 field.setCursorPosition(0)
         if data.get("auto_status"):
             self._nfc_auto_status_field.setText(str(data["auto_status"]))
-            self._nfc_auto_status_field.setToolTip(str(data["auto_status"]))
+            self._nfc_auto_status_field.setToolTip(
+                str(data.get("auto_status_raw") or data["auto_status"])
+            )
         self._set_nfc_controls(data)
         failed = str(data.get("reader_info", "")).startswith("Unavailable") and str(
             data.get("ip", "")
