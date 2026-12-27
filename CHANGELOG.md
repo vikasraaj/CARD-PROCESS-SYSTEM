@@ -11,6 +11,21 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.029] - 2026-12-27
+
+### Fixed
+
+- **ATR READER INFO / ATR READER CURRENT PROTOCOL fields:** these now
+  come from the already-open contact connection when available instead
+  of a second `SCardConnect`/`SCardReconnect` (which failed while the
+  app's own connection held the reader — the red-box
+  "Unavailable (SCardConnect…)" reports). Busy/no-card failures show
+  short clean text with the full message in the tooltip, and the long
+  protocol label no longer clips.
+- **Voltage classes clarified:** all three classes (5V/3V/1.8V) can be
+  enabled together — the reader tries each in its power-up sequence
+  until the card answers. The popup now says so under the checkboxes.
+
 ## [0.9.028] - 2026-12-27
 
 ### Changed

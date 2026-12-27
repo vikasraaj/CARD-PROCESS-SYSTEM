@@ -185,3 +185,15 @@ class ContactReader(Device):
             return None
         self._io_error = ""
         return atr
+
+    def get_protocol(self) -> int | None:
+        """Active protocol of the open card connection (T0=1, T1=2, …)."""
+        with self._lock:
+            connection = self._connection
+        if connection is None:
+            return None
+        try:
+            return int(connection.getProtocol())
+        except Exception as exc:
+            self._io_error = f"Contact reader communication failed: {exc}"
+            return None

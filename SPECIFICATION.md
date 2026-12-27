@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.028 · Platform: Windows · Status: first window implemented
+Version: 0.9.029 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -246,9 +246,14 @@ opens an ATR Parameters editor popup, powered by the vendored extended
 ATR library (`app/atr_parameters.py`, all reader I/O on worker threads):
 
 - Read-only card facts: **ATR READER INFO** (hex) and **ATR READER
-  CURRENT PROTOCOL** (negotiated T0/T1).
+  CURRENT PROTOCOL** (negotiated T0/T1), taken from the already-open
+  contact connection when available so a second PC/SC connection never
+  collides with it; busy/no-card failures show short clean text with
+  the full message in the field tooltip.
 - Editable reader settings: **Reader Mode** (ISO/EMV/SYNCHRONOUS),
-  **ATR Current Voltage Level** (5V/3V/1.8V class checkboxes),
+  **ATR Current Voltage Level** (5V/3V/1.8V class checkboxes — all three
+  can be enabled together; the reader tries each class in its power-up
+  sequence until the card answers),
   **ATR Current Frequency** (clock divisor combo) and **ETU** (spin)
   with a live **ATR Baud Speed** preview (clock ÷ ETU).
 - Buttons: **Read from Reader** refreshes from the hardware,

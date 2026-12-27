@@ -30,7 +30,7 @@ from pathlib import Path
 
 from .devices.contact import ContactReader
 
-_PROTOCOLS = {0: "None (no card)", 1: "T0", 2: "T1", 3: "T0 / T1"}
+_PROTOCOLS = {0: "None (no card)", 1: "T0", 2: "T1", 3: "T0 / T1", 4: "RAW", 8: "T15"}
 
 #: Factory-default editable settings (ISO mode, all voltage classes,
 #: 4.8 MHz clock (÷10), ETU 372).  Always kept by the software.
@@ -96,6 +96,19 @@ def _is_no_card(exc: Exception) -> bool:
     return "smart card" in text and ("no smart card" in text or "requires a smart card" in text)
 
 
+def _short_error(exc: Exception) -> str:
+    """Short, readable field text for card-connection failures."""
+    text = str(exc)
+    low = text.lower()
+    if _is_no_card(exc):
+        return "No ATR (no card inserted)"
+    if "escape" in low:
+        return "Unavailable (escape commands disabled)"
+    if "scardconnect" in low or "scardreconnect" in low or "busy" in low:
+        return "Unavailable (reader connection failed - card may be in use or absent)"
+    return _unavailable(exc) if len(text) <= 90 else f"Unavailable ({text[:87]}...)"
+
+
 def voltage_text(mask: int) -> str:
     parts = []
     if mask & 0x01:
@@ -114,7 +127,7 @@ def _make_reader(reader_factory):
     return reader_factory()
 
 
-def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None) -> dict:
+def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None, card_atr: bytes | None = None, card_protocol: int | None = None) -> dict:
     """Read current ATR/card info + reader settings. Never raises.
 
     Returns a dict with display strings (``atr_info``, ``protocol``,
@@ -185,15 +198,27 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None)
         except Exception as exc:
             result["baud"] = _unavailable(exc)
 
-        # ATR + negotiated protocol: SCardStatus may already report the
-        # card in direct mode; otherwise power the card up (non-direct).
-        # A missing card is a normal state, reported cleanly.
+        # ATR + negotiated protocol.  Prefer the already-open main
+        # connection's ATR/protocol when the caller supplies them: a
+        # second SCardConnect/reconnect fails while the app's own
+        # contact connection holds the reader.  Otherwise query card
+        # status on the direct connection first, and only power the
+        # card up (reconnect) when that succeeded but returned no ATR.
+        if card_atr:
+            result["atr_info"] = bytes(card_atr).hex(" ").upper()
+            if card_protocol is not None:
+                result["protocol"] = _PROTOCOLS.get(
+                    int(card_protocol), f"Unknown ({card_protocol})"
+                )
+            else:
+                result["protocol"] = "Unavailable"
+            return result
         atr, protocol, status_error = b"", 0, None
         try:
             _name, _state, protocol, atr = reader.get_card_status()
         except Exception as exc:
             status_error = exc
-        if not atr:
+        if not atr and status_error is None:
             try:
                 reader.reconnect(direct=False)
                 _name, _state, protocol, atr = reader.get_card_status()
@@ -203,8 +228,8 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None)
             result["atr_info"] = atr.hex(" ").upper()
             result["protocol"] = _PROTOCOLS.get(int(protocol), f"Unknown ({protocol})")
         elif status_error is not None and not _is_no_card(status_error):
-            result["atr_info"] = _unavailable(status_error)
-            result["protocol"] = _unavailable(status_error)
+            result["atr_info"] = _short_error(status_error)
+            result["protocol"] = _short_error(status_error)
         else:
             result["atr_info"] = "No ATR (no card inserted)"
             result["protocol"] = _PROTOCOLS.get(int(protocol), "None (no card)")
@@ -275,10 +300,13 @@ def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, rea
 
 
 
-def read_atr_settings(reader_name: str | None = None, reader_factory=None) -> dict:
+def read_atr_settings(reader_name: str | None = None, reader_factory=None, card_atr: bytes | None = None, card_protocol: int | None = None) -> dict:
     """Serialized wrapper: PC/SC native calls must not race other threads."""
     with ContactReader._list_lock:
-        return _read_atr_settings_impl(reader_name, reader_factory=reader_factory)
+        return _read_atr_settings_impl(
+            reader_name, reader_factory=reader_factory,
+            card_atr=card_atr, card_protocol=card_protocol,
+        )
 
 
 def apply_atr_settings(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None) -> dict:
@@ -287,7 +315,7 @@ def apply_atr_settings(settings: dict, reader_name: str | None = None, reader_fa
         return _apply_atr_settings_impl(settings, reader_name, reader_factory=reader_factory, snapshot=snapshot)
 
 # Backwards-compatible simple reader used by earlier callers/tests.
-def read_atr_parameters(reader_name: str | None = None, reader_factory=None) -> dict[str, str]:
+def read_atr_parameters(reader_name: str | None = None, reader_factory=None, **kwargs) -> dict[str, str]:
     """Display-string-only view of :func:`read_atr_settings`."""
-    full = read_atr_settings(reader_name, reader_factory=reader_factory)
+    full = read_atr_settings(reader_name, reader_factory=reader_factory, **kwargs)
     return {key: full[key] for key in ("atr_info", "protocol", "voltage", "frequency", "baud")}

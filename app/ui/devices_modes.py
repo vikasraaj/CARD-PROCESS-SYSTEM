@@ -447,6 +447,7 @@ class DevicesModesPage(QWidget):
 
         # Card fact readouts (read-only).
         card_form = QFormLayout()
+        card_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self._atr_readouts: dict[str, QLineEdit] = {}
         for key, caption in (
             ("atr_info", "ATR READER INFO:"),
@@ -466,6 +467,7 @@ class DevicesModesPage(QWidget):
         layout.addWidget(settings_title)
 
         form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         self._atr_mode_combo = QComboBox()
         set_class(self._atr_mode_combo, "DeviceInput")
@@ -482,6 +484,13 @@ class DevicesModesPage(QWidget):
             voltage_row.addWidget(check)
         voltage_row.addStretch(1)
         form.addRow("ATR Current Voltage Level:", voltage_row)
+        voltage_hint = QLabel(
+            "All three classes can be enabled together — the reader tries "
+            "each in its power-up sequence until the card answers."
+        )
+        set_class(voltage_hint, "Hint")
+        voltage_hint.setWordWrap(True)
+        form.addRow("", voltage_hint)
 
         self._atr_clock_combo = QComboBox()
         set_class(self._atr_clock_combo, "DeviceInput")
@@ -592,8 +601,20 @@ class DevicesModesPage(QWidget):
         ).start()
 
     def _read_atr_thread(self, reader_name: str | None) -> None:
+        # Prefer ATR/protocol from the already-open main connection: a
+        # second SCardConnect fails while that connection holds the reader.
+        card_atr = None
+        atr_text = self._contact.get_atr()
+        if atr_text:
+            try:
+                card_atr = bytes.fromhex(atr_text.replace(" ", ""))
+            except ValueError:
+                card_atr = None
+        card_protocol = self._contact.get_protocol()
         try:
-            data = _fetch_atr_settings(reader_name)
+            data = _fetch_atr_settings(
+                reader_name, card_atr=card_atr, card_protocol=card_protocol
+            )
         except Exception as exc:  # factory-level failure guard
             data = {"atr_info": f"Unavailable ({exc})", "protocol": f"Unavailable ({exc})"}
         self._atr_params_ready.emit(data)
@@ -643,6 +664,7 @@ class DevicesModesPage(QWidget):
         for key in ("atr_info", "protocol"):
             if key in self._atr_readouts and data.get(key):
                 self._atr_readouts[key].setText(str(data[key]))
+                self._atr_readouts[key].setToolTip(str(data[key]))
                 self._atr_readouts[key].setCursorPosition(0)
         self._set_atr_controls(data)
         # Snapshot actual reader values: the baseline for changed-only
@@ -766,8 +788,10 @@ class DevicesModesPage(QWidget):
         self._set_atr_controls(data)
         if data.get("atr_info"):
             self._atr_readouts["atr_info"].setText(str(data["atr_info"]))
+            self._atr_readouts["atr_info"].setToolTip(str(data["atr_info"]))
         if data.get("protocol"):
             self._atr_readouts["protocol"].setText(str(data["protocol"]))
+            self._atr_readouts["protocol"].setToolTip(str(data["protocol"]))
         self._update_baud_preview()
         self._atr_status.setText(
             "Parameters loaded from file — press Apply to Reader to write them."
