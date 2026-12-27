@@ -17,12 +17,12 @@ it stays independent of how each driver works.
 from __future__ import annotations
 
 import datetime
-import html
 import os
 import subprocess
 import threading
+import time
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QSettings, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QTextCursor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -72,6 +72,7 @@ class TestingPage(QWidget):
     """Device testing console (never touches the production pipeline)."""
 
     log_message = pyqtSignal(str, str)          # level, message (to ERRORS)
+    ezd_selected = pyqtSignal(str)            # .ezd file path
     _row = pyqtSignal(str, str, str, str, str)  # time, device, command, response, status
     _cycle_done = pyqtSignal()
     _laser_result_ready = pyqtSignal(bool, str, str)  # ok, value, detail
@@ -109,6 +110,9 @@ class TestingPage(QWidget):
         self._cycle_done.connect(self._on_cycle_done)
         self._laser_result_ready.connect(self._on_laser_result)
         self._build()
+        saved_ezd = QSettings("Techware", "CardProcessSystem").value("last_ezd_path", "")
+        if isinstance(saved_ezd, str) and saved_ezd and os.path.isfile(saved_ezd):
+            self.set_ezd_path(saved_ezd)
 
     # ══════════════════════════════════════════════════════════════════════
     # Build
@@ -161,6 +165,7 @@ class TestingPage(QWidget):
         file_row.setSpacing(6)
         self._ezd_field = QLineEdit()
         self._ezd_field.setReadOnly(True)
+        self._ezd_field.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._ezd_field.setPlaceholderText("No .ezd file selected")
         set_class(self._ezd_field, "DeviceInput")
         file_row.addWidget(self._ezd_field, stretch=1)
@@ -182,7 +187,7 @@ class TestingPage(QWidget):
         self._send_data_btn = button("SEND TO TEST DATA", "RefreshButton")
         self._send_data_btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
         self._send_data_btn.setEnabled(False)
-        self._send_data_btn.clicked.connect(lambda: self.log_message.emit("INFO", "Sent .ezd path to test data."))
+        self._send_data_btn.clicked.connect(self._send_test_data)
         btn_row.addWidget(self._send_data_btn)
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
@@ -194,10 +199,16 @@ class TestingPage(QWidget):
             self, "Select EzCad File", "", "EzCad Files (*.ezd);;All Files (*)"
         )
         if path:
+            self.set_ezd_path(path)
+            self.ezd_selected.emit(path)
+
+    def set_ezd_path(self, path: str) -> None:
+        if path:
             self._ezd_field.setText(path)
             self._open_ezd_btn.setEnabled(True)
             self._send_data_btn.setEnabled(True)
             self._laser_send.setEnabled(True)
+            QSettings("Techware", "CardProcessSystem").setValue("last_ezd_path", path)
 
     def _open_in_ezecad(self) -> None:
         path = self._ezd_field.text().strip()
@@ -231,6 +242,7 @@ class TestingPage(QWidget):
 
         self._script_field = QLineEdit()
         self._script_field.setReadOnly(True)
+        self._script_field.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._script_field.setPlaceholderText("No APDU script — ATR only")
         set_class(self._script_field, "DeviceInput")
         script_row.addWidget(self._script_field, stretch=1)
@@ -246,7 +258,7 @@ class TestingPage(QWidget):
         ctrl_row.addWidget(SectionLabel("EXCHANGE LOG"))
 
         for label, handler in (
-            ("ATR INFO", self._test_contact),
+            ("ATR INFO", self._test_contact_info),
             ("ATR SCAN", self._test_contact),
             ("ATR TEST", self._atr_test_action),
         ):
@@ -280,9 +292,9 @@ class TestingPage(QWidget):
         quick_row.addWidget(lbl)
 
         for label, handler in (
-            ("NFC INFO", self._nfc_info_action),
-            ("NFC BEEP", self._nfc_beep_action),
-            ("NFC SCAN", self._nfc_scan_action),
+            ("NFC INFO", self._test_nfc_info),
+            ("NFC BEEP", self._test_nfc_beep),
+            ("NFC SCAN", self._test_nfc),
         ):
             btn = button(label, "RefreshButton")
             btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
@@ -581,6 +593,9 @@ class TestingPage(QWidget):
         """Read the ATR, then run the loaded APDU script (if any) against the card."""
         def task() -> None:
             contact = self._devices["CONTACT READER"]
+            if contact.status != STATUS_CONNECTED:
+                self._row.emit(self._now(), "CONTACT READER", "GET ATR", "Reader is not connected", "ERROR")
+                return
             atr = contact.get_atr()
             if not atr:
                 self._row.emit(self._now(), "CONTACT READER", "GET ATR", "no card", "INFO")
@@ -738,11 +753,7 @@ class TestingPage(QWidget):
         self.log_message.emit("INFO", "Testing stopped.")
 
     def _on_reset(self) -> None:
-        table = getattr(self, "_table", None)
-        if table is not None:
-            table.setRowCount(0)
-        self._nfc_log.clear()
-        self._contact_log.clear()
+        self._table.setRowCount(0)
         self._rows = self._ok = self._errors = 0
         self._update_counter()
 
@@ -809,6 +820,14 @@ class TestingPage(QWidget):
         else:
             self._row.emit(self._now(), "NFC READER", "INVENTORY", "no card / no response", "INFO")
 
+    def _test_contact_info(self) -> None:
+        contact = self._devices["CONTACT READER"]
+        if contact.status != STATUS_CONNECTED:
+            self._row.emit(self._now(), "CONTACT READER", "READER INFO", "Reader is not connected", "ERROR")
+            return
+        reader = contact.reader_name or "Unknown reader"
+        self._row.emit(self._now(), "CONTACT READER", "READER INFO", reader, "OK")
+
     def _test_contact(self) -> None:
         contact = self._devices["CONTACT READER"]
         if contact.status != STATUS_CONNECTED:
@@ -824,6 +843,97 @@ class TestingPage(QWidget):
 
     def _on_cycle_done(self) -> None:
         self._busy = False
+
+    def _send_test_data(self) -> None:
+        """Focus EZCAD, press F1 (1s), press F2 (1s), then send test data."""
+        value = self._laser_value.text().strip()
+        if not value:
+            self._set_laser_result("Enter a value to print first.", ok=False)
+            return
+
+        def task() -> None:
+            self._trigger_ezcad_keys()
+            laser = self._devices["LASER CONTROLLER"]
+            if laser.status == STATUS_CONNECTED:
+                ok, detail = laser.send(value)
+                self._laser_result_ready.emit(ok, value, detail)
+            else:
+                ok = self._type_into_ezcad(value)
+                self._laser_result_ready.emit(
+                    ok, value, "Sent to EZCAD window" if ok else "EZCAD window not found"
+                )
+
+        threading.Thread(target=task, daemon=True).start()
+
+    @staticmethod
+    def _trigger_ezcad_keys() -> bool:
+        """Focus EZCAD window, press F1 (wait 1s), then press F2 (wait 1s)."""
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            found_hwnd = None
+
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def _enum_cb(hwnd, _lparam):
+                nonlocal found_hwnd
+                if user32.IsWindowVisible(hwnd):
+                    buf = ctypes.create_unicode_buffer(256)
+                    user32.GetWindowTextW(hwnd, buf, 256)
+                    if "ezcad" in buf.value.lower():
+                        found_hwnd = hwnd
+                        return False
+                return True
+
+            user32.EnumWindows(_enum_cb, 0)
+            if not found_hwnd:
+                return False
+            user32.SetForegroundWindow(found_hwnd)
+            # F1 (0x70) -> 1s -> F2 (0x71) -> 1s
+            user32.keybd_event(0x70, 0, 0, 0)
+            user32.keybd_event(0x70, 0, 2, 0)
+            time.sleep(1.0)
+            user32.keybd_event(0x71, 0, 0, 0)
+            user32.keybd_event(0x71, 0, 2, 0)
+            time.sleep(1.0)
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _type_into_ezcad(text: str) -> bool:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            found_hwnd = None
+
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def _enum_cb(hwnd, _lparam):
+                nonlocal found_hwnd
+                if user32.IsWindowVisible(hwnd):
+                    buf = ctypes.create_unicode_buffer(256)
+                    user32.GetWindowTextW(hwnd, buf, 256)
+                    if "ezcad" in buf.value.lower():
+                        found_hwnd = hwnd
+                        return False
+                return True
+
+            user32.EnumWindows(_enum_cb, 0)
+            if not found_hwnd:
+                return False
+            user32.SetForegroundWindow(found_hwnd)
+            for ch in text:
+                vk = user32.VkKeyScanW(ord(ch)) & 0xFF
+                user32.keybd_event(vk, 0, 0, 0)
+                user32.keybd_event(vk, 0, 2, 0)
+            user32.keybd_event(0x0D, 0, 0, 0)
+            user32.keybd_event(0x0D, 0, 2, 0)
+            return True
+        except Exception:
+            return False
 
     # ── Laser print test (manual) ───────────────────────────────────────
     def _send_laser(self) -> None:
@@ -845,9 +955,7 @@ class TestingPage(QWidget):
 
     def _on_laser_result(self, ok: bool, value: str, detail: str) -> None:
         self._laser_sending = False
-        self._laser_send.setEnabled(
-            self._module_checks["LASER CONTROLLER"].isChecked()
-        )
+        self._laser_send.setEnabled(bool(self._ezd_field.text().strip()))
         if ok:
             self._set_laser_result(f"Sent {value!r} — {detail}.", ok=True)
             self._row.emit(self._now(), "LASER CONTROLLER", f"SEND {value!r}", detail, "OK")
@@ -887,7 +995,7 @@ class TestingPage(QWidget):
         }.get(status, "#475467")
         if "NFC" in device.upper():
             self._prepend_log(self._nfc_log, f"[{ts}] {command} -> {response} ({status})", color)
-        else:
+        elif "CONTACT" in device.upper():
             if status == "ERROR" and "not connected" in response.lower():
                 self._prepend_log(self._contact_log, f"[{ts}] Reader is not connected", color)
             else:
@@ -896,12 +1004,35 @@ class TestingPage(QWidget):
                     f"[{ts}] {command}\nATR / Data: {response}\nStatus: {status}\n",
                     color,
                 )
+        self.log_message.emit(status, f"{device}: {command} -> {response}")
+        return
+
+        status_color = {
+            "OK": PALETTE["connected"],
+            "ERROR": PALETTE["error"],
+            "INFO": PALETTE["waiting"],
+        }.get(status, PALETTE["text_muted"])
+
+        values = [(str(self._rows), PALETTE["text_muted"]),
+                  (ts, PALETTE["text_muted"]),
+                  (device, PALETTE["text"]),
+                  (command, PALETTE["accent"]),
+                  (response, PALETTE["text"]),
+                  (status, status_color)]
+        for column, (value, color) in enumerate(values):
+            item = QTableWidgetItem(value)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            item.setForeground(QColor(color))
+            self._table.setItem(row, column, item)
+
+        self._table.scrollToItem(
+            self._table.item(row, 0),
+            QAbstractItemView.ScrollHint.PositionAtBottom,
+        )
         self._update_counter()
 
     def _update_counter(self) -> None:
-        counter = getattr(self, "_counter", None)
-        if counter is not None:
-            counter.setText(f"OK: {self._ok}   ERR: {self._errors}")
+        self._counter.setText(f"OK: {self._ok}   ERR: {self._errors}")
 
     # ── Lifecycle ───────────────────────────────────────────────────────
     def stop(self) -> None:

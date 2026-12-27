@@ -49,7 +49,7 @@ _DELIMITERS = (",", "\t", ";", "|")
 def _split_row(line: str) -> list[str]:
     best = max(_DELIMITERS, key=lambda d: line.count(d))
     if line.count(best) == 0:
-        return [line.strip()]
+        return line.split()
     return [cell.strip() for cell in line.split(best)]
 
 
@@ -331,6 +331,22 @@ class ControlsPage(QWidget):
             self.log_message.emit("ERROR", f"Cannot read data file: {exc}")
             QMessageBox.warning(self, "Load Data File", f"Cannot read data file:\n{exc}")
             return
+        if self._format_path and lines:
+            try:
+                fmt_lines = [l for l in _read_lines(self._format_path) if l.strip()]
+                if fmt_lines:
+                    fmt_cols = len(_split_row(fmt_lines[0]))
+                    data_cols = len(_split_row(lines[0]))
+                    if fmt_cols != data_cols:
+                        msg = (
+                            f"Column count mismatch: Format file has {fmt_cols} column(s), "
+                            f"but data file has {data_cols} column(s)."
+                        )
+                        self.log_message.emit("ERROR", msg)
+                        QMessageBox.warning(self, "Column Mismatch", msg)
+                        return
+            except OSError:
+                pass
         same_file = (
             os.path.abspath(path) == os.path.abspath(self._data_path)
             if self._data_path
@@ -715,7 +731,16 @@ class ControlsPage(QWidget):
         if not self._data_path:
             return
         rows = [_split_row(line) for line in self._data_lines[:200]]
-        columns = rows[0] if rows else []
+        columns: list[str] = []
+        if self._format_path:
+            try:
+                fmt_lines = [l for l in _read_lines(self._format_path) if l.strip()]
+                if fmt_lines:
+                    columns = _split_row(fmt_lines[0])
+            except OSError:
+                pass
+        if not columns:
+            columns = rows[0] if rows else []
         self._show_table_preview(
             f"Job Preview - {os.path.basename(self._data_path)}",
             columns,

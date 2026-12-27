@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import datetime
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
     QHBoxLayout,
+    QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -105,15 +106,43 @@ class LogPanel(QWidget):
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(self._all_text() + "\n")
 
+    def _append_view_line(self, line: str) -> None:
+        is_err = " ERROR " in line or " WARN " in line
+        self._view_txt.setTextColor(QColor("#d92d20" if is_err else "#027a48"))
+        self._view_txt.append(line)
+
     def _view_logs(self) -> None:
+        if getattr(self, "_view_dlg", None) is not None and self._view_dlg.isVisible():
+            self._view_dlg.raise_()
+            self._view_dlg.activateWindow()
+            return
         dlg = QDialog(self)
         dlg.setWindowTitle("Logs")
         dlg.resize(760, 460)
         v = QVBoxLayout(dlg)
+
+        top_row = QHBoxLayout()
+        top_row.addStretch(1)
+        clock_lbl = QLabel(datetime.datetime.now().strftime("%H:%M:%S"))
+        clock_lbl.setStyleSheet("font-family: Consolas; font-size: 12px; font-weight: bold; color: #1d2939;")
+        top_row.addWidget(clock_lbl)
+        v.addLayout(top_row)
+
+        clock_timer = QTimer(dlg)
+        clock_timer.timeout.connect(
+            lambda: clock_lbl.setText(datetime.datetime.now().strftime("%H:%M:%S"))
+        )
+        clock_timer.start(1000)
         txt = QTextEdit()
         txt.setReadOnly(True)
-        txt.setStyleSheet("font-family: Consolas; font-size: 12px; color: #1d2939; background: #ffffff;")
-        txt.setPlainText(self._all_text() or "No logs recorded.")
+        txt.setStyleSheet("font-family: Consolas; font-size: 12px; background: #ffffff;")
+        self._view_txt = txt
+        if self._list.count() == 0:
+            txt.setTextColor(QColor("#027a48"))
+            txt.setPlainText("No logs recorded.")
+        else:
+            for i in range(self._list.count()):
+                self._append_view_line(self._list.item(i).text())
         v.addWidget(txt, 1)
 
         btn_row = QHBoxLayout()
@@ -128,7 +157,8 @@ class LogPanel(QWidget):
         close_btn.clicked.connect(dlg.accept)
         btn_row.addWidget(close_btn)
         v.addLayout(btn_row)
-        dlg.exec()
+        self._view_dlg = dlg
+        dlg.show()
 
     def add(self, level: str, message: str) -> None:
         level = level.upper()
@@ -145,6 +175,8 @@ class LogPanel(QWidget):
             self._list.takeItem(0)
 
         self._list.scrollToBottom()
+        if getattr(self, "_view_dlg", None) is not None and self._view_dlg.isVisible():
+            self._append_view_line(item.text())
 
     def clear(self) -> None:
         self._list.clear()
