@@ -11,6 +11,24 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.040] - 2026-12-27
+
+### Changed
+
+- **NFC Parameters editor expanded:** Save/Load buttons removed (no
+  file storage needed); the dialog opens centred on the main window
+  with scrollable content. Added editable **relays** (Relay 1/2 +
+  auto-off timer) and editable **network settings** (IP, subnet,
+  gateway, DNS, server IP, MAC, ports, NetBIOS) — network changes ask
+  for confirmation, write only changed fields (device IP last, with
+  rollback), then reconnect at the new address. Auto-inventory status
+  now decodes into its checkboxes (see v0.9.039).
+
+### Fixed
+
+- Snapshot port values are normalized to int so unchanged ports are no
+  longer mistaken for network changes on every Apply.
+
 ## [0.9.039] - 2026-12-27
 
 ### Fixed
