@@ -15,7 +15,7 @@ class PlaceholderPage(QWidget):
     def __init__(self, title: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setContentsMargins(4, 4, 4, 4)
 
         box = Card("PlaceholderBox")
         box_layout = QVBoxLayout(box)

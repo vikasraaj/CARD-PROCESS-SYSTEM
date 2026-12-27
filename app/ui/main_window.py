@@ -45,7 +45,6 @@ from ..state import (
     MACHINE_RUNNING,
     AppState,
 )
-from .controls import ControlsPage
 from .devices_modes import DeviceErrorDialog, DevicesModesPage
 from .log_panel import LogPanel
 from .placeholder import PlaceholderPage
@@ -83,6 +82,70 @@ def _scrollable(page: QWidget) -> QScrollArea:
     scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     scroll.setWidget(page)
     return scroll
+
+
+class _TitleBar(QWidget):
+    """Custom frameless title bar with +5px height and larger title font."""
+
+    def __init__(self, window: QMainWindow, title: str) -> None:
+        super().__init__(window)
+        self._window = window
+        self._drag_pos = None
+        self.setFixedHeight(37)
+        self.setObjectName("TitleBar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet("#TitleBar { background: #ffffff; border-bottom: 1px solid #d0d5dd; }")
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12, 0, 4, 0)
+        row.setSpacing(4)
+
+        lbl = QLabel(title)
+        lbl.setStyleSheet("font-size: 13px; font-weight: bold; color: #1d2939; border: none;")
+        row.addWidget(lbl)
+        row.addStretch(1)
+
+        btn_style = (
+            "QPushButton { border: none; background: transparent; color: #1d2939; font-size: 13px; }"
+            "QPushButton:hover { background: #eef2f6; }"
+        )
+        for text, slot in (
+            ("—", window.showMinimized),
+            ("□", self._toggle_max),
+            ("✕", window.close),
+        ):
+            btn = QPushButton(text)
+            btn.setFixedSize(36, 36)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(
+                btn_style
+                if text != "✕"
+                else "QPushButton { border: none; background: transparent; color: #1d2939; font-size: 13px; }"
+                "QPushButton:hover { background: #d92d20; color: #ffffff; }"
+            )
+            btn.clicked.connect(slot)
+            row.addWidget(btn)
+
+    def _toggle_max(self) -> None:
+        if self._window.isMaximized():
+            self._window.showNormal()
+        else:
+            self._window.showMaximized()
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._toggle_max()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and not self._window.isMaximized():
+            self._drag_pos = event.globalPosition().toPoint() - self._window.frameGeometry().topLeft()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_pos is not None and (event.buttons() & Qt.MouseButton.LeftButton):
+            self._window.move(event.globalPosition().toPoint() - self._drag_pos)
+
+    def mouseReleaseEvent(self, event) -> None:
+        self._drag_pos = None
 
 
 class _ErrorArrowButton(QPushButton):
@@ -133,6 +196,7 @@ class _ErrorArrowButton(QPushButton):
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self.setWindowTitle(f"{APP_NAME}  ·  v{APP_VERSION}")
 
         self._state = AppState(self)
@@ -166,11 +230,15 @@ class MainWindow(QMainWindow):
     def _build(self) -> None:
         central = QWidget()
         central.setObjectName("CentralWidget")
+        central.setStyleSheet("#CentralWidget { border: 2px solid #155eef; }")
         self.setCentralWidget(central)
 
         root = QVBoxLayout(central)
-        root.setContentsMargins(8, 8, 8, 8)
+        root.setContentsMargins(8, 2, 8, 8)
         root.setSpacing(8)
+
+        self._title_bar = _TitleBar(self, f"{APP_NAME}  ·  v{APP_VERSION}")
+        root.addWidget(self._title_bar)
 
         self._tab_bar = TabBar(TAB_TITLES)
         root.addWidget(self._tab_bar)
@@ -193,9 +261,8 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(_scrollable(self._plc_manual_page))
         self._plc_control_page = PlcControlPage(self._plc)
         self._stack.addWidget(_scrollable(self._plc_control_page))
-        self._controls_page = ControlsPage()
-        self._stack.addWidget(self._controls_page)
-        self._stack.addWidget(PlaceholderPage("PRODUCTION"))
+        for title in TAB_TITLES[5:]:
+            self._stack.addWidget(PlaceholderPage(title))
 
         self._errors: list[str] = []
         self._contact_errors: list[str] = []
@@ -206,8 +273,6 @@ class MainWindow(QMainWindow):
 
         self._arrow_on_right = False
         self._stack_host = QWidget()
-        self._stack_host.setObjectName("PageHost")
-        self._stack_host.setStyleSheet("#PageHost { border: 2px solid #d92d20; }")
         stack_layout = QVBoxLayout(self._stack_host)
         stack_layout.setContentsMargins(0, 0, 0, 0)
         stack_layout.addWidget(self._stack)
