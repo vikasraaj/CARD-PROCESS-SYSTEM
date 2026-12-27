@@ -68,8 +68,7 @@ TAB_TITLES = [
     "PLC MANUAL CONTROL",
     "PLC CONTROL",
     "CONTROLS",
-    "LOGS",
-    "PRODUCTION",
+    "PRODUCTION LOGS",
 ]
 
 
@@ -201,6 +200,8 @@ class _ErrorArrowButton(QPushButton):
 
 
 class MainWindow(QMainWindow):
+    _auto_log = pyqtSignal(str, str)
+
     def __init__(self) -> None:
         super().__init__()
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
@@ -276,8 +277,6 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(_scrollable(self._controls_page))
         self._logs_page = LogsPage()
         self._stack.addWidget(_scrollable(self._logs_page))
-        for title in TAB_TITLES[7:]:
-            self._stack.addWidget(PlaceholderPage(title))
 
         self._errors: list[str] = []
         self._contact_errors: list[str] = []
@@ -323,7 +322,9 @@ class MainWindow(QMainWindow):
         self._toolbar.reset_requested.connect(self._on_reset)
         self._toolbar.speed_changed.connect(self._state.set_speed)
         self._toolbar.admin_login_requested.connect(self._on_admin_login)
-        self._testing_page.log_message.connect(self._on_device_logged)
+        self._contact.status_changed.connect(self._on_contact_auto_fetch)
+        self._nfc.status_changed.connect(self._on_nfc_auto_fetch)
+        self._auto_log.connect(self._logs.add)
 
         self._state.machine_state_changed.connect(self._on_machine_state)
         self._state.mode_changed.connect(
@@ -508,6 +509,34 @@ class MainWindow(QMainWindow):
         btn_row.addWidget(update_btn)
         layout.addLayout(btn_row)
         dlg.exec()
+
+    def _on_contact_auto_fetch(self, _name: str, status: str, _detail: str) -> None:
+        if status != "connected":
+            return
+        import threading
+
+        def _worker() -> None:
+            atr = self._contact.get_atr()
+            if atr:
+                self._auto_log.emit("OK", f"CONTACT READER: Card ATR {atr}")
+            else:
+                self._auto_log.emit("INFO", "CONTACT READER: Connected (no card present).")
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_nfc_auto_fetch(self, _name: str, status: str, _detail: str) -> None:
+        if status != "connected":
+            return
+        import threading
+
+        def _worker() -> None:
+            uid = self._nfc.inventory()
+            if uid:
+                self._auto_log.emit("OK", f"NFC READER: Card UID {uid}")
+            else:
+                self._auto_log.emit("INFO", "NFC READER: Connected (no card present).")
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _on_device_status(self, name: str, status: str, detail: str) -> None:
         if status == STATUS_ERROR and detail:
