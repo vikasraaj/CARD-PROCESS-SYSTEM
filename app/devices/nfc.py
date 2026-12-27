@@ -81,8 +81,9 @@ class NfcReader(Device):
 
     def _make_client(self, ip: str, port: int, crc_order: str | None = None) -> RRHFOEM04Client:
         return RRHFOEM04Client(
-            ip, int(port), timeout=SOCKET_TIMEOUT, retries=0,
-            auto_reconnect=True, crc_byte_order=crc_order or self._crc_order,
+            ip, int(port), timeout=SOCKET_TIMEOUT, connect_timeout=6.0,
+            retries=0, auto_reconnect=True,
+            crc_byte_order=crc_order or self._crc_order,
         )
 
     def connect(self, ip: str, port: int) -> None:  # noqa: A003

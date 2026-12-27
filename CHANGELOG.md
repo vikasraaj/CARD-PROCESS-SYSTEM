@@ -11,6 +11,20 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.036] - 2026-12-27
+
+### Fixed
+
+- **NFC auto-connect robustness:** the reader connect timeout is now
+  6 s (embedded TCP stacks can be slow to accept), while command
+  timeouts stay at 3 s. Verified against a fake reader that appears
+  *after* the software has started: the supervisor's retry attaches
+  automatically with no operator action.
+  (Diagnosis note: a reader that answers ping/ARP but accepts no TCP
+  connection on 9090 from any interface is not listening — power-cycle
+  it, ensure TCP *server* mode on port 9090, and that no other host
+  holds its single TCP session; the software then connects on its own.)
+
 ## [0.9.035] - 2026-12-27
 
 ### Fixed
