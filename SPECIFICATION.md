@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.040 · Platform: Windows · Status: first window implemented
+Version: 0.9.041 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -249,11 +249,10 @@ The NFC READER card has a matching **PARAMETER** button (bottom-right)
 opening an NFC Parameters editor over the existing RRHFOEM04 library
 connection (`app/nfc_parameters.py`, never a second TCP session):
 read-only reader info on top; editable **RF Power** (100/200 mW),
-**auto-inventory** toggles (ISO 15693 / 14443A), **relays** (1/2 +
-auto-off timer) and **network settings** (IP/subnet/gateway/DNS/server
-IP/MAC/ports/NetBIOS — confirmation-guarded, changed fields only,
-device IP last with rollback, then reconnect at the new address)
-below; Read / Apply (then read-back) / Beep Test / Close. The dialog
+**auto-inventory** toggles (ISO 15693 / 14443A) and **relays** (1/2 +
+auto-off timer) below; **network settings** (IP/subnet/gateway/DNS/
+server IP/MAC/ports) are shown read-only — never written from the
+popup. Read / Apply (then read-back) / Beep Test / Close. The dialog
 is centred on the window and its content scrolls when needed.
 TCP-info replies without the NetBIOS name field (34/35 bytes) are
 accepted. The auto-inventory status byte is decoded into the two

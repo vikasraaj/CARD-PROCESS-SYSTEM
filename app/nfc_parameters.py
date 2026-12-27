@@ -35,7 +35,6 @@ def read_nfc_parameters(client) -> dict:
         "mac_address": "Unavailable",
         "server_port": "Unavailable",
         "client_port": "Unavailable",
-        "netbios_name": "Unavailable",
         "rf_power": None,
         "auto_15693": None,
         "auto_14443": None,
@@ -73,10 +72,9 @@ def read_nfc_parameters(client) -> dict:
         result["mac_address"] = str(tcp.mac_address)
         result["server_port"] = str(tcp.server_port)
         result["client_port"] = str(tcp.client_port)
-        result["netbios_name"] = str(tcp.netbios_name)
     except Exception as exc:
         for key in ("ip", "subnet_mask", "gateway", "primary_dns", "secondary_dns",
-                    "server_ip", "mac_address", "server_port", "client_port", "netbios_name"):
+                    "server_ip", "mac_address", "server_port", "client_port"):
             result[key] = _unavailable(exc)
 
     try:
@@ -102,23 +100,18 @@ def read_nfc_parameters(client) -> dict:
     return result
 
 
-def apply_nfc_settings(settings: dict, client, snapshot: dict | None = None) -> dict:
+def apply_nfc_settings(settings: dict, client) -> dict:
     """Write editable settings. Returns {field: error} ({} = OK). Never raises.
 
     Recognised keys: ``rf_power`` (1 or 2), ``auto_15693`` /
     ``auto_14443`` (bool), ``relay1`` / ``relay2`` (bool),
-    ``relay_auto_off`` (int 0-255), and network fields ``ip``,
-    ``subnet_mask``, ``gateway``, ``primary_dns``, ``secondary_dns``,
-    ``server_ip``, ``mac_address``, ``client_port``, ``server_port``,
-    ``netbios_name``.  Missing/None keys are left unchanged.  Writes run
-    in a fixed order (device IP last) and stop at the first failure;
-    already-written network fields are rolled back from ``snapshot``
-    when supplied (best effort).
+    ``relay_auto_off`` (int 0-255).  Missing/None keys are left
+    unchanged.  Network identity fields are read-only in the UI and
+    are never written here.
     """
     if client is None:
         return {"connect": "NFC reader is not connected"}
     errors: dict[str, str] = {}
-    applied_network: list[tuple[str, object]] = []
     if settings.get("rf_power") is not None:
         try:
             from .rrhfoem04 import RFPower
@@ -151,39 +144,4 @@ def apply_nfc_settings(settings: dict, client, snapshot: dict | None = None) -> 
                     client.enable_14443_auto_inventory()
         except Exception as exc:
             errors["auto_inventory"] = str(exc)
-    # Network identity fields (device IP last); rollback on failure.
-    network_steps = (
-        ("subnet_mask", "set_subnet_mask"),
-        ("gateway", "set_default_gateway"),
-        ("primary_dns", "set_primary_dns"),
-        ("secondary_dns", "set_secondary_dns"),
-        ("server_ip", "set_host_ip"),
-        ("client_port", "set_client_port"),
-        ("netbios_name", "set_netbios_name"),
-        ("mac_address", "set_mac_address"),
-        ("server_port", "set_server_port"),
-        ("ip", "set_device_ip"),
-    )
-    if not errors:
-        for key, method in network_steps:
-            value = settings.get(key)
-            if value is None or str(value) == "":
-                continue
-            try:
-                arg = int(value) if key.endswith("_port") else str(value)
-                getattr(client, method)(arg)
-                applied_network.append((key, method))
-            except Exception as exc:
-                errors[key] = str(exc)
-                break
-    if errors and snapshot:
-        for key, method in reversed(applied_network):
-            old = snapshot.get(key)
-            if old is None or str(old).startswith("Unavailable"):
-                continue
-            try:
-                arg = int(old) if key.endswith("_port") else str(old)
-                getattr(client, method)(arg)
-            except Exception as exc:
-                errors[f"rollback_{key}"] = str(exc)
     return errors

@@ -929,21 +929,14 @@ class DevicesModesPage(QWidget):
         form.addRow("Relays:", relay_row)
         layout.addLayout(form)
 
-        # Network settings (editable; Apply asks for confirmation).
+        # Network settings (read-only reader identity; not editable here).
         net_title = QLabel("NETWORK SETTINGS")
         set_class(net_title, "PanelTitle")
         layout.addWidget(net_title)
-        net_hint = QLabel(
-            "Changing the reader IP/server port moves the reader — "
-            "the software reconnects at the new address after Apply."
-        )
-        set_class(net_hint, "Hint")
-        net_hint.setWordWrap(True)
-        layout.addWidget(net_hint)
 
         net_form = QFormLayout()
         net_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self._nfc_net_fields: dict[str, QWidget] = {}
+        self._nfc_net_fields: dict[str, QLineEdit] = {}
         for key, caption in (
             ("ip", "IP Address:"),
             ("subnet_mask", "Subnet Mask:"),
@@ -952,19 +945,15 @@ class DevicesModesPage(QWidget):
             ("secondary_dns", "Secondary DNS:"),
             ("server_ip", "Server IP:"),
             ("mac_address", "MAC Address:"),
-            ("netbios_name", "NetBIOS Name:"),
+            ("client_port", "Client Port:"),
+            ("server_port", "Server Port:"),
         ):
             field = QLineEdit("Reading…")
             set_class(field, "DeviceInput")
+            field.setReadOnly(True)
+            field.setCursorPosition(0)
             self._nfc_net_fields[key] = field
             net_form.addRow(caption, field)
-        for key, caption in (("client_port", "Client Port:"), ("server_port", "Server Port:")):
-            spin = QSpinBox()
-            set_class(spin, "DeviceInput")
-            spin.setRange(1, 65535)
-            spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self._nfc_net_fields[key] = spin
-            net_form.addRow(caption, spin)
         layout.addLayout(net_form)
 
         self._nfc_status = QLabel("Reading parameters from reader…")
@@ -992,7 +981,6 @@ class DevicesModesPage(QWidget):
 
         self._nfc_dialog = dlg
         self._nfc_snapshot = {}
-        self._nfc_net_changed = False
         # Open centred on the main window, not at the top of the screen.
         window_geo = self.window().geometry()
         dlg.move(window_geo.center() - dlg.rect().center())
@@ -1003,7 +991,8 @@ class DevicesModesPage(QWidget):
             self._nfc_dialog = None
 
     def _current_nfc_settings(self) -> dict:
-        settings = {
+        # Only the editable settings; network fields are read-only display.
+        return {
             "rf_power": int(self._nfc_rf_combo.currentData()),
             "auto_15693": self._nfc_auto_15693.isChecked(),
             "auto_14443": self._nfc_auto_14443.isChecked(),
@@ -1011,9 +1000,6 @@ class DevicesModesPage(QWidget):
             "relay2": self._nfc_relay2.isChecked(),
             "relay_auto_off": int(self._nfc_relay_auto_off.value()),
         }
-        for key, widget in self._nfc_net_fields.items():
-            settings[key] = widget.value() if isinstance(widget, QSpinBox) else widget.text().strip()
-        return settings
 
     def _set_nfc_controls(self, settings: dict) -> None:
         if settings.get("rf_power") is not None:
@@ -1024,14 +1010,13 @@ class DevicesModesPage(QWidget):
             self._nfc_auto_15693.setChecked(bool(settings["auto_15693"]))
         if settings.get("auto_14443") is not None:
             self._nfc_auto_14443.setChecked(bool(settings["auto_14443"]))
-        for key, widget in getattr(self, "_nfc_net_fields", {}).items():
+        for key, field in getattr(self, "_nfc_net_fields", {}).items():
             value = settings.get(key)
-            if value is None or str(value).startswith("Unavailable"):
+            if value is None:
                 continue
-            if isinstance(widget, QSpinBox):
-                widget.setValue(int(value))
-            else:
-                widget.setText(str(value))
+            field.setText(str(value))
+            field.setToolTip(str(value))
+            field.setCursorPosition(0)
 
     def _start_nfc_read(self) -> None:
         self._nfc_status.setText("Reading parameters from reader…")
@@ -1056,21 +1041,14 @@ class DevicesModesPage(QWidget):
                 str(data.get("auto_status_raw") or data["auto_status"])
             )
         self._set_nfc_controls(data)
+        # Snapshot of the editable settings only (network is read-only).
+        # Relay state is not read back from the reader, so it is not
+        # snapshotted: a changed relay toggle is always written on Apply.
         self._nfc_snapshot = {
             k: data[k]
-            for k in ("rf_power", "auto_15693", "auto_14443", "ip", "subnet_mask",
-                      "gateway", "primary_dns", "secondary_dns", "server_ip",
-                      "mac_address", "client_port", "server_port", "netbios_name")
-            if data.get(k) is not None and not str(data.get(k, "")).startswith("Unavailable")
+            for k in ("rf_power", "auto_15693", "auto_14443")
+            if data.get(k) is not None
         }
-        # Ports come back as strings; spin values are ints — normalize so
-        # unchanged ports are not mistaken for network changes on Apply.
-        for port_key in ("client_port", "server_port"):
-            if port_key in self._nfc_snapshot:
-                try:
-                    self._nfc_snapshot[port_key] = int(self._nfc_snapshot[port_key])
-                except (TypeError, ValueError):
-                    pass
         failed = str(data.get("reader_info", "")).startswith("Unavailable") and str(
             data.get("ip", "")
         ).startswith("Unavailable")
@@ -1087,44 +1065,23 @@ class DevicesModesPage(QWidget):
 
     def _apply_nfc_from_dialog(self) -> None:
         settings = self._current_nfc_settings()
-        network_keys = ("ip", "subnet_mask", "gateway", "primary_dns", "secondary_dns",
-                        "server_ip", "mac_address", "client_port", "server_port", "netbios_name")
         changed = {
             k: v for k, v in settings.items()
-            if k in network_keys + ("rf_power", "auto_15693", "auto_14443", "relay1", "relay2", "relay_auto_off")
-            and self._nfc_snapshot.get(k) != v
+            if self._nfc_snapshot.get(k) != v
         }
-        if any(k in changed for k in network_keys):
-            reply = QMessageBox.question(
-                self,
-                "Apply Network Settings?",
-                "Network settings will change.\n\n"
-                "If the IP address or server port changes, the reader "
-                "will move to the new address and the software will "
-                "reconnect there. Continue?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if reply != QMessageBox.StandardButton.Yes:
-                return
         if not changed:
             self._nfc_status.setText("No changes to apply — controls already match the reader.")
             return
-        self._nfc_net_changed = any(k in changed for k in ("ip", "server_port"))
-        self._nfc_pending_address = (
-            str(settings.get("ip") or ""),
-            int(settings.get("server_port") or 9090),
-        )
         self._nfc_status.setText("Applying parameters to reader…")
         threading.Thread(
             target=self._apply_nfc_thread,
-            args=(changed, self._nfc.client, dict(self._nfc_snapshot)),
+            args=(changed, self._nfc.client),
             daemon=True,
         ).start()
 
-    def _apply_nfc_thread(self, settings: dict, client, snapshot: dict | None = None) -> None:
+    def _apply_nfc_thread(self, settings: dict, client) -> None:
         try:
-            errors = _apply_nfc_settings(settings, client, snapshot=snapshot)
+            errors = _apply_nfc_settings(settings, client)
         except Exception as exc:  # failure guard
             errors = {"connect": str(exc)}
         self._nfc_apply_done.emit(errors)
@@ -1134,14 +1091,9 @@ class DevicesModesPage(QWidget):
             detail = "; ".join(f"{k}: {v}" for k, v in errors.items())
             self._nfc_status.setText(f"Apply failed — {detail}")
             self.log_message.emit("ERROR", f"NFC parameter apply failed: {detail}")
-            self._start_nfc_read()  # show verified actuals (incl. rollback)
+            self._start_nfc_read()  # show verified actuals
             return
         self.log_message.emit("OK", "NFC parameters applied to reader.")
-        if getattr(self, "_nfc_net_changed", False):
-            ip, port = getattr(self, "_nfc_pending_address", ("", 9090))
-            self._nfc_status.setText(f"Reconnecting reader at {ip}:{port}…")
-            self._nfc.connect(ip, port)
-            return
         self._start_nfc_read()  # read back actual values to verify
 
     def _beep_nfc_from_dialog(self) -> None:

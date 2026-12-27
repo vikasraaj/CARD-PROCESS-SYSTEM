@@ -11,6 +11,19 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.041] - 2026-12-27
+
+### Changed
+
+- **NFC network settings are now read-only:** IP, subnet mask,
+  gateway, primary/secondary DNS, server IP, MAC and client/server
+  ports display the reader's actual values but cannot be edited (the
+  editable spin-box ports became plain read-only text fields), and the
+  **NetBIOS Name row is removed**. The confirmation prompt, reconnect
+  flow and network-write/rollback path in the parameter apply logic
+  are gone — Apply now only ever writes RF power, auto-inventory and
+  relays.
+
 ## [0.9.040] - 2026-12-27
 
 ### Changed
