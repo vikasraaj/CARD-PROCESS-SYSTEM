@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.023 · Platform: Windows · Status: first window implemented
+Version: 0.9.024 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -401,10 +401,26 @@ Button text/state always follows the real PLC bits. The buttons are
 enabled only while the PLC is connected and enable bits have been read;
 on disconnect or a failed read they lock.
 
-### 5.6 Placeholder pages
+### 5.6 CONTROLS
 
-CONTROLS and PRODUCTION show a consistent "will be implemented" panel until
-built.
+Job/file settings copied from the Card Perso System CONTROL window
+(red-box panel), implemented in `app/ui/controls.py`: LOAD FORMAT FILE
+and LOAD DATA FILE (with table previews), RE-RUN REJECTED CARDS
+(checkbox arms the rejection-file chooser), LOAD APDU SCRIPT (validated
+with the existing `app/apdu.py` loader, text preview), OUTPUT FOLDER,
+LASER COLUMNS (demand vs available columns), CHIPNO DIGITS (start +
+length window sent to the laser), SELECT EZD + test-data field,
+MANUAL CARD SELECTION (confirm-gated toggle, SELECT ROWS checkbox
+dialog over the loaded data lines, PREVIEW in PLC batch order, count),
+and LAST CARD COMPLETED (confirm-gated setter; text follows the source
+rules, including "all cards done"). Settings are held on the page and
+exposed as properties for the future production engine — there is no
+job engine yet, so nothing here drives production. The page scrolls
+on small displays like the other PLC pages.
+
+### 5.7 Placeholder pages
+
+PRODUCTION shows a consistent "will be implemented" panel until built.
 
 ---
 
