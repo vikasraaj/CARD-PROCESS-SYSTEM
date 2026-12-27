@@ -701,6 +701,19 @@ QListWidget[class="LogList"] {
     font-size: 11px;
 }
 
+QTextEdit[class="LogBox"] {
+    background: $panel;
+    border: 1px solid $border_soft;
+    font-family: Consolas;
+    font-size: 11px;
+    color: $text;
+}
+
+QFrame[class="LogHeader"] {
+    background: $panel_alt;
+    border: none;
+}
+
 QListWidget[class="LogList"]::item {
     padding: 1px 4px;
     border: none;

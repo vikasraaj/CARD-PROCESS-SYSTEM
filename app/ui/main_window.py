@@ -52,6 +52,7 @@ from ..state import (
 from .controls import ControlsPage
 from .devices_modes import DeviceErrorDialog, DevicesModesPage
 from .log_panel import LogPanel
+from .logs_page import LogsPage
 from .placeholder import PlaceholderPage
 from .plc_control import PlcControlPage
 from .plc_io import PlcIoPage
@@ -67,6 +68,7 @@ TAB_TITLES = [
     "PLC MANUAL CONTROL",
     "PLC CONTROL",
     "CONTROLS",
+    "LOGS",
     "PRODUCTION",
 ]
 
@@ -272,7 +274,9 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(_scrollable(self._plc_control_page))
         self._controls_page = ControlsPage()
         self._stack.addWidget(_scrollable(self._controls_page))
-        for title in TAB_TITLES[6:]:
+        self._logs_page = LogsPage()
+        self._stack.addWidget(_scrollable(self._logs_page))
+        for title in TAB_TITLES[7:]:
             self._stack.addWidget(PlaceholderPage(title))
 
         self._errors: list[str] = []
@@ -339,11 +343,21 @@ class MainWindow(QMainWindow):
             lambda text: self._logs.add("ERROR", f"PLC error read failed: {text}")
         )
         self._initialize.state_changed.connect(self._toolbar.set_initialized)
+        self._initialize.state_changed.connect(
+            lambda on: self._logs_page.add_plc_exchange(
+                "INITIALIZED", "ON" if on else "OFF"
+            )
+        )
         self._initialize.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
         self._run_control.running_changed.connect(self._toolbar.set_running)
         self._run_control.running_changed.connect(self._on_running_changed)
+        self._run_control.running_changed.connect(
+            lambda on: self._logs_page.add_plc_exchange(
+                "RUNNING", "ON" if on else "OFF"
+            )
+        )
         self._run_control.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
@@ -360,6 +374,7 @@ class MainWindow(QMainWindow):
         self._plc_manual_page.log_message.connect(self._logs.add)
         self._plc_control_page.log_message.connect(self._logs.add)
         self._controls_page.log_message.connect(self._logs.add)
+        self._testing_page._row.connect(self._on_exchange_row)
 
         self._toolbar.apply_state(self._state.machine_state)
         self._logs.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
@@ -368,9 +383,20 @@ class MainWindow(QMainWindow):
     def _on_plc_error_raised(self, name: str, device: str) -> None:
         self._logs.add("ERROR", name)
         self._record_error(name)
+        self._logs_page.add_plc_exchange(name, "ERROR")
 
     def _on_plc_error_cleared(self, name: str, device: str) -> None:
         self._logs.add("OK", f"{name} cleared")
+        self._logs_page.add_plc_exchange(name, "OK")
+
+    def _on_exchange_row(self, ts, device, command, response, status) -> None:
+        """Mirror device-testing exchanges into the LOGS page panels."""
+        if device == "PLC CONTROLLER":
+            self._logs_page.add_plc_exchange(command, response, ts)
+        elif device == "LASER CONTROLLER":
+            self._logs_page.add_laser_transaction(
+                "OUT", f"{command} {response}".strip(), ts
+            )
 
     def _on_admin_login(self) -> None:
         if self._admin_logged_in:
