@@ -225,6 +225,44 @@ def _short_error(exc: Exception) -> str:
     return _unavailable(exc) if len(text) <= 90 else f"Unavailable ({text[:87]}...)"
 
 
+def parse_supported_protocols(atr: bytes) -> str:
+    """Protocols offered by the card, parsed from the ATR interface bytes.
+
+    Each TD byte's low nibble is a protocol number (0=T0, 1=T1, 2=T15);
+    if the ATR carries no TD byte the card implicitly offers T0.
+    Returns e.g. ``"T0"``, ``"T1"`` or ``"T0, T1"`` ("Unknown" if the
+    ATR is missing/truncated).
+    """
+    if not atr or len(atr) < 2:
+        return "Unknown"
+    names = {0: "T0", 1: "T1", 2: "T15"}
+    protocols: list[str] = []
+    y = atr[1] >> 4  # Y1: TA/TB/TC/TD presence flags of the first group
+    index = 2
+    seen_td = False
+    while True:
+        if y & 0x08:  # TAi
+            index += 1
+        if y & 0x04:  # TBi
+            index += 1
+        if y & 0x02:  # TCi
+            index += 1
+        if not (y & 0x01):  # no TDi -> no further interface bytes
+            break
+        if index >= len(atr):
+            return "Unknown"
+        td = atr[index]
+        seen_td = True
+        name = names.get(td & 0x0F, f"T{td & 0x0F}")
+        if name not in protocols:
+            protocols.append(name)
+        index += 1
+        y = td >> 4  # next group's presence flags
+        if y == 0:
+            break
+    return ", ".join(protocols) if seen_td else "T0"
+
+
 def voltage_text(mask: int) -> str:
     parts = []
     if mask & 0x01:
@@ -254,6 +292,7 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None,
     """
     result: dict = {
         "atr_info": "Unavailable",
+        "supported_protocol": "Unavailable",
         "protocol": "Unavailable",
         "reader_mode": "Unavailable",
         "reader_mode_value": None,
@@ -280,6 +319,7 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None,
                     result[key] = _unavailable(exc)
                 if card_atr:
                     result["atr_info"] = bytes(card_atr).hex(" ").upper()
+                    result["supported_protocol"] = parse_supported_protocols(bytes(card_atr))
                     result["protocol"] = (
                         _PROTOCOLS.get(int(card_protocol), f"Unknown ({card_protocol})")
                         if card_protocol is not None
@@ -287,6 +327,7 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None,
                     )
                 else:
                     result["atr_info"] = _short_error(exc)
+                    result["supported_protocol"] = result["atr_info"]
                     result["protocol"] = _short_error(exc)
                 return result
 
@@ -336,6 +377,7 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None,
         # card up (reconnect) when that succeeded but returned no ATR.
         if card_atr:
             result["atr_info"] = bytes(card_atr).hex(" ").upper()
+            result["supported_protocol"] = parse_supported_protocols(bytes(card_atr))
             if card_protocol is not None:
                 result["protocol"] = _PROTOCOLS.get(
                     int(card_protocol), f"Unknown ({card_protocol})"
@@ -356,16 +398,19 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None,
                 status_error = exc
         if atr:
             result["atr_info"] = atr.hex(" ").upper()
+            result["supported_protocol"] = parse_supported_protocols(atr)
             result["protocol"] = _PROTOCOLS.get(int(protocol), f"Unknown ({protocol})")
         elif status_error is not None and not _is_no_card(status_error):
             result["atr_info"] = _short_error(status_error)
+            result["supported_protocol"] = result["atr_info"]
             result["protocol"] = _short_error(status_error)
         else:
             result["atr_info"] = "No ATR (no card inserted)"
+            result["supported_protocol"] = result["atr_info"]
             result["protocol"] = _PROTOCOLS.get(int(protocol), "None (no card)")
         return result
     except Exception as exc:  # reader construction itself failed
-        for key in ("atr_info", "protocol", "reader_mode", "voltage", "frequency", "baud"):
+        for key in ("atr_info", "supported_protocol", "protocol", "reader_mode", "voltage", "frequency", "baud"):
             result[key] = _unavailable(exc)
         return result
     finally:
@@ -476,4 +521,4 @@ def apply_atr_settings(settings: dict, reader_name: str | None = None, reader_fa
 def read_atr_parameters(reader_name: str | None = None, reader_factory=None, **kwargs) -> dict[str, str]:
     """Display-string-only view of :func:`read_atr_settings`."""
     full = read_atr_settings(reader_name, reader_factory=reader_factory, **kwargs)
-    return {key: full[key] for key in ("atr_info", "protocol", "voltage", "frequency", "baud")}
+    return {key: full[key] for key in ("atr_info", "supported_protocol", "protocol", "voltage", "frequency", "baud")}

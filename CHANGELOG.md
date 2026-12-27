@@ -11,6 +11,17 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.032] - 2026-12-27
+
+### Changed
+
+- **ATR popup layout:** the T0/T1 selector moved from the ATR section
+  into **READER PARAMETERS**; the ATR section now shows
+  **CARD SUPPORTED PROTOCOL** (read-only, parsed from the card ATR's
+  TD interface bytes — e.g. the screenshot card offers T0) next to
+  ATR READER INFO. Selecting T0/T1 in Reader Parameters + Apply still
+  renegotiates the connection at that protocol.
+
 ## [0.9.031] - 2026-12-27
 
 ### Added

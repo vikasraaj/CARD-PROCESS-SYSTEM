@@ -455,16 +455,15 @@ class DevicesModesPage(QWidget):
         atr_field.setCursorPosition(0)
         self._atr_readouts["atr_info"] = atr_field
         card_form.addRow("ATR READER INFO:", atr_field)
-        self._atr_protocol_combo = QComboBox()
-        set_class(self._atr_protocol_combo, "DeviceInput")
-        self._atr_protocol_combo.addItems(["T0", "T1"])
-        self._atr_protocol_combo.setCurrentIndex(-1)
-        self._atr_protocol_combo.setPlaceholderText("Reading…")
-        self._atr_protocol_combo.setToolTip(
-            "Negotiated card protocol. Select T0 or T1 and press Apply "
-            "to renegotiate the connection at that protocol."
+        supported_field = QLineEdit("Reading…")
+        set_class(supported_field, "DeviceInput")
+        supported_field.setReadOnly(True)
+        supported_field.setCursorPosition(0)
+        supported_field.setToolTip(
+            "Protocols offered by the inserted card, parsed from its ATR interface bytes."
         )
-        card_form.addRow("ATR READER CURRENT PROTOCOL:", self._atr_protocol_combo)
+        self._atr_readouts["supported_protocol"] = supported_field
+        card_form.addRow("CARD SUPPORTED PROTOCOL:", supported_field)
         layout.addLayout(card_form)
 
         # Editable reader settings.
@@ -480,6 +479,17 @@ class DevicesModesPage(QWidget):
         for name, value in (("ISO", 0), ("EMV", 1), ("SYNCHRONOUS", 2)):
             self._atr_mode_combo.addItem(name, value)
         form.addRow("Reader Mode:", self._atr_mode_combo)
+
+        self._atr_protocol_combo = QComboBox()
+        set_class(self._atr_protocol_combo, "DeviceInput")
+        self._atr_protocol_combo.addItems(["T0", "T1"])
+        self._atr_protocol_combo.setCurrentIndex(-1)
+        self._atr_protocol_combo.setPlaceholderText("Reading…")
+        self._atr_protocol_combo.setToolTip(
+            "Negotiated card protocol. Select T0 or T1 and press Apply "
+            "to renegotiate the connection at that protocol."
+        )
+        form.addRow("ATR READER CURRENT PROTOCOL:", self._atr_protocol_combo)
 
         voltage_row = QHBoxLayout()
         self._atr_voltage_checks: dict[int, QCheckBox] = {}
@@ -676,11 +686,12 @@ class DevicesModesPage(QWidget):
         )
 
     def _fill_atr_parameters(self, data: dict) -> None:
-        if data.get("atr_info"):
-            field = self._atr_readouts["atr_info"]
-            field.setText(str(data["atr_info"]))
-            field.setToolTip(str(data["atr_info"]))
-            field.setCursorPosition(0)
+        for key in ("atr_info", "supported_protocol"):
+            if key in self._atr_readouts and data.get(key):
+                field = self._atr_readouts[key]
+                field.setText(str(data[key]))
+                field.setToolTip(str(data[key]))
+                field.setCursorPosition(0)
         protocol_text = str(data.get("protocol") or "")
         if protocol_text in ("T0", "T1", "T0 / T1"):
             self._atr_protocol_combo.setCurrentText(protocol_text.split(" /")[0])
@@ -769,6 +780,7 @@ class DevicesModesPage(QWidget):
             "saved_at": datetime.now().isoformat(timespec="seconds"),
             "reader_name": self._contact.reader_name,
             "atr_info": self._atr_readouts["atr_info"].text(),
+            "supported_protocol": self._atr_readouts["supported_protocol"].text(),
             **settings,
         }
         path, _ = QFileDialog.getSaveFileName(
@@ -811,6 +823,10 @@ class DevicesModesPage(QWidget):
         if data.get("atr_info"):
             self._atr_readouts["atr_info"].setText(str(data["atr_info"]))
             self._atr_readouts["atr_info"].setToolTip(str(data["atr_info"]))
+        if data.get("supported_protocol"):
+            field = self._atr_readouts["supported_protocol"]
+            field.setText(str(data["supported_protocol"]))
+            field.setToolTip(str(data["supported_protocol"]))
         self._update_baud_preview()
         self._atr_status.setText(
             "Parameters loaded from file — press Apply to Reader to write them."
