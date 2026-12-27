@@ -245,7 +245,7 @@ class TestingPage(QWidget):
         ctrl_row.addWidget(SectionLabel("EXCHANGE LOG"))
 
         for label, handler in (
-            ("ATR INFO", self._test_contact),
+            ("ATR INFO", self._test_contact_info),
             ("ATR SCAN", self._test_contact),
             ("ATR TEST", self._atr_test_action),
         ):
@@ -803,6 +803,14 @@ class TestingPage(QWidget):
             self._row.emit(self._now(), "NFC READER", "INVENTORY", detail, "ERROR")
         else:
             self._row.emit(self._now(), "NFC READER", "INVENTORY", "no card / no response", "INFO")
+
+    def _test_contact_info(self) -> None:
+        contact = self._devices["CONTACT READER"]
+        if contact.status != STATUS_CONNECTED:
+            self._row.emit(self._now(), "CONTACT READER", "READER INFO", "Reader is not connected", "ERROR")
+            return
+        reader = contact.reader_name or "Unknown reader"
+        self._row.emit(self._now(), "CONTACT READER", "READER INFO", reader, "OK")
 
     def _test_contact(self) -> None:
         contact = self._devices["CONTACT READER"]
