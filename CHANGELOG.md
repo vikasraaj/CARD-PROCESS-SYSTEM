@@ -11,6 +11,20 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.038] - 2026-12-27
+
+### Added
+
+- **PARAMETER button for the NFC READER card** (bottom-right, mirroring
+  the contact reader): opens an NFC Parameters editor powered by the
+  RRHFOEM04 library over the *existing* connection
+  (`app/nfc_parameters.py`). Read-only reader info/IP/subnet/gateway/
+  MAC/ports on top; editable **RF Power** (100/200 mW) and
+  **auto-inventory** toggles (ISO 15693 / 14443A) below, with
+  Read / Apply (then read-back) / Beep Test / Save to File… /
+  Load from File… / Close. Network identity fields stay read-only
+  here so an edit cannot strand the reader at a new address.
+
 ## [0.9.037] - 2026-12-27
 
 ### Fixed

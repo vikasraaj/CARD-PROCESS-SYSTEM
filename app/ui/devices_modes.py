@@ -31,6 +31,8 @@ from PyQt6.QtWidgets import (
 )
 
 from ..atr_parameters import DEFAULT_SETTINGS, load_kept_settings, save_kept_settings
+from ..nfc_parameters import apply_nfc_settings as _apply_nfc_settings
+from ..nfc_parameters import read_nfc_parameters as _fetch_nfc_parameters
 from ..atr_parameters import apply_atr_settings as _apply_atr_settings
 from ..atr_parameters import read_atr_settings as _fetch_atr_settings
 from ..devices import (
@@ -258,6 +260,9 @@ class DevicesModesPage(QWidget):
     _readers_ready = pyqtSignal(list)   # PC/SC reader names, from a worker
     _atr_params_ready = pyqtSignal(dict)  # ATR settings dict, from a worker
     _atr_apply_done = pyqtSignal(dict)    # apply errors {field: message}
+    _nfc_params_ready = pyqtSignal(dict)  # NFC parameter dict, from a worker
+    _nfc_apply_done = pyqtSignal(dict)    # NFC apply errors {field: message}
+    _nfc_beep_done = pyqtSignal(bool)     # NFC beep test result
 
     def __init__(
         self,
@@ -283,6 +288,9 @@ class DevicesModesPage(QWidget):
         self._readers_ready.connect(self._apply_readers)
         self._atr_params_ready.connect(self._fill_atr_parameters)
         self._atr_apply_done.connect(self._on_atr_applied)
+        self._nfc_params_ready.connect(self._fill_nfc_parameters)
+        self._nfc_apply_done.connect(self._on_nfc_applied)
+        self._nfc_beep_done.connect(self._on_nfc_beep_done)
         self._build()
         self._contact.status_changed.connect(self._on_contact_status)
 
@@ -352,10 +360,18 @@ class DevicesModesPage(QWidget):
         nfc_ip.setMinimumWidth(170)
         nfc_port = _input("9090", port_validator)
         nfc_port.setMinimumWidth(120)
+        self._nfc_parameter_btn = button("PARAMETER", "ToolButton")
+        self._nfc_parameter_btn.setMinimumWidth(150)
+        self._nfc_parameter_btn.setMinimumHeight(36)
+        self._nfc_parameter_btn.setToolTip(
+            "Show and edit NFC reader parameters (RF power, auto-inventory)"
+        )
+        self._nfc_parameter_btn.clicked.connect(self._show_nfc_parameters)
         nfc_card = DeviceCard(
             self._nfc,
             [("IP ADDRESS", nfc_ip), ("PORT NUMBER", nfc_port)],
             self._connect_nfc,
+            footer=self._nfc_parameter_btn,
         )
 
         for card, (row, col) in zip(
@@ -832,6 +848,263 @@ class DevicesModesPage(QWidget):
             "Parameters loaded from file — press Apply to Reader to write them."
         )
         self.log_message.emit("INFO", f"ATR parameters loaded from {path}")
+
+    # ── NFC parameters popup (PARAMETER button, RRHFOEM04 library) ────────
+    def _show_nfc_parameters(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("NFC Parameters")
+        dlg.resize(620, 520)
+        dlg.setMinimumSize(560, 440)
+        layout = QVBoxLayout(dlg)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        title = QLabel("NFC PARAMETERS")
+        set_class(title, "PanelTitle")
+        layout.addWidget(title)
+
+        card_form = QFormLayout()
+        card_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self._nfc_readouts: dict[str, QLineEdit] = {}
+        for key, caption in (
+            ("reader_info", "NFC READER INFO:"),
+            ("ip", "IP Address:"),
+            ("subnet_mask", "Subnet Mask:"),
+            ("gateway", "Gateway:"),
+            ("mac_address", "MAC Address:"),
+            ("server_port", "Server Port:"),
+            ("client_port", "Client Port:"),
+        ):
+            field = QLineEdit("Reading…")
+            set_class(field, "DeviceInput")
+            field.setReadOnly(True)
+            field.setCursorPosition(0)
+            self._nfc_readouts[key] = field
+            card_form.addRow(caption, field)
+        layout.addLayout(card_form)
+
+        # Editable reader settings.
+        settings_title = QLabel("READER PARAMETERS")
+        set_class(settings_title, "PanelTitle")
+        layout.addWidget(settings_title)
+
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+
+        self._nfc_rf_combo = QComboBox()
+        set_class(self._nfc_rf_combo, "DeviceInput")
+        self._nfc_rf_combo.addItem("100 mW", 1)
+        self._nfc_rf_combo.addItem("200 mW", 2)
+        form.addRow("RF Power:", self._nfc_rf_combo)
+
+        auto_row = QHBoxLayout()
+        self._nfc_auto_15693 = QCheckBox("ISO 15693 Auto-Inventory")
+        self._nfc_auto_14443 = QCheckBox("ISO 14443A Auto-Inventory")
+        auto_row.addWidget(self._nfc_auto_15693)
+        auto_row.addWidget(self._nfc_auto_14443)
+        auto_row.addStretch(1)
+        form.addRow("Auto-Inventory:", auto_row)
+
+        self._nfc_auto_status_field = QLineEdit("Reading…")
+        set_class(self._nfc_auto_status_field, "DeviceInput")
+        self._nfc_auto_status_field.setReadOnly(True)
+        form.addRow("Auto-Inventory Status:", self._nfc_auto_status_field)
+        layout.addLayout(form)
+
+        self._nfc_status = QLabel("Reading parameters from reader…")
+        set_class(self._nfc_status, "Hint")
+        self._nfc_status.setWordWrap(True)
+        layout.addWidget(self._nfc_status)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        read_btn = button("Read from Reader", "ToolButton")
+        read_btn.clicked.connect(lambda: self._start_nfc_read())
+        apply_btn = button("Apply to Reader", "ToolButton")
+        apply_btn.setProperty("tone", "start")
+        apply_btn.clicked.connect(self._apply_nfc_from_dialog)
+        beep_btn = button("Beep Test", "ToolButton")
+        beep_btn.clicked.connect(self._beep_nfc_from_dialog)
+        for widget in (read_btn, apply_btn, beep_btn):
+            btn_row.addWidget(widget)
+        btn_row.addStretch(1)
+        layout.addLayout(btn_row)
+
+        file_row = QHBoxLayout()
+        file_row.setSpacing(8)
+        save_btn = button("Save to File…", "ToolButton")
+        save_btn.clicked.connect(self._save_nfc_parameters)
+        load_btn = button("Load from File…", "ToolButton")
+        load_btn.clicked.connect(self._load_nfc_parameters)
+        close_btn = button("Close", "ToolButton")
+        close_btn.clicked.connect(dlg.accept)
+        file_row.addWidget(save_btn)
+        file_row.addWidget(load_btn)
+        file_row.addStretch(1)
+        file_row.addWidget(close_btn)
+        layout.addLayout(file_row)
+
+        self._nfc_dialog = dlg
+        self._start_nfc_read()
+        try:
+            dlg.exec()
+        finally:
+            self._nfc_dialog = None
+
+    def _current_nfc_settings(self) -> dict:
+        return {
+            "rf_power": int(self._nfc_rf_combo.currentData()),
+            "auto_15693": self._nfc_auto_15693.isChecked(),
+            "auto_14443": self._nfc_auto_14443.isChecked(),
+        }
+
+    def _set_nfc_controls(self, settings: dict) -> None:
+        if settings.get("rf_power") is not None:
+            index = self._nfc_rf_combo.findData(int(settings["rf_power"]))
+            if index >= 0:
+                self._nfc_rf_combo.setCurrentIndex(index)
+        if settings.get("auto_15693") is not None:
+            self._nfc_auto_15693.setChecked(bool(settings["auto_15693"]))
+        if settings.get("auto_14443") is not None:
+            self._nfc_auto_14443.setChecked(bool(settings["auto_14443"]))
+
+    def _start_nfc_read(self) -> None:
+        self._nfc_status.setText("Reading parameters from reader…")
+        threading.Thread(target=self._read_nfc_thread, daemon=True).start()
+
+    def _read_nfc_thread(self) -> None:
+        try:
+            data = _fetch_nfc_parameters(self._nfc.client)
+        except Exception as exc:  # factory-level failure guard
+            data = {"reader_info": f"Unavailable ({exc})"}
+        self._nfc_params_ready.emit(data)
+
+    def _fill_nfc_parameters(self, data: dict) -> None:
+        for key, field in self._nfc_readouts.items():
+            if data.get(key):
+                field.setText(str(data[key]))
+                field.setToolTip(str(data[key]))
+                field.setCursorPosition(0)
+        if data.get("auto_status"):
+            self._nfc_auto_status_field.setText(str(data["auto_status"]))
+            self._nfc_auto_status_field.setToolTip(str(data["auto_status"]))
+        self._set_nfc_controls(data)
+        failed = str(data.get("reader_info", "")).startswith("Unavailable") and str(
+            data.get("ip", "")
+        ).startswith("Unavailable")
+        if failed:
+            self._nfc_status.setText(
+                "Could not read parameters from the reader — see fields. "
+                "Connect the NFC reader and press Read from Reader."
+            )
+            self.log_message.emit(
+                "WARN", "NFC parameters could not be read (see popup)."
+            )
+        else:
+            self._nfc_status.setText("Parameters read from reader.")
+
+    def _apply_nfc_from_dialog(self) -> None:
+        settings = self._current_nfc_settings()
+        self._nfc_status.setText("Applying parameters to reader…")
+        threading.Thread(
+            target=self._apply_nfc_thread,
+            args=(settings, self._nfc.client),
+            daemon=True,
+        ).start()
+
+    def _apply_nfc_thread(self, settings: dict, client) -> None:
+        try:
+            errors = _apply_nfc_settings(settings, client)
+        except Exception as exc:  # failure guard
+            errors = {"connect": str(exc)}
+        self._nfc_apply_done.emit(errors)
+
+    def _on_nfc_applied(self, errors: dict) -> None:
+        if errors:
+            detail = "; ".join(f"{k}: {v}" for k, v in errors.items())
+            self._nfc_status.setText(f"Apply failed — {detail}")
+            self.log_message.emit("ERROR", f"NFC parameter apply failed: {detail}")
+        else:
+            self.log_message.emit("OK", "NFC parameters applied to reader.")
+        self._start_nfc_read()  # read back actual values to verify
+
+    def _beep_nfc_from_dialog(self) -> None:
+        self._nfc_status.setText("Beeping reader…")
+        threading.Thread(target=self._beep_nfc_thread, daemon=True).start()
+
+    def _beep_nfc_thread(self) -> None:
+        self._nfc_beep_done.emit(bool(self._nfc.beep()))
+
+    def _on_nfc_beep_done(self, ok: bool) -> None:
+        if ok:
+            self._nfc_status.setText("Beep OK — buzzer sounded.")
+            self.log_message.emit("OK", "NFC beep test OK.")
+        else:
+            detail = self._nfc.io_error or "no response"
+            self._nfc_status.setText(f"Beep failed — {detail}")
+            self.log_message.emit("ERROR", f"NFC beep test failed: {detail}")
+
+    def _save_nfc_parameters(self) -> None:
+        settings = self._current_nfc_settings()
+        data = {
+            "format": "nfc-parameters",
+            "version": 1,
+            "saved_at": datetime.now().isoformat(timespec="seconds"),
+            "reader_info": self._nfc_readouts["reader_info"].text(),
+            "ip": self._nfc_readouts["ip"].text(),
+            "subnet_mask": self._nfc_readouts["subnet_mask"].text(),
+            "gateway": self._nfc_readouts["gateway"].text(),
+            "mac_address": self._nfc_readouts["mac_address"].text(),
+            "server_port": self._nfc_readouts["server_port"].text(),
+            "client_port": self._nfc_readouts["client_port"].text(),
+            "auto_status": self._nfc_auto_status_field.text(),
+            **settings,
+        }
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save NFC Parameters",
+            "nfc_parameters.json",
+            "Parameter Files (*.json);;All Files (*)",
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, indent=2)
+                handle.write("\n")
+        except OSError as exc:
+            self._nfc_status.setText(f"Save failed: {exc}")
+            self.log_message.emit("ERROR", f"NFC parameters could not be saved: {exc}")
+            return
+        self._nfc_status.setText(f"Saved parameters to {path}")
+        self.log_message.emit("OK", f"NFC parameters saved to {path}")
+
+    def _load_nfc_parameters(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load NFC Parameters", "", "Parameter Files (*.json);;All Files (*)"
+        )
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+            if not isinstance(data, dict) or data.get("format") != "nfc-parameters":
+                raise ValueError("not an NFC parameters file")
+        except (OSError, ValueError) as exc:
+            self._nfc_status.setText(f"Load failed: {exc}")
+            self.log_message.emit("ERROR", f"NFC parameters could not be loaded: {exc}")
+            return
+        # Fill controls only; nothing is written to the reader until Apply.
+        self._set_nfc_controls(data)
+        for key in ("reader_info", "ip", "subnet_mask", "gateway", "mac_address", "server_port", "client_port"):
+            if data.get(key) and key in self._nfc_readouts:
+                self._nfc_readouts[key].setText(str(data[key]))
+        if data.get("auto_status"):
+            self._nfc_auto_status_field.setText(str(data["auto_status"]))
+        self._nfc_status.setText(
+            "Parameters loaded from file — press Apply to Reader to write them."
+        )
+        self.log_message.emit("INFO", f"NFC parameters loaded from {path}")
 
     def _refresh_readers(self) -> None:
         """Enumerate PC/SC readers off the GUI thread (it can stall)."""

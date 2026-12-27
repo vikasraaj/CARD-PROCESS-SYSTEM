@@ -79,6 +79,12 @@ class NfcReader(Device):
             client = self._client
         return getattr(client, "_sock", None) if client is not None else None
 
+    @property
+    def client(self) -> RRHFOEM04Client | None:
+        """The connected library client, or None (for parameter reads)."""
+        with self._lock:
+            return self._client
+
     def _make_client(self, ip: str, port: int, crc_order: str | None = None) -> RRHFOEM04Client:
         return RRHFOEM04Client(
             ip, int(port), timeout=SOCKET_TIMEOUT, connect_timeout=6.0,

@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.037 · Platform: Windows · Status: first window implemented
+Version: 0.9.038 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -244,6 +244,15 @@ Below the cards, the six mode buttons.
 The CONTACT READER card has a **PARAMETER** button (bottom-right) that
 opens an ATR Parameters editor popup, powered by the vendored extended
 ATR library (`app/atr_parameters.py`, all reader I/O on worker threads):
+
+The NFC READER card has a matching **PARAMETER** button (bottom-right)
+opening an NFC Parameters editor over the existing RRHFOEM04 library
+connection (`app/nfc_parameters.py`, never a second TCP session):
+read-only reader info/IP/subnet/gateway/MAC/ports on top; editable
+**RF Power** (100/200 mW) and **auto-inventory** toggles (ISO 15693 /
+14443A) below; Read / Apply (then read-back) / Beep Test / Save to
+File… / Load from File… / Close. Network identity fields stay
+read-only so an edit cannot strand the reader at a new address.
 
 - Read-only card facts: **ATR READER INFO** (hex) and **CARD SUPPORTED
   PROTOCOL** (protocols parsed from the card ATR's TD interface bytes,
