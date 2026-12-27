@@ -1,0 +1,770 @@
+"""CONTROLS page: job/file settings panel (copied from Card Perso System).
+
+The rows and controls mirror the Card Perso CONTROL window's settings
+box: format/data file loading with previews, re-run rejected cards,
+APDU script loading, output folder, laser columns, chip-number window,
+EZD/test-data selection, manual card selection, and last-card-completed.
+
+This app has no production job engine yet, so the settings are held by
+this page (exposed as properties for the future engine) and every
+action is local file/dialog work on the GUI thread — no hardware I/O.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..apdu import APDUScript
+from ..theme import set_class
+from .widgets import Card, SectionLabel, button
+
+#: Delimiters tried (in order) when splitting a data/format row.
+_DELIMITERS = (",", "\t", ";", "|")
+
+
+def _split_row(line: str) -> list[str]:
+    best = max(_DELIMITERS, key=lambda d: line.count(d))
+    if line.count(best) == 0:
+        return [line.strip()]
+    return [cell.strip() for cell in line.split(best)]
+
+
+def _read_lines(path: str) -> list[str]:
+    with open(path, encoding="utf-8-sig", errors="replace") as handle:
+        return [line.rstrip("\r\n") for line in handle]
+
+
+class ControlsPage(QWidget):
+    """File/job settings copied from the Card Perso CONTROL window."""
+
+    log_message = pyqtSignal(str, str)  # level, message
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._format_path = ""
+        self._data_path = ""
+        self._data_lines: list[str] = []
+        self._apdu_script: APDUScript | None = None
+        self._apdu_path = ""
+        self._output_dir = str(Path.home())
+        self._laser_columns = 3
+        self._chipno_start = 1
+        self._chipno_length = 0
+        self._ezd_file = ""
+        self._test_data = ""
+        self._rerun_path = ""
+        self._manual_active = False
+        self._manual_selection: list[int] = []
+        self._last_completed = 0
+        self._build()
+
+    # ── Public settings (for the future production engine) ────────────────
+    @property
+    def format_file(self) -> str:
+        return self._format_path
+
+    @property
+    def data_file(self) -> str:
+        return self._data_path
+
+    @property
+    def data_lines(self) -> list[str]:
+        return list(self._data_lines)
+
+    @property
+    def apdu_script(self) -> APDUScript | None:
+        return self._apdu_script
+
+    @property
+    def output_dir(self) -> str:
+        return self._output_dir
+
+    @property
+    def laser_columns(self) -> int:
+        return self._laser_columns
+
+    @property
+    def chipno_start(self) -> int:
+        return self._chipno_start
+
+    @property
+    def chipno_length(self) -> int:
+        return self._chipno_length
+
+    @property
+    def ezd_file(self) -> str:
+        return self._ezd_file
+
+    @property
+    def test_data(self) -> str:
+        return self._test_data
+
+    @property
+    def rerun_file(self) -> str:
+        return self._rerun_path if self._rerun_chk.isChecked() else ""
+
+    @property
+    def manual_active(self) -> bool:
+        return self._manual_active
+
+    @property
+    def manual_selection(self) -> list[int]:
+        return list(self._manual_selection)
+
+    @property
+    def last_completed(self) -> int:
+        return self._last_completed
+
+    # ── Build ─────────────────────────────────────────────────────────────
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(8)
+        root.addWidget(SectionLabel("CONTROLS"))
+
+        panel = Card("Panel")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(10)
+
+        # Format file row.
+        self._format_btn = self._action_button(
+            "LOAD FORMAT FILE", self._load_format, width=210
+        )
+        self._format_field = self._field("No format loaded (DL_FORMAT.txt)")
+        self._format_preview_btn = self._action_button(
+            "Preview", self._preview_format, width=110, enabled=False
+        )
+        layout.addLayout(self._row(self._format_btn, self._format_field, self._format_preview_btn))
+
+        # Data file row.
+        self._data_btn = self._action_button(
+            "LOAD DATA FILE", self._load_data, width=210
+        )
+        self._data_field = self._field("No file loaded")
+        self._data_preview_btn = self._action_button(
+            "Preview", self._preview_data, width=110, enabled=False
+        )
+        layout.addLayout(self._row(self._data_btn, self._data_field, self._data_preview_btn))
+
+        # Re-run rejected cards row.
+        self._rerun_chk = QCheckBox("RE-RUN REJECTED CARDS")
+        self._rerun_chk.setMinimumHeight(36)
+        self._rerun_chk.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._rerun_chk.setToolTip(
+            "Run only the cards listed in a rejection file this system "
+            "produced. Their results are written back into the original "
+            "output file, each in its own row."
+        )
+        self._rerun_chk.toggled.connect(self._on_rerun_toggled)
+        self._rerun_field = self._field("Tick to load a rejection file")
+        self._rerun_btn = self._action_button(
+            "Choose", self._load_rejection_file, width=110, enabled=False
+        )
+        layout.addLayout(self._row(self._rerun_chk, self._rerun_field, self._rerun_btn))
+
+        # APDU script row.
+        self._script_btn = self._action_button(
+            "LOAD APDU SCRIPT", self._load_script, width=210
+        )
+        self._script_field = self._field("No script loaded")
+        self._script_preview_btn = self._action_button(
+            "Preview", self._preview_script, width=110, enabled=False
+        )
+        layout.addLayout(self._row(self._script_btn, self._script_field, self._script_preview_btn))
+
+        # Output folder row.
+        self._output_btn = self._action_button(
+            "OUTPUT FOLDER", self._select_output_dir, width=210
+        )
+        self._output_field = self._field(self._output_dir)
+        layout.addLayout(self._row(self._output_btn, self._output_field))
+
+        # Laser columns row.
+        self._laser_btn = self._action_button(
+            "LASER COLUMNS", self._set_laser_columns, width=210, enabled=False
+        )
+        self._laser_field = self._field(
+            f"Laser will demand {self._laser_columns} columns per card"
+        )
+        layout.addLayout(self._row(self._laser_btn, self._laser_field))
+
+        # ChipNo digits row.
+        self._chipno_btn = self._action_button(
+            "CHIPNO DIGITS", self._set_chipno_window, width=210
+        )
+        self._chipno_field = self._field(self._chipno_summary())
+        layout.addLayout(self._row(self._chipno_btn, self._chipno_field))
+
+        # EZD file + test data row.
+        self._ezd_field = self._field("", placeholder="Select EZCAD .ezd file (admin)")
+        self._ezd_btn = self._action_button("SELECT EZD", self._select_ezd, width=150)
+        self._test_data_field = self._field(
+            "", placeholder="Test data (e.g. TEST123)", editable=True
+        )
+        self._test_data_field.textChanged.connect(
+            lambda v: setattr(self, "_test_data", v.strip())
+        )
+        layout.addLayout(
+            self._row(self._ezd_field, self._ezd_btn, self._test_data_field, stretches=(3, 0, 2))
+        )
+
+        # Manual card selection row.
+        self._manual_toggle = button("MANUAL CARD SELECTION", "IoBankButton")
+        self._manual_toggle.setCheckable(True)
+        self._manual_toggle.setMinimumHeight(36)
+        self._manual_toggle.setMinimumWidth(210)
+        self._manual_toggle.clicked.connect(self._on_manual_toggled)
+        self._manual_select_btn = self._action_button(
+            "SELECT ROWS", self._open_manual_selection_dialog, width=150
+        )
+        self._manual_preview_btn = self._action_button(
+            "PREVIEW", self._preview_manual_selection, width=110
+        )
+        self._manual_toggle.setToolTip(
+            "Show the selected cards in the order the PLC will present them."
+        )
+        self._manual_preview_btn.setToolTip(
+            "Show the selected cards in the order the PLC will present them."
+        )
+        self._manual_field = self._field("–")
+        self._manual_count_lbl = QLabel("0 card(s)")
+        set_class(self._manual_count_lbl, "Hint")
+        layout.addLayout(
+            self._row(
+                self._manual_toggle,
+                self._manual_select_btn,
+                self._manual_preview_btn,
+                self._manual_field,
+                self._manual_count_lbl,
+                stretches=(0, 0, 0, 1, 0),
+            )
+        )
+
+        # Last card completed row.
+        self._start_line_btn = self._action_button(
+            "LAST CARD COMPLETED", self._set_start_line, width=210, enabled=False
+        )
+        self._start_line_field = self._field(self._start_line_text(0))
+        layout.addLayout(self._row(self._start_line_btn, self._start_line_field))
+
+        root.addWidget(panel)
+        root.addStretch(1)
+
+    # ── Widget helpers ────────────────────────────────────────────────────
+    def _action_button(self, text, slot, width=150, enabled=True):
+        btn = button(text, "ToolButton")
+        btn.setMinimumHeight(36)
+        btn.setMinimumWidth(width)
+        btn.setEnabled(enabled)
+        btn.clicked.connect(slot)
+        return btn
+
+    def _field(self, text, placeholder="", editable=False):
+        field = QLineEdit(text)
+        set_class(field, "DeviceInput")
+        field.setMinimumHeight(36)
+        field.setReadOnly(not editable)
+        if placeholder:
+            field.setPlaceholderText(placeholder)
+        return field
+
+    @staticmethod
+    def _row(*widgets, stretches=None):
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        for i, widget in enumerate(widgets):
+            stretch = stretches[i] if stretches else (1 if i == 1 and len(widgets) > 1 else 0)
+            row.addWidget(widget, stretch=stretch)
+        return row
+
+    # ── Format / data files ───────────────────────────────────────────────
+    def _load_format(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load Format File", "", "Format Files (*.txt *.csv);;All Files (*)"
+        )
+        if not path:
+            return
+        self._format_path = path
+        self._format_field.setText(os.path.basename(path))
+        self._format_field.setToolTip(path)
+        self._format_preview_btn.setEnabled(True)
+        self.log_message.emit("OK", f"Format file loaded: {os.path.basename(path)}")
+        self._refresh_laser_info()
+
+    def _load_data(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Load Data File",
+            "",
+            "Data Files (*.txt *.csv *.in);;All Files (*)",
+        )
+        if not path:
+            return
+        try:
+            lines = [line for line in _read_lines(path) if line.strip()]
+        except OSError as exc:
+            self.log_message.emit("ERROR", f"Cannot read data file: {exc}")
+            QMessageBox.warning(self, "Load Data File", f"Cannot read data file:\n{exc}")
+            return
+        same_file = (
+            os.path.abspath(path) == os.path.abspath(self._data_path)
+            if self._data_path
+            else False
+        )
+        self._data_path = path
+        self._data_lines = lines
+        self._data_field.setText(os.path.basename(path))
+        self._data_field.setToolTip(path)
+        self._data_preview_btn.setEnabled(True)
+        self._laser_btn.setEnabled(True)
+        self._start_line_btn.setEnabled(True)
+        if not same_file:
+            # A different job: progress/manual rows belonged to the old file.
+            self._last_completed = 0
+            self._manual_selection = []
+            self._manual_active = False
+            self._manual_toggle.blockSignals(True)
+            self._manual_toggle.setChecked(False)
+            self._manual_toggle.blockSignals(False)
+            self._sync_manual_ui()
+        self._start_line_field.setText(self._start_line_text(self._last_completed))
+        self._refresh_laser_info()
+        self.log_message.emit(
+            "OK", f"Data file loaded: {os.path.basename(path)} ({len(lines)} cards)"
+        )
+
+    def _available_columns(self) -> int:
+        """Columns the laser can demand: format header, else first data row."""
+        source = ""
+        if self._format_path:
+            try:
+                lines = _read_lines(self._format_path)
+                source = lines[0] if lines else ""
+            except OSError:
+                source = ""
+        if not source and self._data_lines:
+            source = self._data_lines[0]
+        return len(_split_row(source)) if source.strip() else 0
+
+    def _refresh_laser_info(self) -> None:
+        available = self._available_columns()
+        if self._data_path:
+            self._laser_field.setText(
+                f"Laser will demand {self._laser_columns} columns per card "
+                f"(available: {available})"
+            )
+        else:
+            self._laser_field.setText(
+                f"Laser will demand {self._laser_columns} columns per card"
+            )
+
+    def _set_laser_columns(self) -> None:
+        available = self._available_columns()
+        if not self._data_path:
+            QMessageBox.warning(
+                self, "No Job File", "Load a job file first to see available columns."
+            )
+            return
+        value, ok = QInputDialog.getInt(
+            self,
+            "Laser Columns",
+            f"Laser columns demanded per card\nAvailable in data file: {available}",
+            self._laser_columns,
+            1,
+            max(available, 1),
+            1,
+        )
+        if not ok:
+            return
+        self._laser_columns = value
+        self._refresh_laser_info()
+        self.log_message.emit("INFO", f"Laser column count set to: {value}")
+
+    # ── Re-run rejected cards ─────────────────────────────────────────────
+    def _on_rerun_toggled(self, checked: bool) -> None:
+        self._rerun_btn.setEnabled(checked)
+        if not checked:
+            self._rerun_path = ""
+            self._rerun_field.setText("Tick to load a rejection file")
+            self._rerun_field.setToolTip("")
+
+    def _load_rejection_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select the rejection file to re-run",
+            self._output_dir or str(Path.home()),
+            "Rejection files (*_rejection.in *.in);;Text files (*.txt);;All files (*)",
+        )
+        if not path:
+            return
+        self._rerun_path = path
+        self._rerun_field.setText(os.path.basename(path))
+        self._rerun_field.setToolTip(path)
+        self.log_message.emit(
+            "OK", f"Rejection file loaded: {os.path.basename(path)}"
+        )
+
+    # ── APDU script ───────────────────────────────────────────────────────
+    def _load_script(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load APDU Script", "", "APDU Scripts (*.txt *.apdu);;All Files (*)"
+        )
+        if not path:
+            return
+        try:
+            script = APDUScript.load(path)
+        except Exception as exc:
+            self.log_message.emit("ERROR", f"APDU script could not be loaded: {exc}")
+            QMessageBox.warning(self, "Load APDU Script", f"Cannot load APDU script:\n{exc}")
+            return
+        self._apdu_script = script
+        self._apdu_path = path
+        self._script_field.setText(os.path.basename(path))
+        self._script_field.setToolTip(path)
+        self._script_preview_btn.setEnabled(True)
+        self.log_message.emit(
+            "OK", f"APDU script loaded: {os.path.basename(path)} ({len(script)} steps)"
+        )
+
+    # ── Output folder / EZD / test data ───────────────────────────────────
+    def _select_output_dir(self) -> None:
+        path = QFileDialog.getExistingDirectory(
+            self, "Select Output Folder", self._output_dir
+        )
+        if not path:
+            return
+        self._output_dir = path
+        self._output_field.setText(path)
+        self._output_field.setToolTip(path)
+        self.log_message.emit("INFO", f"Output folder set to: {path}")
+
+    def _select_ezd(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select EZCAD File", "", "EZCAD Files (*.ezd);;All Files (*)"
+        )
+        if not path:
+            return
+        self._ezd_file = path
+        self._ezd_field.setText(path)
+        self._ezd_field.setToolTip(path)
+        self.log_message.emit("OK", f"EZCAD file selected: {os.path.basename(path)}")
+
+    # ── ChipNo window ─────────────────────────────────────────────────────
+    def _chipno_summary(self) -> str:
+        if self._chipno_length <= 0:
+            return "Full chip number sent to laser"
+        end = self._chipno_start + self._chipno_length - 1
+        return f"Laser gets digits {self._chipno_start}-{end} ({self._chipno_length} chars)"
+
+    def _set_chipno_window(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("ChipNo Digits Sent to Laser")
+        lay = QVBoxLayout(dlg)
+        info = QLabel(
+            "Choose which part of the chip number the laser marks.\n\n"
+            "Start is the first digit to send, counting from 1.\n"
+            "Length is how many digits from there - 0 sends the whole number.\n\n"
+            "Example: start 10, length 10 sends digits 10 to 19."
+        )
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        form = QFormLayout()
+        start_spin = QSpinBox()
+        start_spin.setRange(1, 64)
+        start_spin.setValue(max(1, self._chipno_start))
+        form.addRow("Start digit (1-based):", start_spin)
+        len_spin = QSpinBox()
+        len_spin.setRange(0, 64)
+        len_spin.setValue(max(0, self._chipno_length))
+        len_spin.setSpecialValueText("0 - send all")
+        form.addRow("Length (digits):", len_spin)
+        lay.addLayout(form)
+        preview = QLabel()
+        preview.setWordWrap(True)
+        lay.addWidget(preview)
+
+        def update_preview() -> None:
+            sample = "1234567890ABCDEF1234567890"
+            start, length = start_spin.value(), len_spin.value()
+            window = sample if length <= 0 else sample[start - 1:start - 1 + length]
+            preview.setText(f"Example  {sample}  ->  laser gets:  {window}")
+
+        start_spin.valueChanged.connect(update_preview)
+        len_spin.valueChanged.connect(update_preview)
+        update_preview()
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        lay.addWidget(buttons)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._chipno_start = start_spin.value()
+        self._chipno_length = len_spin.value()
+        self._chipno_field.setText(self._chipno_summary())
+        self.log_message.emit("INFO", f"ChipNo window set: {self._chipno_summary()}")
+
+    # ── Manual card selection ─────────────────────────────────────────────
+    def _parse_manual_selection(self, text: str) -> list[int]:
+        """Parse "3,4,5" into sorted unique 1-based line numbers."""
+        if not text.strip():
+            return []
+        lines: list[int] = []
+        for part in text.split(","):
+            part = part.strip()
+            if not part:
+                raise ValueError("empty entry in list")
+            try:
+                number = int(part)
+            except ValueError:
+                raise ValueError(f"'{part}' is not a card number") from None
+            if number < 1:
+                raise ValueError(f"card number must be >= 1 (got {number})")
+            if number not in lines:
+                lines.append(number)
+        return sorted(lines)
+
+    def _sync_manual_ui(self) -> None:
+        self._manual_field.setText(
+            ",".join(str(n) for n in self._manual_selection) or "–"
+        )
+        count = len(self._manual_selection)
+        self._manual_count_lbl.setText(f"{count} card(s)")
+
+    def _on_manual_toggled(self, checked: bool) -> None:
+        question = (
+            "Enable manual card selection?\n\n"
+            "The PLC's card positions will map to the rows you selected, "
+            "in order, instead of the normal data-file order."
+            if checked
+            else "Disable manual card selection?\n\n"
+            "The run will go back to the normal data-file order."
+        )
+        reply = QMessageBox.question(
+            self,
+            "Manual Card Selection",
+            question,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            self._manual_toggle.blockSignals(True)
+            self._manual_toggle.setChecked(not checked)
+            self._manual_toggle.blockSignals(False)
+            return
+        self._manual_active = checked
+        self.log_message.emit(
+            "INFO",
+            "Manual card selection ON - cards selected manually."
+            if checked
+            else "Manual card selection OFF.",
+        )
+
+    def _open_manual_selection_dialog(self) -> None:
+        if not self._data_lines:
+            QMessageBox.warning(
+                self, "Manual Selection", "Load a data file first to select rows."
+            )
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Select Rows")
+        dlg.resize(560, 420)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel("Tick the cards to run, in file order:"))
+        listing = QListWidget()
+        for index, line in enumerate(self._data_lines):
+            item = QListWidgetItem(f"{index + 1}:  {line[:120]}")
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(
+                Qt.CheckState.Checked
+                if (index + 1) in self._manual_selection
+                else Qt.CheckState.Unchecked
+            )
+            item.setData(Qt.ItemDataRole.UserRole, index + 1)
+            listing.addItem(item)
+        lay.addWidget(listing)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        lay.addWidget(buttons)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        selected = sorted(
+            listing.item(i).data(Qt.ItemDataRole.UserRole)
+            for i in range(listing.count())
+            if listing.item(i).checkState() == Qt.CheckState.Checked
+        )
+        self._manual_selection = selected
+        self._sync_manual_ui()
+        self.log_message.emit(
+            "INFO", f"Manual card selection: {len(selected)} card(s) selected."
+        )
+
+    def _preview_manual_selection(self) -> None:
+        if not self._manual_selection:
+            QMessageBox.information(
+                self, "Manual Selection", "No cards selected yet. Use SELECT ROWS first."
+            )
+            return
+        lines = []
+        for position, number in enumerate(self._manual_selection, start=1):
+            content = self._data_lines[number - 1] if 1 <= number <= len(self._data_lines) else "(no such row)"
+            lines.append(f"{position}.  #{number}: {content}")
+        self._show_text_preview(
+            "Manual Selection Preview", "\n".join(lines)
+        )
+
+    # ── Last card completed ───────────────────────────────────────────────
+    def _start_line_text(self, line: int) -> str:
+        if line <= 0:
+            return "Last card: 0  (PLC will start from card #1)"
+        total = len(self._data_lines)
+        if total > 0 and line >= total:
+            return f"Last card completed: #{line}  (all {total} cards done)"
+        return f"Last card completed: #{line}  (PLC starts from #{line + 1})"
+
+    def set_last_completed(self, line: int) -> None:
+        """Update the completed-card position (run progress / manual set)."""
+        self._last_completed = max(0, int(line))
+        self._start_line_field.setText(self._start_line_text(self._last_completed))
+
+    def _set_start_line(self) -> None:
+        total = len(self._data_lines)
+        if total <= 0:
+            QMessageBox.warning(
+                self, "No Job File", "Load a job file first to choose a start card."
+            )
+            return
+        value, ok = QInputDialog.getInt(
+            self,
+            "Set Last Card Completed",
+            f"Enter the last card number that was successfully completed.\n\n"
+            f"  0 = No card done yet - PLC will start from card #1\n"
+            f"  N = Card #N was last done - PLC will start from card #(N+1)\n\n"
+            f"Job file has {total} cards.  Range: 0 - {total}.",
+            min(max(0, self._last_completed), total),
+            0,
+            total,
+            1,
+        )
+        if not ok:
+            return
+        next_card = 1 if value == 0 else value + 1
+        confirm = QMessageBox.question(
+            self,
+            "Confirm Start Position",
+            f"Set last completed card to #{value}?\n\n"
+            f"Production will start from card #{next_card}.\n\n"
+            "This position is forced: it overrides what the output files "
+            "say and is kept until you change it or load another job.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+        self.set_last_completed(value)
+        self.log_message.emit(
+            "INFO",
+            f"Last card completed set to #{value} (manual) - "
+            f"PLC will start from card #{next_card}.",
+        )
+
+    # ── Previews ──────────────────────────────────────────────────────────
+    def _preview_format(self) -> None:
+        if not self._format_path:
+            return
+        try:
+            lines = [l for l in _read_lines(self._format_path) if l.strip()]
+        except OSError as exc:
+            QMessageBox.warning(self, "Preview Error", f"Cannot preview file:\n{exc}")
+            return
+        columns = _split_row(lines[0]) if lines else []
+        self._show_table_preview(
+            f"Format Preview - {os.path.basename(self._format_path)}", columns, []
+        )
+
+    def _preview_data(self) -> None:
+        if not self._data_path:
+            return
+        rows = [_split_row(line) for line in self._data_lines[:200]]
+        columns = rows[0] if rows else []
+        self._show_table_preview(
+            f"Job Preview - {os.path.basename(self._data_path)}",
+            columns,
+            rows[1:] if len(rows) > 1 else [],
+        )
+
+    def _preview_script(self) -> None:
+        if not self._apdu_path:
+            return
+        try:
+            with open(self._apdu_path, encoding="utf-8-sig", errors="replace") as handle:
+                content = handle.read()
+        except OSError as exc:
+            QMessageBox.warning(self, "Preview Error", f"Cannot preview file:\n{exc}")
+            return
+        self._show_text_preview(
+            f"APDU Script Preview - {os.path.basename(self._apdu_path)}", content
+        )
+
+    def _show_text_preview(self, title: str, content: str) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle(title)
+        dlg.resize(640, 420)
+        lay = QVBoxLayout(dlg)
+        text = QTextEdit()
+        text.setReadOnly(True)
+        set_class(text, "DeviceInput")
+        text.setPlainText(content)
+        lay.addWidget(text)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dlg.reject)
+        buttons.accepted.connect(dlg.accept)
+        lay.addWidget(buttons)
+        dlg.exec()
+
+    def _show_table_preview(self, title: str, columns: list[str], rows: list[list[str]]) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle(title)
+        dlg.resize(720, 420)
+        lay = QVBoxLayout(dlg)
+        table = QTableWidget(len(rows), max(1, len(columns)))
+        set_class(table, "DataTable")
+        table.setHorizontalHeaderLabels(columns or ["(empty)"])
+        for r, row in enumerate(rows):
+            for c, value in enumerate(row[: table.columnCount()]):
+                table.setItem(r, c, QTableWidgetItem(value))
+        lay.addWidget(table)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dlg.reject)
+        buttons.accepted.connect(dlg.accept)
+        lay.addWidget(buttons)
+        dlg.exec()

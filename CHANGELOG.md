@@ -11,6 +11,21 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.024] - 2026-12-27
+
+### Added
+
+- **CONTROLS window** (`app/ui/controls.py`), replacing the placeholder:
+  the Card Perso CONTROL red-box settings panel copied with the same
+  buttons/features — LOAD FORMAT FILE / LOAD DATA FILE with previews,
+  RE-RUN REJECTED CARDS (tick arms Choose), LOAD APDU SCRIPT (validated,
+  preview), OUTPUT FOLDER, LASER COLUMNS (demand vs available), CHIPNO
+  DIGITS (start/length window), SELECT EZD + test data, MANUAL CARD
+  SELECTION (confirm-gated toggle, SELECT ROWS dialog, PREVIEW, count)
+  and LAST CARD COMPLETED (confirm-gated setter). Settings are held as
+  page properties for the future production engine; no engine is wired
+  yet. PRODUCTION remains a placeholder.
+
 ## [0.9.023] - 2026-12-27
 
 ### Changed
