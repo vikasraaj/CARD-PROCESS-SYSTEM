@@ -11,6 +11,20 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.037] - 2026-12-27
+
+### Fixed
+
+- **NFC section buttons in DEVICES TESTING:** NFC INFO and NFC BEEP in
+  the NFC READER column were wired to the scan handler; they now call
+  `reader_info()` and `beep()` respectively (SCAN still inventories).
+  Every NFC action appends a timestamped `[HH:MM:SS] COMMAND ->
+  RESPONSE (STATUS)` line to the NFC section's EXCHANGE LOG in order,
+  and CLEAR empties that section log. Also removed the dead main-table
+  code in `_append_row` (the redesigned layout has no such table —
+  referencing it crashed the slot) and made RESET LOG clear both
+  section logs safely.
+
 ## [0.9.036] - 2026-12-27
 
 ### Fixed

@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.036 · Platform: Windows · Status: first window implemented
+Version: 0.9.037 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -297,6 +297,11 @@ Independent of production. Contents:
 - **ATR TEST SCRIPT** — LOAD SCRIPT picks an APDU script file, ATR TEST
   reads the card ATR and then executes the script, logging every command,
   response and status word.
+- **NFC READER section** (right column) - **NFC INFO** reads the reader
+  info, **NFC BEEP** beeps and reports its status, **NFC SCAN** scans for
+  a card UID; each action appends a timestamped
+  `[HH:MM:SS] COMMAND -> RESPONSE (STATUS)` line to the NFC column's
+  EXCHANGE LOG (in order), and its **CLEAR** button empties that log.
 
 APDU script format (one step per line, `#` comments allowed):
 
