@@ -20,6 +20,7 @@ import datetime
 import os
 import subprocess
 import threading
+import time
 
 from PyQt6.QtCore import QSettings, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QTextCursor
@@ -844,20 +845,61 @@ class TestingPage(QWidget):
         self._busy = False
 
     def _send_test_data(self) -> None:
-        """Send test data over TCP if connected, otherwise type into EZCAD window."""
+        """Focus EZCAD, press F1 (1s), press F2 (1s), then send test data."""
         value = self._laser_value.text().strip()
         if not value:
             self._set_laser_result("Enter a value to print first.", ok=False)
             return
-        laser = self._devices["LASER CONTROLLER"]
-        if laser.status == STATUS_CONNECTED:
-            self._send_laser()
-            return
-        if self._type_into_ezcad(value):
-            self._set_laser_result(f"Sent {value!r} to EZCAD window.", ok=True)
-            self.log_message.emit("OK", f"Sent {value!r} to EZCAD window.")
-        else:
-            self._set_laser_result("Laser not connected and EZCAD window not found.", ok=False)
+
+        def task() -> None:
+            self._trigger_ezcad_keys()
+            laser = self._devices["LASER CONTROLLER"]
+            if laser.status == STATUS_CONNECTED:
+                ok, detail = laser.send(value)
+                self._laser_result_ready.emit(ok, value, detail)
+            else:
+                ok = self._type_into_ezcad(value)
+                self._laser_result_ready.emit(
+                    ok, value, "Sent to EZCAD window" if ok else "EZCAD window not found"
+                )
+
+        threading.Thread(target=task, daemon=True).start()
+
+    @staticmethod
+    def _trigger_ezcad_keys() -> bool:
+        """Focus EZCAD window, press F1 (wait 1s), then press F2 (wait 1s)."""
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            found_hwnd = None
+
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def _enum_cb(hwnd, _lparam):
+                nonlocal found_hwnd
+                if user32.IsWindowVisible(hwnd):
+                    buf = ctypes.create_unicode_buffer(256)
+                    user32.GetWindowTextW(hwnd, buf, 256)
+                    if "ezcad" in buf.value.lower():
+                        found_hwnd = hwnd
+                        return False
+                return True
+
+            user32.EnumWindows(_enum_cb, 0)
+            if not found_hwnd:
+                return False
+            user32.SetForegroundWindow(found_hwnd)
+            # F1 (0x70) -> 1s -> F2 (0x71) -> 1s
+            user32.keybd_event(0x70, 0, 0, 0)
+            user32.keybd_event(0x70, 0, 2, 0)
+            time.sleep(1.0)
+            user32.keybd_event(0x71, 0, 0, 0)
+            user32.keybd_event(0x71, 0, 2, 0)
+            time.sleep(1.0)
+            return True
+        except Exception:
+            return False
 
     @staticmethod
     def _type_into_ezcad(text: str) -> bool:
