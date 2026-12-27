@@ -601,20 +601,11 @@ class DevicesModesPage(QWidget):
         ).start()
 
     def _read_atr_thread(self, reader_name: str | None) -> None:
-        # Prefer ATR/protocol from the already-open main connection: a
-        # second SCardConnect fails while that connection holds the reader.
-        card_atr = None
-        atr_text = self._contact.get_atr()
-        if atr_text:
-            try:
-                card_atr = bytes.fromhex(atr_text.replace(" ", ""))
-            except ValueError:
-                card_atr = None
-        card_protocol = self._contact.get_protocol()
+        # Reuse the already-open main connection when there is one: a
+        # second SCardConnect fails while it holds the reader.
+        connection = self._contact.connection
         try:
-            data = _fetch_atr_settings(
-                reader_name, card_atr=card_atr, card_protocol=card_protocol
-            )
+            data = _fetch_atr_settings(reader_name, connection=connection)
         except Exception as exc:  # factory-level failure guard
             data = {"atr_info": f"Unavailable ({exc})", "protocol": f"Unavailable ({exc})"}
         self._atr_params_ready.emit(data)
@@ -717,13 +708,13 @@ class DevicesModesPage(QWidget):
         reader_name = self._contact.reader_name or None
         threading.Thread(
             target=self._apply_atr_thread,
-            args=(changed, reader_name, dict(self._atr_snapshot)),
+            args=(changed, reader_name, dict(self._atr_snapshot), self._contact.connection),
             daemon=True,
         ).start()
 
-    def _apply_atr_thread(self, settings: dict, reader_name: str | None, snapshot: dict | None = None) -> None:
+    def _apply_atr_thread(self, settings: dict, reader_name: str | None, snapshot: dict | None = None, connection=None) -> None:
         try:
-            errors = _apply_atr_settings(settings, reader_name, snapshot=snapshot)
+            errors = _apply_atr_settings(settings, reader_name, snapshot=snapshot, connection=connection)
         except Exception as exc:  # factory-level failure guard
             errors = {"connect": str(exc)}
         self._atr_apply_done.emit(errors)

@@ -11,6 +11,23 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.030] - 2026-12-27
+
+### Fixed
+
+- **ATR READER INFO / ATR READER CURRENT PROTOCOL "Unavailable
+  (SCardConnect…)" while the contact reader was connected:** the
+  extended library's own direct `SCardConnect` fails when the app's
+  main contact connection already holds the reader (the reader does
+  support T0 and T1 — the negotiated protocol is simply read from the
+  existing connection). Reads *and* applies now go over that existing
+  connection when present (`_ExistingConnectionReader` in
+  `app/atr_parameters.py`: escapes via `connection.control`, ATR via
+  `getATR`, protocol via `getProtocol`) and fall back to the library's
+  own connection only when the main one is absent. Connect failures
+  also fill ATR/protocol from the supplied card data instead of
+  blanking them, with short clean messages.
+
 ## [0.9.029] - 2026-12-27
 
 ### Fixed

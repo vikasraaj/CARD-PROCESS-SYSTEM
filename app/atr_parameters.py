@@ -30,6 +30,114 @@ from pathlib import Path
 
 from .devices.contact import ContactReader
 
+
+class _ExistingConnectionReader:
+    """SCR3310V2Reader-shaped adapter over an already-open pyscard connection.
+
+    The app's main contact connection often already holds the reader;
+    opening a second (direct) connection then fails.  Escapes via
+    ``connection.control()`` on that existing handle avoid the collision
+    entirely, and ATR/protocol come from the same connection.  The
+    adapter never closes the caller's connection.
+    """
+
+    def __init__(self, connection) -> None:
+        self._connection = connection
+
+    def _escape(self, payload: bytes) -> bytes:
+        import platform
+
+        import smartcard.scard as scard
+
+        from .extended_atr.constants import (
+            IOCTL_CCID_ESCAPE_CODE_PCSC_LITE,
+            IOCTL_CCID_ESCAPE_CODE_WINDOWS,
+        )
+
+        code = (
+            IOCTL_CCID_ESCAPE_CODE_WINDOWS
+            if platform.system().lower() == "windows"
+            else IOCTL_CCID_ESCAPE_CODE_PCSC_LITE
+        )
+        ioctl = int(scard.SCARD_CTL_CODE(code))
+        return bytes(self._connection.control(ioctl, list(payload)))
+
+    # Card facts ------------------------------------------------------------
+    def get_card_status(self):
+        atr = bytes(self._connection.getATR() or b"")
+        return ("", 0, int(self._connection.getProtocol() or 0), atr)
+
+    # Escapes (mirroring app.extended_atr.SCR3310V2Reader) -------------------
+    def get_mode(self):
+        from .extended_atr.constants import EscapeCommand, ReaderMode
+
+        resp = self._escape(bytes([int(EscapeCommand.CONTACT_GETMODE)]))
+        return ReaderMode(resp[0])
+
+    def set_mode(self, mode) -> None:
+        from .extended_atr.constants import EscapeCommand
+
+        self._escape(bytes([int(EscapeCommand.CONTACT_SETMODE), int(mode)]))
+
+    def get_power_up_settings(self):
+        from .extended_atr.constants import EscapeCommand, PowerUpSubCommand
+        from .extended_atr.models import PowerUpSettings
+
+        resp = self._escape(
+            bytes([int(EscapeCommand.CONTACT_GET_SET_POWERUPSEQUENCE), int(PowerUpSubCommand.GET_ALL)])
+        )
+        return PowerUpSettings.from_bytes(resp)
+
+    def set_voltage_classes(self, classes) -> None:
+        from .extended_atr.constants import EscapeCommand, PowerUpSubCommand
+
+        mask = int(classes)
+        if mask == 0:
+            raise ValueError("At least one voltage class (A, B, or C) should be enabled.")
+        self._escape(
+            bytes([int(EscapeCommand.CONTACT_GET_SET_POWERUPSEQUENCE),
+                   int(PowerUpSubCommand.SET_VOLTAGE_MASK), mask])
+        )
+
+    def get_clock_divisor(self):
+        from .extended_atr.constants import ClockDivisor, EscapeCommand
+
+        resp = self._escape(bytes([int(EscapeCommand.CONTACT_GET_SET_CLK_FREQUENCY), 0xFF]))
+        try:
+            return ClockDivisor(resp[0])
+        except ValueError:
+            return resp[0]
+
+    def get_clock_frequency_mhz(self) -> float:
+        div = self.get_clock_divisor()
+        value = int(div)
+        if value == 0:
+            raise ValueError("Reader returned invalid clock divisor 0.")
+        return round(48.0 / value, 2) if not hasattr(div, "frequency_mhz") else float(div.frequency_mhz)
+
+    def set_clock_divisor(self, divisor) -> None:
+        from .extended_atr.constants import ClockDivisor, EscapeCommand
+
+        self._escape(bytes([int(EscapeCommand.CONTACT_GET_SET_CLK_FREQUENCY), int(ClockDivisor(int(divisor)))]))
+
+    def get_etu(self) -> int:
+        import struct
+
+        from .extended_atr.constants import EscapeCommand
+
+        resp = self._escape(bytes([int(EscapeCommand.CONTACT_GET_SET_ETU), 0x00]))
+        return struct.unpack(">I", bytes(resp[:4]))[0]
+
+    def set_etu(self, etu) -> int:
+        import struct
+
+        from .extended_atr.constants import EscapeCommand
+
+        resp = self._escape(
+            bytes([int(EscapeCommand.CONTACT_GET_SET_ETU), 0x01]) + struct.pack(">I", int(etu))
+        )
+        return struct.unpack(">I", bytes(resp[:4]))[0]
+
 _PROTOCOLS = {0: "None (no card)", 1: "T0", 2: "T1", 3: "T0 / T1", 4: "RAW", 8: "T15"}
 
 #: Factory-default editable settings (ISO mode, all voltage classes,
@@ -127,7 +235,7 @@ def _make_reader(reader_factory):
     return reader_factory()
 
 
-def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None, card_atr: bytes | None = None, card_protocol: int | None = None) -> dict:
+def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None, card_atr: bytes | None = None, card_protocol: int | None = None, connection=None) -> dict:
     """Read current ATR/card info + reader settings. Never raises.
 
     Returns a dict with display strings (``atr_info``, ``protocol``,
@@ -152,13 +260,27 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None,
     }
     reader = None
     try:
-        reader = _make_reader(reader_factory)
-        try:
-            reader.connect(reader_name or None, direct=True)
-        except Exception as exc:
-            for key in ("atr_info", "protocol", "reader_mode", "voltage", "frequency", "baud"):
-                result[key] = _unavailable(exc)
-            return result
+        if connection is not None:
+            # Reuse the app's already-open connection (no second connect).
+            reader = _ExistingConnectionReader(connection)
+        else:
+            reader = _make_reader(reader_factory)
+            try:
+                reader.connect(reader_name or None, direct=True)
+            except Exception as exc:
+                for key in ("reader_mode", "voltage", "frequency", "baud"):
+                    result[key] = _unavailable(exc)
+                if card_atr:
+                    result["atr_info"] = bytes(card_atr).hex(" ").upper()
+                    result["protocol"] = (
+                        _PROTOCOLS.get(int(card_protocol), f"Unknown ({card_protocol})")
+                        if card_protocol is not None
+                        else "Unavailable"
+                    )
+                else:
+                    result["atr_info"] = _short_error(exc)
+                    result["protocol"] = _short_error(exc)
+                return result
 
         # Operating mode (escape, direct connection).
         try:
@@ -218,7 +340,7 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None,
             _name, _state, protocol, atr = reader.get_card_status()
         except Exception as exc:
             status_error = exc
-        if not atr and status_error is None:
+        if not atr and status_error is None and connection is None:
             try:
                 reader.reconnect(direct=False)
                 _name, _state, protocol, atr = reader.get_card_status()
@@ -246,7 +368,7 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None,
                 pass
 
 
-def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None) -> dict:
+def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None, connection=None) -> dict:
     """Write editable settings to the reader. Returns {field: error} ({} = OK).
 
     Recognised keys: ``reader_mode_value`` (int), ``voltage_mask``
@@ -265,8 +387,11 @@ def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, rea
     )
     reader = None
     try:
-        reader = _make_reader(reader_factory)
-        reader.connect(reader_name or None, direct=True)
+        if connection is not None:
+            reader = _ExistingConnectionReader(connection)
+        else:
+            reader = _make_reader(reader_factory)
+            reader.connect(reader_name or None, direct=True)
     except Exception as exc:
         return {"connect": str(exc)}
     applied: list[tuple[str, str, object]] = []  # (error key, settings key, new value)
@@ -292,27 +417,28 @@ def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, rea
                 except Exception as exc:
                     errors[f"rollback_{error_key}"] = str(exc)
     finally:
-        try:
-            reader.close()
-        except Exception:
-            pass
+        if connection is None:
+            try:
+                reader.close()
+            except Exception:
+                pass
     return errors
 
 
 
-def read_atr_settings(reader_name: str | None = None, reader_factory=None, card_atr: bytes | None = None, card_protocol: int | None = None) -> dict:
+def read_atr_settings(reader_name: str | None = None, reader_factory=None, card_atr: bytes | None = None, card_protocol: int | None = None, connection=None) -> dict:
     """Serialized wrapper: PC/SC native calls must not race other threads."""
     with ContactReader._list_lock:
         return _read_atr_settings_impl(
             reader_name, reader_factory=reader_factory,
-            card_atr=card_atr, card_protocol=card_protocol,
+            card_atr=card_atr, card_protocol=card_protocol, connection=connection,
         )
 
 
-def apply_atr_settings(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None) -> dict:
+def apply_atr_settings(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None, connection=None) -> dict:
     """Serialized wrapper: PC/SC native calls must not race other threads."""
     with ContactReader._list_lock:
-        return _apply_atr_settings_impl(settings, reader_name, reader_factory=reader_factory, snapshot=snapshot)
+        return _apply_atr_settings_impl(settings, reader_name, reader_factory=reader_factory, snapshot=snapshot, connection=connection)
 
 # Backwards-compatible simple reader used by earlier callers/tests.
 def read_atr_parameters(reader_name: str | None = None, reader_factory=None, **kwargs) -> dict[str, str]:

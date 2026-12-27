@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.029 · Platform: Windows · Status: first window implemented
+Version: 0.9.030 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -246,9 +246,12 @@ opens an ATR Parameters editor popup, powered by the vendored extended
 ATR library (`app/atr_parameters.py`, all reader I/O on worker threads):
 
 - Read-only card facts: **ATR READER INFO** (hex) and **ATR READER
-  CURRENT PROTOCOL** (negotiated T0/T1), taken from the already-open
-  contact connection when available so a second PC/SC connection never
-  collides with it; busy/no-card failures show short clean text with
+  CURRENT PROTOCOL** (negotiated T0/T1). When the app's main contact
+  connection is open, ATR, protocol *and* the escape settings are read
+  and written over that existing connection — no second
+  `SCardConnect` is attempted (it fails while the reader is held) —
+  falling back to the extended library's own connection only when the
+  main one is absent. Busy/no-card failures show short clean text with
   the full message in the field tooltip.
 - Editable reader settings: **Reader Mode** (ISO/EMV/SYNCHRONOUS),
   **ATR Current Voltage Level** (5V/3V/1.8V class checkboxes — all three
