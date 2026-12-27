@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.027** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.028** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -76,7 +76,7 @@ See **Maintenance** in `SPECIFICATION.md` for the full rules.
 
 | Tab | State |
 |---|---|
-| DEVICES & MODES | Device cards (connect/disconnect), mode selector, PARAMETER editor on the contact reader (ATR read/edit/apply/save/load via extended ATR library) |
+| DEVICES & MODES | Device cards (connect/disconnect), mode selector, PARAMETER editor on the contact reader (ATR reader info/protocol, editable settings, save/load/apply, kept current + defaults) |
 | DEVICES TESTING | Module test runs, quick device tests, laser print test, ATR test with APDU script |
 | PLC INPUT & OUTPUT | 32 inputs + 32 outputs with named indicators, live polling |
 | PLC MANUAL CONTROL | AUTO/MANUAL switch (MR000), 12 output buttons (R200-R211; FLIP SIDE 1/2 need FLIP UP input ON), big-bold transport read/write/jog controls |

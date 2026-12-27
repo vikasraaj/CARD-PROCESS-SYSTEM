@@ -11,6 +11,26 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.028] - 2026-12-27
+
+### Changed
+
+- **ATR popup renamed fields + reliable parameter changes:** "ATR Info"
+  is now **ATR READER INFO** and "ATR Current Protocol" is now
+  **ATR READER CURRENT PROTOCOL** (shown as T0/T1). Applying writes
+  only fields changed vs the last actual read, stops at the first
+  failed write, rolls back already-changed fields to the snapshot,
+  and always reads back the verified actual values.
+
+### Added
+
+- **Kept current + factory-default settings:** the software always
+  persists the current ATR settings (`atr_parameters_store.json`) and
+  the factory defaults (ISO, all voltage classes, 4.8 MHz ÷10, ETU 372);
+  the popup opens pre-filled with the kept current set, successful
+  reads/saves update it, and **Restore Defaults** loads the defaults
+  into the controls (written to the reader only on Apply).
+
 ## [0.9.027] - 2026-12-27
 
 ### Changed

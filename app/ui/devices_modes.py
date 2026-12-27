@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..atr_parameters import DEFAULT_SETTINGS, load_kept_settings, save_kept_settings
 from ..atr_parameters import apply_atr_settings as _apply_atr_settings
 from ..atr_parameters import read_atr_settings as _fetch_atr_settings
 from ..devices import (
@@ -277,6 +278,7 @@ class DevicesModesPage(QWidget):
         self._mode_buttons: dict[str, QPushButton] = {}
         self._refreshing_readers = False
         self._atr_value_labels: dict[str, QLabel] = {}
+        self._atr_snapshot: dict = {}
         self._atr_dialog: QDialog | None = None
         self._readers_ready.connect(self._apply_readers)
         self._atr_params_ready.connect(self._fill_atr_parameters)
@@ -447,8 +449,8 @@ class DevicesModesPage(QWidget):
         card_form = QFormLayout()
         self._atr_readouts: dict[str, QLineEdit] = {}
         for key, caption in (
-            ("atr_info", "ATR Info:"),
-            ("protocol", "ATR Current Protocol:"),
+            ("atr_info", "ATR READER INFO:"),
+            ("protocol", "ATR READER CURRENT PROTOCOL:"),
         ):
             field = QLineEdit("Reading…")
             set_class(field, "DeviceInput")
@@ -519,19 +521,36 @@ class DevicesModesPage(QWidget):
         apply_btn = button("Apply to Reader", "ToolButton")
         apply_btn.setProperty("tone", "start")
         apply_btn.clicked.connect(self._apply_atr_from_dialog)
+        defaults_btn = button("Restore Defaults", "ToolButton")
+        defaults_btn.setToolTip(
+            "Load factory defaults into the controls (ISO, all voltages, "
+            "4.8 MHz, ETU 372). Nothing is written until Apply."
+        )
+        defaults_btn.clicked.connect(self._restore_atr_defaults)
+        for widget in (read_btn, apply_btn, defaults_btn):
+            btn_row.addWidget(widget)
+        btn_row.addStretch(1)
+        layout.addLayout(btn_row)
+
+        file_row = QHBoxLayout()
+        file_row.setSpacing(8)
         save_btn = button("Save to File…", "ToolButton")
         save_btn.clicked.connect(self._save_atr_parameters)
         load_btn = button("Load from File…", "ToolButton")
         load_btn.clicked.connect(self._load_atr_parameters)
         close_btn = button("Close", "ToolButton")
         close_btn.clicked.connect(dlg.accept)
-        for widget in (read_btn, apply_btn, save_btn, load_btn):
-            btn_row.addWidget(widget)
-        btn_row.addStretch(1)
-        btn_row.addWidget(close_btn)
-        layout.addLayout(btn_row)
+        file_row.addWidget(save_btn)
+        file_row.addWidget(load_btn)
+        file_row.addStretch(1)
+        file_row.addWidget(close_btn)
+        layout.addLayout(file_row)
 
         self._atr_dialog = dlg
+        # Prefill from the settings this software keeps, then refresh live.
+        kept_current = load_kept_settings().get("current")
+        if kept_current:
+            self._set_atr_controls(kept_current)
         self._start_atr_read()
         try:
             dlg.exec()
@@ -579,28 +598,61 @@ class DevicesModesPage(QWidget):
             data = {"atr_info": f"Unavailable ({exc})", "protocol": f"Unavailable ({exc})"}
         self._atr_params_ready.emit(data)
 
+    def _set_atr_controls(self, settings: dict) -> None:
+        """Fill the editable controls from a settings/read dict (no I/O)."""
+        if settings.get("reader_mode_value") is not None:
+            index = self._atr_mode_combo.findData(int(settings["reader_mode_value"]))
+            if index >= 0:
+                self._atr_mode_combo.setCurrentIndex(index)
+        if settings.get("voltage_mask") is not None:
+            mask = int(settings["voltage_mask"])
+            for bit, check in self._atr_voltage_checks.items():
+                check.setChecked(bool(mask & bit))
+        if settings.get("clock_divisor") is not None:
+            index = self._atr_clock_combo.findData(int(settings["clock_divisor"]))
+            if index >= 0:
+                self._atr_clock_combo.setCurrentIndex(index)
+        if settings.get("etu") is not None:
+            self._atr_etu_spin.setValue(max(1, int(settings["etu"])))
+        self._update_baud_preview()
+
+    def _keep_current_settings(self, partial: dict) -> None:
+        """Persist the latest known current settings (merge + save)."""
+        current = {
+            k: partial[k]
+            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
+            if partial.get(k) is not None
+        }
+        if not current:
+            return
+        try:
+            kept = load_kept_settings().get("current") or {}
+            kept.update(current)
+            save_kept_settings(kept)
+        except Exception:
+            pass  # persistence must never break the popup
+
+    def _restore_atr_defaults(self) -> None:
+        self._set_atr_controls(dict(DEFAULT_SETTINGS))
+        self._atr_status.setText(
+            "Factory defaults loaded into controls (ISO, all voltages, "
+            "4.8 MHz, ETU 372) — press Apply to Reader to write them."
+        )
+
     def _fill_atr_parameters(self, data: dict) -> None:
         for key in ("atr_info", "protocol"):
             if key in self._atr_readouts and data.get(key):
                 self._atr_readouts[key].setText(str(data[key]))
                 self._atr_readouts[key].setCursorPosition(0)
-        mode_value = data.get("reader_mode_value")
-        if mode_value is not None:
-            index = self._atr_mode_combo.findData(int(mode_value))
-            if index >= 0:
-                self._atr_mode_combo.setCurrentIndex(index)
-        mask = data.get("voltage_mask")
-        if mask is not None:
-            for bit, check in self._atr_voltage_checks.items():
-                check.setChecked(bool(int(mask) & bit))
-        divisor = data.get("clock_divisor")
-        if divisor is not None:
-            index = self._atr_clock_combo.findData(int(divisor))
-            if index >= 0:
-                self._atr_clock_combo.setCurrentIndex(index)
-        if data.get("etu") is not None:
-            self._atr_etu_spin.setValue(max(1, int(data["etu"])))
-        self._update_baud_preview()
+        self._set_atr_controls(data)
+        # Snapshot actual reader values: the baseline for changed-only
+        # applies and rollback; also kept persistently by the software.
+        self._atr_snapshot = {
+            k: data[k]
+            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
+            if data.get(k) is not None
+        }
+        self._keep_current_settings(self._atr_snapshot)
         failed = str(data.get("atr_info", "")).startswith("Unavailable") and str(
             data.get("voltage", "")
         ).startswith("Unavailable")
@@ -620,15 +672,36 @@ class DevicesModesPage(QWidget):
         if settings["voltage_mask"] == 0:
             self._atr_status.setText("Apply failed: enable at least one voltage class (5V/3V/1.8V).")
             return
-        self._atr_status.setText("Applying parameters to reader…")
+        # Write only what changed vs the last actual read (snapshot);
+        # the snapshot also enables rollback if a write fails midway.
+        if self._atr_snapshot:
+            changed = {
+                k: v
+                for k, v in settings.items()
+                if k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
+                and self._atr_snapshot.get(k) != v
+            }
+            if not changed:
+                self._atr_status.setText(
+                    "No changes to apply — controls already match the reader."
+                )
+                return
+        else:
+            changed = {
+                k: settings[k]
+                for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
+            }
+        self._atr_status.setText("Applying changed parameters to reader…")
         reader_name = self._contact.reader_name or None
         threading.Thread(
-            target=self._apply_atr_thread, args=(settings, reader_name), daemon=True
+            target=self._apply_atr_thread,
+            args=(changed, reader_name, dict(self._atr_snapshot)),
+            daemon=True,
         ).start()
 
-    def _apply_atr_thread(self, settings: dict, reader_name: str | None) -> None:
+    def _apply_atr_thread(self, settings: dict, reader_name: str | None, snapshot: dict | None = None) -> None:
         try:
-            errors = _apply_atr_settings(settings, reader_name)
+            errors = _apply_atr_settings(settings, reader_name, snapshot=snapshot)
         except Exception as exc:  # factory-level failure guard
             errors = {"connect": str(exc)}
         self._atr_apply_done.emit(errors)
@@ -638,9 +711,10 @@ class DevicesModesPage(QWidget):
             detail = "; ".join(f"{k}: {v}" for k, v in errors.items())
             self._atr_status.setText(f"Apply failed — {detail}")
             self.log_message.emit("ERROR", f"ATR parameter apply failed: {detail}")
-            return
-        self.log_message.emit("OK", "ATR parameters applied to reader.")
-        self._start_atr_read()  # read back actual values to verify
+        else:
+            self.log_message.emit("OK", "ATR parameters applied to reader.")
+        # Always read back: shows verified actuals (and the rollback, if any).
+        self._start_atr_read()
 
     def _save_atr_parameters(self) -> None:
         settings = self._current_atr_settings()
@@ -670,6 +744,7 @@ class DevicesModesPage(QWidget):
             self.log_message.emit("ERROR", f"ATR parameters could not be saved: {exc}")
             return
         self._atr_status.setText(f"Saved parameters to {path}")
+        self._keep_current_settings(settings)
         self.log_message.emit("OK", f"ATR parameters saved to {path}")
 
     def _load_atr_parameters(self) -> None:
@@ -688,20 +763,7 @@ class DevicesModesPage(QWidget):
             self.log_message.emit("ERROR", f"ATR parameters could not be loaded: {exc}")
             return
         # Fill controls only; nothing is written to the reader until Apply.
-        if data.get("reader_mode_value") is not None:
-            index = self._atr_mode_combo.findData(int(data["reader_mode_value"]))
-            if index >= 0:
-                self._atr_mode_combo.setCurrentIndex(index)
-        if data.get("voltage_mask") is not None:
-            mask = int(data["voltage_mask"])
-            for bit, check in self._atr_voltage_checks.items():
-                check.setChecked(bool(mask & bit))
-        if data.get("clock_divisor") is not None:
-            index = self._atr_clock_combo.findData(int(data["clock_divisor"]))
-            if index >= 0:
-                self._atr_clock_combo.setCurrentIndex(index)
-        if data.get("etu") is not None:
-            self._atr_etu_spin.setValue(max(1, int(data["etu"])))
+        self._set_atr_controls(data)
         if data.get("atr_info"):
             self._atr_readouts["atr_info"].setText(str(data["atr_info"]))
         if data.get("protocol"):

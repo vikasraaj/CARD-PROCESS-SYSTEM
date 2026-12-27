@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.027 · Platform: Windows · Status: first window implemented
+Version: 0.9.028 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -245,22 +245,29 @@ The CONTACT READER card has a **PARAMETER** button (bottom-right) that
 opens an ATR Parameters editor popup, powered by the vendored extended
 ATR library (`app/atr_parameters.py`, all reader I/O on worker threads):
 
-- Read-only card facts: **ATR Info** (hex) and **ATR Current Protocol**
-  (negotiated T=0/T=1).
+- Read-only card facts: **ATR READER INFO** (hex) and **ATR READER
+  CURRENT PROTOCOL** (negotiated T0/T1).
 - Editable reader settings: **Reader Mode** (ISO/EMV/SYNCHRONOUS),
   **ATR Current Voltage Level** (5V/3V/1.8V class checkboxes),
   **ATR Current Frequency** (clock divisor combo) and **ETU** (spin)
   with a live **ATR Baud Speed** preview (clock ÷ ETU).
 - Buttons: **Read from Reader** refreshes from the hardware,
-  **Apply to Reader** writes the edited settings then reads them back,
-  **Save to File…** writes the current parameter set as JSON,
+  **Apply to Reader** writes only fields changed vs the last actual
+  read (stopping at the first failure and rolling back fields already
+  changed), then reads back verified actuals; **Restore Defaults**
+  loads the factory defaults (ISO, all voltages, 4.8 MHz, ETU 372) into
+  the controls; **Save to File…** writes the current parameter set as JSON,
   **Load from File…** fills the controls from such a file (nothing is
   written to the reader until Apply), and **Close**.
 
 Each field fails independently ("Unavailable (…)" / clean no-card text)
 instead of failing the whole popup. PC/SC reader enumeration is
 serialized through one lock (`app/devices/contact.py`) so concurrent
-native calls from refresh/auto-connect/ATR workers cannot race.
+native calls from refresh/auto-connect/ATR workers cannot race. The
+software always keeps the current settings and factory defaults
+(`DEFAULT_SETTINGS` in `app/atr_parameters.py`, persisted to
+`atr_parameters_store.json`): the popup opens pre-filled with the kept
+current set, and successful reads/saves update it.
 
 ### 5.2 DEVICES TESTING
 

@@ -10,15 +10,80 @@ registry) never blanks the whole popup.
 Settings that can be *changed* on the reader: operating mode
 (ISO/EMV/SYNCHRONOUS), enabled voltage classes, clock divisor
 (frequency) and ETU — baud speed is derived as ``clock / ETU``.  The
-card's ATR bytes and negotiated protocol (T=0/T=1) are read-only facts
+card's ATR bytes and negotiated protocol (T0/T1) are read-only facts
 about the inserted card.
+
+Reliability: applying settings writes only the fields the caller says
+changed; if a write fails midway, fields already changed are rolled
+back to the supplied snapshot (best effort) and the caller re-reads the
+reader to verify actual values.  The software also keeps the current
+settings and the factory defaults (``DEFAULT_SETTINGS``) persistently
+(see :func:`load_kept_settings` / :func:`save_kept_settings`) so they
+survive restarts.
 """
 
 from __future__ import annotations
 
+import json
+from datetime import datetime
+from pathlib import Path
+
 from .devices.contact import ContactReader
 
-_PROTOCOLS = {0: "None (no card)", 1: "T=0", 2: "T=1", 3: "T=0 / T=1"}
+_PROTOCOLS = {0: "None (no card)", 1: "T0", 2: "T1", 3: "T0 / T1"}
+
+#: Factory-default editable settings (ISO mode, all voltage classes,
+#: 4.8 MHz clock (÷10), ETU 372).  Always kept by the software.
+DEFAULT_SETTINGS: dict = {
+    "reader_mode_value": 0,
+    "voltage_mask": 0x07,
+    "clock_divisor": 10,
+    "etu": 372,
+}
+
+_STORE_FILENAME = "atr_parameters_store.json"
+
+
+def _store_path(path=None) -> Path:
+    if path is not None:
+        return Path(path)
+    try:
+        from PyQt6.QtCore import QStandardPaths
+
+        base = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.AppLocalDataLocation
+        )
+    except Exception:
+        base = ""
+    if base:
+        return Path(base) / _STORE_FILENAME
+    return Path.home() / ".card-process-system" / _STORE_FILENAME
+
+
+def load_kept_settings(path=None) -> dict:
+    """Return {"current": settings|None, "defaults": DEFAULT_SETTINGS}."""
+    store = _store_path(path)
+    current = None
+    try:
+        data = json.loads(store.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("current"), dict):
+            current = data["current"]
+    except Exception:
+        current = None
+    return {"current": current, "defaults": dict(DEFAULT_SETTINGS)}
+
+
+def save_kept_settings(current: dict, path=None) -> Path:
+    """Persist the current settings (defaults are always the factory set)."""
+    store = _store_path(path)
+    store.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "current": current,
+        "defaults": dict(DEFAULT_SETTINGS),
+        "updated_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    store.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return store
 
 
 def _unavailable(exc: Exception) -> str:
@@ -156,41 +221,51 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None)
                 pass
 
 
-def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, reader_factory=None) -> dict:
+def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None) -> dict:
     """Write editable settings to the reader. Returns {field: error} ({} = OK).
 
     Recognised keys: ``reader_mode_value`` (int), ``voltage_mask``
     (int, at least one class), ``clock_divisor`` (int), ``etu`` (int).
-    Missing/None keys are left unchanged.  Never raises.
+    Missing/None keys are left unchanged.  Writes run in a fixed order
+    and stop at the first failure; fields already changed are then
+    rolled back to ``snapshot`` values (best effort, reported under
+    ``rollback_<field>``).  Never raises.
     """
     errors: dict[str, str] = {}
+    steps = (
+        ("reader_mode", "reader_mode_value", lambda r, v: r.set_mode(v)),
+        ("voltage", "voltage_mask", lambda r, v: r.set_voltage_classes(v)),
+        ("frequency", "clock_divisor", lambda r, v: r.set_clock_divisor(v)),
+        ("etu", "etu", lambda r, v: r.set_etu(v)),
+    )
     reader = None
     try:
         reader = _make_reader(reader_factory)
         reader.connect(reader_name or None, direct=True)
     except Exception as exc:
         return {"connect": str(exc)}
+    applied: list[tuple[str, str, object]] = []  # (error key, settings key, new value)
     try:
-        if settings.get("reader_mode_value") is not None:
+        for error_key, settings_key, setter in steps:
+            value = settings.get(settings_key)
+            if value is None:
+                continue
             try:
-                reader.set_mode(int(settings["reader_mode_value"]))
+                setter(reader, int(value))
+                applied.append((error_key, settings_key, int(value)))
             except Exception as exc:
-                errors["reader_mode"] = str(exc)
-        if settings.get("voltage_mask") is not None:
-            try:
-                reader.set_voltage_classes(int(settings["voltage_mask"]))
-            except Exception as exc:
-                errors["voltage"] = str(exc)
-        if settings.get("clock_divisor") is not None:
-            try:
-                reader.set_clock_divisor(int(settings["clock_divisor"]))
-            except Exception as exc:
-                errors["frequency"] = str(exc)
-        if settings.get("etu") is not None:
-            try:
-                reader.set_etu(int(settings["etu"]))
-            except Exception as exc:
-                errors["etu"] = str(exc)
+                errors[error_key] = str(exc)
+                break  # stop: do not pile further changes onto a failed write
+        if errors and snapshot:
+            setters = {key: fn for _ek, key, fn in steps}
+            for error_key, settings_key, _new in reversed(applied):
+                old = snapshot.get(settings_key)
+                if old is None:
+                    continue
+                try:
+                    setters[settings_key](reader, int(old))
+                except Exception as exc:
+                    errors[f"rollback_{error_key}"] = str(exc)
     finally:
         try:
             reader.close()
@@ -206,10 +281,10 @@ def read_atr_settings(reader_name: str | None = None, reader_factory=None) -> di
         return _read_atr_settings_impl(reader_name, reader_factory=reader_factory)
 
 
-def apply_atr_settings(settings: dict, reader_name: str | None = None, reader_factory=None) -> dict:
+def apply_atr_settings(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None) -> dict:
     """Serialized wrapper: PC/SC native calls must not race other threads."""
     with ContactReader._list_lock:
-        return _apply_atr_settings_impl(settings, reader_name, reader_factory=reader_factory)
+        return _apply_atr_settings_impl(settings, reader_name, reader_factory=reader_factory, snapshot=snapshot)
 
 # Backwards-compatible simple reader used by earlier callers/tests.
 def read_atr_parameters(reader_name: str | None = None, reader_factory=None) -> dict[str, str]:
