@@ -201,7 +201,13 @@ def _unavailable(exc: Exception) -> str:
 
 def _is_no_card(exc: Exception) -> bool:
     text = str(exc).lower()
-    return "smart card" in text and ("no smart card" in text or "requires a smart card" in text)
+    return (
+        "no smart card" in text
+        or "requires a smart card" in text
+        or "has been removed" in text
+        or "card not present" in text
+        or "no card" in text
+    )
 
 
 def _short_error(exc: Exception) -> str:
@@ -214,6 +220,8 @@ def _short_error(exc: Exception) -> str:
         return "Unavailable (escape commands disabled)"
     if "scardconnect" in low or "scardreconnect" in low or "busy" in low:
         return "Unavailable (reader connection failed - card may be in use or absent)"
+    if "failed to get status" in low or "get status" in low:
+        return "Unavailable (could not read card status - card may be absent)"
     return _unavailable(exc) if len(text) <= 90 else f"Unavailable ({text[:87]}...)"
 
 
@@ -368,7 +376,7 @@ def _read_atr_settings_impl(reader_name: str | None = None, reader_factory=None,
                 pass
 
 
-def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None, connection=None) -> dict:
+def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None, connection=None, protocol_reconnect=None) -> dict:
     """Write editable settings to the reader. Returns {field: error} ({} = OK).
 
     Recognised keys: ``reader_mode_value`` (int), ``voltage_mask``
@@ -394,6 +402,17 @@ def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, rea
             reader.connect(reader_name or None, direct=True)
     except Exception as exc:
         return {"connect": str(exc)}
+    def _set_protocol(reader, proto: str) -> int:
+        """Renegotiate the card connection to T0/T1; return active mask."""
+        mask = 1 if proto == "T0" else 2
+        if protocol_reconnect is not None:
+            return int(protocol_reconnect(mask))
+        if connection is not None:
+            connection.reconnect(protocol=mask)
+            return int(connection.getProtocol())
+        # Extended-library connection: reconnect preferring this protocol.
+        return int(reader._transport.reconnect(direct=False, preferred_protocols=mask))
+
     applied: list[tuple[str, str, object]] = []  # (error key, settings key, new value)
     try:
         for error_key, settings_key, setter in steps:
@@ -406,6 +425,16 @@ def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, rea
             except Exception as exc:
                 errors[error_key] = str(exc)
                 break  # stop: do not pile further changes onto a failed write
+        if not errors and settings.get("protocol") in ("T0", "T1"):
+            try:
+                active = _set_protocol(reader, settings["protocol"])
+                applied.append(("protocol", "protocol", settings["protocol"]))
+                if active not in (0, 1 if settings["protocol"] == "T0" else 2):
+                    errors["protocol"] = (
+                        f"reader negotiated {active} instead of {settings['protocol']}"
+                    )
+            except Exception as exc:
+                errors["protocol"] = str(exc)
         if errors and snapshot:
             setters = {key: fn for _ek, key, fn in steps}
             for error_key, settings_key, _new in reversed(applied):
@@ -413,7 +442,10 @@ def _apply_atr_settings_impl(settings: dict, reader_name: str | None = None, rea
                 if old is None:
                     continue
                 try:
-                    setters[settings_key](reader, int(old))
+                    if settings_key == "protocol":
+                        _set_protocol(reader, str(old))
+                    else:
+                        setters[settings_key](reader, int(old))
                 except Exception as exc:
                     errors[f"rollback_{error_key}"] = str(exc)
     finally:
@@ -435,10 +467,10 @@ def read_atr_settings(reader_name: str | None = None, reader_factory=None, card_
         )
 
 
-def apply_atr_settings(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None, connection=None) -> dict:
+def apply_atr_settings(settings: dict, reader_name: str | None = None, reader_factory=None, snapshot: dict | None = None, connection=None, protocol_reconnect=None) -> dict:
     """Serialized wrapper: PC/SC native calls must not race other threads."""
     with ContactReader._list_lock:
-        return _apply_atr_settings_impl(settings, reader_name, reader_factory=reader_factory, snapshot=snapshot, connection=connection)
+        return _apply_atr_settings_impl(settings, reader_name, reader_factory=reader_factory, snapshot=snapshot, connection=connection, protocol_reconnect=protocol_reconnect)
 
 # Backwards-compatible simple reader used by earlier callers/tests.
 def read_atr_parameters(reader_name: str | None = None, reader_factory=None, **kwargs) -> dict[str, str]:

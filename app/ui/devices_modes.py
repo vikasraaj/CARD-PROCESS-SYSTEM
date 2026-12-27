@@ -449,16 +449,22 @@ class DevicesModesPage(QWidget):
         card_form = QFormLayout()
         card_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self._atr_readouts: dict[str, QLineEdit] = {}
-        for key, caption in (
-            ("atr_info", "ATR READER INFO:"),
-            ("protocol", "ATR READER CURRENT PROTOCOL:"),
-        ):
-            field = QLineEdit("Reading…")
-            set_class(field, "DeviceInput")
-            field.setReadOnly(True)
-            field.setCursorPosition(0)
-            self._atr_readouts[key] = field
-            card_form.addRow(caption, field)
+        atr_field = QLineEdit("Reading…")
+        set_class(atr_field, "DeviceInput")
+        atr_field.setReadOnly(True)
+        atr_field.setCursorPosition(0)
+        self._atr_readouts["atr_info"] = atr_field
+        card_form.addRow("ATR READER INFO:", atr_field)
+        self._atr_protocol_combo = QComboBox()
+        set_class(self._atr_protocol_combo, "DeviceInput")
+        self._atr_protocol_combo.addItems(["T0", "T1"])
+        self._atr_protocol_combo.setCurrentIndex(-1)
+        self._atr_protocol_combo.setPlaceholderText("Reading…")
+        self._atr_protocol_combo.setToolTip(
+            "Negotiated card protocol. Select T0 or T1 and press Apply "
+            "to renegotiate the connection at that protocol."
+        )
+        card_form.addRow("ATR READER CURRENT PROTOCOL:", self._atr_protocol_combo)
         layout.addLayout(card_form)
 
         # Editable reader settings.
@@ -586,6 +592,9 @@ class DevicesModesPage(QWidget):
         return {
             "reader_mode_value": int(self._atr_mode_combo.currentData()),
             "reader_mode": self._atr_mode_combo.currentText(),
+            "protocol": self._atr_protocol_combo.currentText()
+            if self._atr_protocol_combo.currentIndex() >= 0
+            else None,
             "voltage_mask": mask,
             "clock_divisor": divisor,
             "frequency_mhz": mhz,
@@ -602,16 +611,31 @@ class DevicesModesPage(QWidget):
 
     def _read_atr_thread(self, reader_name: str | None) -> None:
         # Reuse the already-open main connection when there is one: a
-        # second SCardConnect fails while it holds the reader.
+        # second SCardConnect fails while it holds the reader.  Its
+        # ATR/protocol are also passed as a fallback for the card facts.
         connection = self._contact.connection
+        card_atr = None
+        atr_text = self._contact.get_atr()
+        if atr_text:
+            try:
+                card_atr = bytes.fromhex(atr_text.replace(" ", ""))
+            except ValueError:
+                card_atr = None
+        card_protocol = self._contact.get_protocol()
         try:
-            data = _fetch_atr_settings(reader_name, connection=connection)
+            data = _fetch_atr_settings(
+                reader_name, connection=connection,
+                card_atr=card_atr, card_protocol=card_protocol,
+            )
         except Exception as exc:  # factory-level failure guard
             data = {"atr_info": f"Unavailable ({exc})", "protocol": f"Unavailable ({exc})"}
         self._atr_params_ready.emit(data)
 
     def _set_atr_controls(self, settings: dict) -> None:
         """Fill the editable controls from a settings/read dict (no I/O)."""
+        protocol = str(settings.get("protocol") or "").replace("=", "")
+        if protocol in ("T0", "T1"):
+            self._atr_protocol_combo.setCurrentText(protocol)
         if settings.get("reader_mode_value") is not None:
             index = self._atr_mode_combo.findData(int(settings["reader_mode_value"]))
             if index >= 0:
@@ -632,7 +656,7 @@ class DevicesModesPage(QWidget):
         """Persist the latest known current settings (merge + save)."""
         current = {
             k: partial[k]
-            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
+            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu", "protocol")
             if partial.get(k) is not None
         }
         if not current:
@@ -652,17 +676,24 @@ class DevicesModesPage(QWidget):
         )
 
     def _fill_atr_parameters(self, data: dict) -> None:
-        for key in ("atr_info", "protocol"):
-            if key in self._atr_readouts and data.get(key):
-                self._atr_readouts[key].setText(str(data[key]))
-                self._atr_readouts[key].setToolTip(str(data[key]))
-                self._atr_readouts[key].setCursorPosition(0)
+        if data.get("atr_info"):
+            field = self._atr_readouts["atr_info"]
+            field.setText(str(data["atr_info"]))
+            field.setToolTip(str(data["atr_info"]))
+            field.setCursorPosition(0)
+        protocol_text = str(data.get("protocol") or "")
+        if protocol_text in ("T0", "T1", "T0 / T1"):
+            self._atr_protocol_combo.setCurrentText(protocol_text.split(" /")[0])
+            self._atr_protocol_combo.setPlaceholderText("")
+        elif protocol_text:
+            self._atr_protocol_combo.setCurrentIndex(-1)
+            self._atr_protocol_combo.setPlaceholderText(protocol_text)
         self._set_atr_controls(data)
         # Snapshot actual reader values: the baseline for changed-only
         # applies and rollback; also kept persistently by the software.
         self._atr_snapshot = {
             k: data[k]
-            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
+            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu", "protocol")
             if data.get(k) is not None
         }
         self._keep_current_settings(self._atr_snapshot)
@@ -691,7 +722,7 @@ class DevicesModesPage(QWidget):
             changed = {
                 k: v
                 for k, v in settings.items()
-                if k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
+                if k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu", "protocol")
                 and self._atr_snapshot.get(k) != v
             }
             if not changed:
@@ -702,19 +733,20 @@ class DevicesModesPage(QWidget):
         else:
             changed = {
                 k: settings[k]
-                for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
+                for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu", "protocol")
+                if settings.get(k) is not None
             }
         self._atr_status.setText("Applying changed parameters to reader…")
         reader_name = self._contact.reader_name or None
         threading.Thread(
             target=self._apply_atr_thread,
-            args=(changed, reader_name, dict(self._atr_snapshot), self._contact.connection),
+            args=(changed, reader_name, dict(self._atr_snapshot), self._contact.connection, self._contact.reconnect_protocol),
             daemon=True,
         ).start()
 
-    def _apply_atr_thread(self, settings: dict, reader_name: str | None, snapshot: dict | None = None, connection=None) -> None:
+    def _apply_atr_thread(self, settings: dict, reader_name: str | None, snapshot: dict | None = None, connection=None, protocol_reconnect=None) -> None:
         try:
-            errors = _apply_atr_settings(settings, reader_name, snapshot=snapshot, connection=connection)
+            errors = _apply_atr_settings(settings, reader_name, snapshot=snapshot, connection=connection, protocol_reconnect=protocol_reconnect)
         except Exception as exc:  # factory-level failure guard
             errors = {"connect": str(exc)}
         self._atr_apply_done.emit(errors)
@@ -737,7 +769,6 @@ class DevicesModesPage(QWidget):
             "saved_at": datetime.now().isoformat(timespec="seconds"),
             "reader_name": self._contact.reader_name,
             "atr_info": self._atr_readouts["atr_info"].text(),
-            "protocol": self._atr_readouts["protocol"].text(),
             **settings,
         }
         path, _ = QFileDialog.getSaveFileName(
@@ -780,9 +811,6 @@ class DevicesModesPage(QWidget):
         if data.get("atr_info"):
             self._atr_readouts["atr_info"].setText(str(data["atr_info"]))
             self._atr_readouts["atr_info"].setToolTip(str(data["atr_info"]))
-        if data.get("protocol"):
-            self._atr_readouts["protocol"].setText(str(data["protocol"]))
-            self._atr_readouts["protocol"].setToolTip(str(data["protocol"]))
         self._update_baud_preview()
         self._atr_status.setText(
             "Parameters loaded from file — press Apply to Reader to write them."

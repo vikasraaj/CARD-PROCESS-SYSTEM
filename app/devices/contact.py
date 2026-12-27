@@ -197,3 +197,53 @@ class ContactReader(Device):
         except Exception as exc:
             self._io_error = f"Contact reader communication failed: {exc}"
             return None
+
+    def reconnect_protocol(self, preferred_protocol: int) -> int:
+        """Renegotiate the open card connection to a preferred protocol.
+
+        ``preferred_protocol`` is a pyscard mask (T0_protocol=1,
+        T1_protocol=2).  Returns the negotiated protocol mask.  If the
+        card refuses it, the connection is rebuilt at the normal
+        T0|T1 preference (so the reader is left working at the previous
+        negotiated protocol) and the original failure is re-raised.
+        Must be called from a worker thread (except a brief lock hold).
+        """
+        with self._lock:
+            connection = self._connection
+            reader_name = self._reader_name
+        if connection is None:
+            raise RuntimeError("Contact reader is not connected")
+        try:
+            connection.reconnect(protocol=int(preferred_protocol))
+            return int(connection.getProtocol())
+        except Exception as exc:
+            # pyscard drops its handle on a failed reconnect: rebuild.
+            restored = None
+            try:
+                connection.connect(
+                    protocol=connection.T0_protocol | connection.T1_protocol
+                )
+                restored = connection
+            except Exception:
+                for candidate in self._reader_objects():
+                    if str(candidate) == reader_name:
+                        fresh = candidate.createConnection()
+                        fresh.connect(
+                            protocol=connection.T0_protocol | connection.T1_protocol
+                        )
+                        restored = fresh
+                        break
+            if restored is not None:
+                with self._lock:
+                    self._connection = restored
+                try:
+                    self._set_status(
+                        STATUS_CONNECTED, "Reader connected · card present"
+                    )
+                except Exception:
+                    pass
+            raise RuntimeError(
+                f"protocol change failed ({exc}); previous connection restored"
+                if restored is not None
+                else f"protocol change failed ({exc})"
+            ) from exc

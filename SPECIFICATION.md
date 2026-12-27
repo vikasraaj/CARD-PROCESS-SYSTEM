@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.030 · Platform: Windows · Status: first window implemented
+Version: 0.9.031 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -245,8 +245,11 @@ The CONTACT READER card has a **PARAMETER** button (bottom-right) that
 opens an ATR Parameters editor popup, powered by the vendored extended
 ATR library (`app/atr_parameters.py`, all reader I/O on worker threads):
 
-- Read-only card facts: **ATR READER INFO** (hex) and **ATR READER
-  CURRENT PROTOCOL** (negotiated T0/T1). When the app's main contact
+- Read-only card fact **ATR READER INFO** (hex), plus **ATR READER
+  CURRENT PROTOCOL** as a T0/T1 selector pre-filled with the negotiated
+  protocol: Apply renegotiates the existing connection at the chosen
+  protocol (rebuilding it at the previous negotiation if the card
+  refuses) and verifies by read-back. When the app's main contact
   connection is open, ATR, protocol *and* the escape settings are read
   and written over that existing connection — no second
   `SCardConnect` is attempted (it fails while the reader is held) —

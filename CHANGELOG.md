@@ -11,6 +11,25 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.031] - 2026-12-27
+
+### Added
+
+- **ATR READER CURRENT PROTOCOL is selectable (T0/T1):** the readout is
+  now a T0/T1 combo. Pressing Apply renegotiates the existing card
+  connection at the requested protocol (`ContactReader.
+  reconnect_protocol`, with connection rebuild at the previous
+  negotiation if the card refuses it), verifies by read-back, and only
+  reports success when the negotiated protocol matches.
+
+### Fixed
+
+- **ATR fields unavailable while the reader was connected:** reads and
+  applies now run over the already-open contact connection (escapes via
+  `connection.control`, ATR via `getATR`, protocol via `getProtocol`)
+  instead of opening a second `SCardConnect` that collides with it;
+  the library's own connection is only a fallback when none is open.
+
 ## [0.9.030] - 2026-12-27
 
 ### Fixed
