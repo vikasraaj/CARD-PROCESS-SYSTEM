@@ -24,7 +24,7 @@ from ..state import (
     MACHINE_READY,
     MACHINE_RUNNING,
 )
-from ..theme import set_class
+from ..theme import set_class, set_flag
 from .widgets import button
 
 #: Which toolbar buttons are enabled in each machine state.
@@ -48,6 +48,9 @@ class Toolbar(QFrame):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self._machine_state = MACHINE_IDLE
+        self._initialized = False
+        self._running = False
         set_class(self, "Toolbar")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 8)
@@ -55,7 +58,7 @@ class Toolbar(QFrame):
 
         self._buttons: dict[str, QPushButton] = {}
         specs = [
-            ("initialize", "INITIALIZE", self.initialize_requested, "info"),
+            ("initialize", "INITIALIZE", self.initialize_requested, "danger"),
             ("start", "START", self.start_requested, "start"),
             ("pause", "PAUSE", self.pause_requested, None),
             ("final", "FINAL", self.final_requested, None),
@@ -99,7 +102,50 @@ class Toolbar(QFrame):
     def speed(self) -> int:
         return self._speed_input.value()
 
+    def set_speed_value(self, value: int) -> None:
+        """Show the measured machine speed (also updates application state)."""
+        self._speed_input.setValue(max(0, min(9999, int(value))))
+
     def apply_state(self, machine_state: str) -> None:
+        self._machine_state = machine_state
         enabled = _ENABLED.get(machine_state, set())
         for key, btn in self._buttons.items():
             btn.setEnabled(key in enabled)
+        self._refresh_initialize_button()
+        self._refresh_run_buttons()
+
+    def set_initialized(self, initialized: bool) -> None:
+        """Reflect the PLC initialized bit R300 on the INITIALIZE button.
+
+        INITIALIZED + green while R300 is ON; INITIALIZE + red while it
+        is OFF (including after an emergency/power drop of R300).
+        """
+        self._initialized = initialized
+        self._refresh_initialize_button()
+        self._refresh_run_buttons()
+
+    def set_running(self, running: bool) -> None:
+        """Reflect the PLC running bit R400 on START/PAUSE clickability.
+
+        START is clickable only when initialized and not running (in
+        READY/PAUSED); PAUSE is clickable only while running.
+        """
+        self._running = running
+        self._refresh_run_buttons()
+
+    def _refresh_run_buttons(self) -> None:
+        self._buttons["start"].setEnabled(
+            self._initialized
+            and not self._running
+            and self._machine_state in (MACHINE_READY, MACHINE_PAUSED)
+        )
+        self._buttons["pause"].setEnabled(self._running)
+
+    def _refresh_initialize_button(self) -> None:
+        btn = self._buttons["initialize"]
+        btn.setText("INITIALIZED" if self._initialized else "INITIALIZE")
+        set_flag(btn, "tone", "start" if self._initialized else "danger")
+        # Green INITIALIZED stays visible/enabled in every machine state;
+        # clicks while initialized simply send nothing (see MainWindow).
+        if self._initialized:
+            btn.setEnabled(True)

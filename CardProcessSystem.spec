@@ -35,6 +35,10 @@ a = Analysis(
         "smartcard.scard",
         # Imported lazily when the PLC connects.
         "app.plc",
+        # PLC busy/ready/result bit definitions (future use; not polled yet).
+        "app.plc_busy",
+        "app.plc_ready",
+        "app.plc_results",
         # Vendored SCR3310 V2 contact-reader library, extended ATR
         # (future ATR work); imported lazily, so it must be named for
         # the single-file EXE to include it.

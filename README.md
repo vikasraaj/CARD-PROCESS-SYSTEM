@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.013** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.024** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -81,7 +81,8 @@ See **Maintenance** in `SPECIFICATION.md` for the full rules.
 | PLC INPUT & OUTPUT | 32 inputs + 32 outputs with named indicators, live polling |
 | PLC MANUAL CONTROL | AUTO/MANUAL switch (MR000), 12 output buttons (R200-R211; FLIP SIDE 1/2 need FLIP UP input ON), big-bold transport read/write/jog controls |
 | PLC CONTROL | Station strip drawn right-to-left (INFEED = 01 at the right) with live PLC bits: light green = good, light blue = bad, light red = rejection only (last station flashes), black bold numbers; COLOR SENSE (LR100) / FLIPPER (LR101) enable toggles |
-| CONTROLS, PRODUCTION | Placeholder pages |
+| CONTROLS | File/job settings copied from Card Perso CONTROL: format/data/APDU loading + previews, re-run rejected, output folder, laser columns, chipno digits, EZD/test data, manual card selection, last card completed |
+| PRODUCTION | Placeholder page |
 
 ## Structure
 
