@@ -11,6 +11,18 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.025] - 2026-12-27
+
+### Added
+
+- **LOGS window** (`app/ui/logs_page.py`), copied from the Card Perso
+  LOGS red-box panel: PLC EXCHANGE LOG (TIME/INPUT → RESULT, green/red,
+  confirm-gated Clear) over LASER EXCHANGE LOG on the left, LIVE OUTPUT
+  DATA (#/SINo/CardSINo/ChipNo) with `Cards: done / total` counter on
+  the right, in a 1:2 splitter. Fed by PLC error edges, initialize/run
+  transitions and device-testing exchanges; production cards will use
+  `add_output_row`. New LOGS tab (index 6); PRODUCTION stays a placeholder.
+
 ## [0.9.024] - 2026-12-27
 
 ### Added

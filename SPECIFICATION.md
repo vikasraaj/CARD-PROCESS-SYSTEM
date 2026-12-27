@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.024 · Platform: Windows · Status: first window implemented
+Version: 0.9.025 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -418,7 +418,19 @@ exposed as properties for the future production engine — there is no
 job engine yet, so nothing here drives production. The page scrolls
 on small displays like the other PLC pages.
 
-### 5.7 Placeholder pages
+### 5.7 LOGS
+
+Live exchange/output view copied from the Card Perso LOGS window
+(`app/ui/logs_page.py`): left column PLC EXCHANGE LOG
+(TIME / INPUT → RESULT, colour-coded, confirm-gated Clear) over LASER
+EXCHANGE LOG; right column LIVE OUTPUT DATA (# / SINo / CardSINo /
+ChipNo) with a `Cards: done / total` counter. Rows are fed via the
+page's `add_plc_exchange` / `add_plc_input` / `add_laser_transaction` /
+`add_output_row` APIs; the main window routes PLC error edges,
+initialize/run transitions and device-testing exchanges into it. The
+future production engine will feed produced cards via `add_output_row`.
+
+### 5.8 Placeholder pages
 
 PRODUCTION shows a consistent "will be implemented" panel until built.
 
