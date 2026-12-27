@@ -11,6 +11,139 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.042] - 2026-12-27
+
+### Fixed
+
+- **NFC auto-inventory Apply now respects both checkboxes:** when either
+  protocol is changed, the current reader flags are read and both protocols
+  are synchronized, so unchecking one no longer leaves it enabled.
+- **Parameter dialogs handle incomplete or malformed settings safely:**
+  unavailable NFC values do not mark checkboxes, ATR protocol changes are
+  applied only when explicitly selected, and Apply writes only settings with
+  a known baseline when reader reads fail.
+
+### Changed
+
+- ATR parameters use a scrollable, centered dialog; testing exchange logs
+  distinguish successful and failed responses by color.
+
+## [0.9.041] - 2026-12-27
+
+### Changed
+
+- **NFC network settings are now read-only:** IP, subnet mask,
+  gateway, primary/secondary DNS, server IP, MAC and client/server
+  ports display the reader's actual values but cannot be edited (the
+  editable spin-box ports became plain read-only text fields), and the
+  **NetBIOS Name row is removed**. The confirmation prompt, reconnect
+  flow and network-write/rollback path in the parameter apply logic
+  are gone — Apply now only ever writes RF power, auto-inventory and
+  relays.
+
+## [0.9.040] - 2026-12-27
+
+### Changed
+
+- **NFC Parameters editor expanded:** Save/Load buttons removed (no
+  file storage needed); the dialog opens centred on the main window
+  with scrollable content. Added editable **relays** (Relay 1/2 +
+  auto-off timer) and editable **network settings** (IP, subnet,
+  gateway, DNS, server IP, MAC, ports, NetBIOS) — network changes ask
+  for confirmation, write only changed fields (device IP last, with
+  rollback), then reconnect at the new address. Auto-inventory status
+  now decodes into its checkboxes (see v0.9.039).
+
+### Fixed
+
+- Snapshot port values are normalized to int so unchanged ports are no
+  longer mistaken for network changes on every Apply.
+
+## [0.9.039] - 2026-12-27
+
+### Fixed
+
+- **NFC TCP fields unavailable (35-byte TCPConfig):** this firmware
+  returns its TCP configuration without the 16-byte NetBIOS name field
+  (35 bytes), which the vendored parser rejected (≥50 bytes required).
+  `TCPConfig.from_bytes` now accepts the 34-byte core layout (name
+  optional), so IP/subnet/gateway/MAC/ports populate from the reader.
+- **Auto-inventory checkboxes lied:** the status reply's first byte is
+  a flags bitmask (`0x03` = both ISO 15693 and 14443A auto-inventory
+  ON in the screenshot, while the UI showed both off — an Apply would
+  have wrongly disabled both). The popup now decodes it into the
+  checkboxes and shows it human-readably, with the raw hex in the
+  tooltip. Short reader-info replies are shown as hex instead of a
+  bare generic string.
+
+## [0.9.038] - 2026-12-27
+
+### Added
+
+- **PARAMETER button for the NFC READER card** (bottom-right, mirroring
+  the contact reader): opens an NFC Parameters editor powered by the
+  RRHFOEM04 library over the *existing* connection
+  (`app/nfc_parameters.py`). Read-only reader info/IP/subnet/gateway/
+  MAC/ports on top; editable **RF Power** (100/200 mW) and
+  **auto-inventory** toggles (ISO 15693 / 14443A) below, with
+  Read / Apply (then read-back) / Beep Test / Save to File… /
+  Load from File… / Close. Network identity fields stay read-only
+  here so an edit cannot strand the reader at a new address.
+
+## [0.9.037] - 2026-12-27
+
+### Fixed
+
+- **NFC section buttons in DEVICES TESTING:** NFC INFO and NFC BEEP in
+  the NFC READER column were wired to the scan handler; they now call
+  `reader_info()` and `beep()` respectively (SCAN still inventories).
+  Every NFC action appends a timestamped `[HH:MM:SS] COMMAND ->
+  RESPONSE (STATUS)` line to the NFC section's EXCHANGE LOG in order,
+  and CLEAR empties that section log. Also removed the dead main-table
+  code in `_append_row` (the redesigned layout has no such table —
+  referencing it crashed the slot) and made RESET LOG clear both
+  section logs safely.
+
+## [0.9.036] - 2026-12-27
+
+### Fixed
+
+- **NFC auto-connect robustness:** the reader connect timeout is now
+  6 s (embedded TCP stacks can be slow to accept), while command
+  timeouts stay at 3 s. Verified against a fake reader that appears
+  *after* the software has started: the supervisor's retry attaches
+  automatically with no operator action.
+  (Diagnosis note: a reader that answers ping/ARP but accepts no TCP
+  connection on 9090 from any interface is not listening — power-cycle
+  it, ensure TCP *server* mode on port 9090, and that no other host
+  holds its single TCP session; the software then connects on its own.)
+
+## [0.9.035] - 2026-12-27
+
+### Fixed
+
+- **NFC reader not connecting automatically:** some RRHFOEM04 firmware
+  revisions answer CRCs LSB-first (protocol PDF) while the library
+  defaults to MSB-first (SDKs), so every info response failed CRC
+  validation and the auto-retry loop never reached CONNECTED. Connect
+  now probes both CRC byte orders, remembers the working one for all
+  later connections, and only fails after both are refused. Auto-connect
+  at launch and reconnect after a lost link are covered by tests
+  against a fake reader (including a little-endian-CRC server).
+
+## [0.9.034] - 2026-12-27
+
+### Changed
+
+- **NFC reader now uses the vendored RRHFOEM04 library**
+  (`app/rrhfoem04.py`, Protocol v2.2): `app/devices/nfc.py` keeps its
+  `Device` interface (connect/status/logs, inventory/beep/reader-info,
+  legacy `send_command`/`buzzer` compat) but all framing, CRC checks,
+  command-echo validation, deadlines and reconnects come from the
+  library. The hand-rolled receiver is gone. Disconnect closes the
+  client on a worker thread so it cannot freeze the window behind an
+  in-flight command.
+
 ## [0.9.032] - 2026-12-27
 
 ### Changed

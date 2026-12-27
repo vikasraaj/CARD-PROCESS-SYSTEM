@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.032 · Platform: Windows · Status: first window implemented
+Version: 0.9.042 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -245,6 +245,19 @@ The CONTACT READER card has a **PARAMETER** button (bottom-right) that
 opens an ATR Parameters editor popup, powered by the vendored extended
 ATR library (`app/atr_parameters.py`, all reader I/O on worker threads):
 
+The NFC READER card has a matching **PARAMETER** button (bottom-right)
+opening an NFC Parameters editor over the existing RRHFOEM04 library
+connection (`app/nfc_parameters.py`, never a second TCP session):
+read-only reader info on top; editable **RF Power** (100/200 mW),
+**auto-inventory** toggles (ISO 15693 / 14443A) and **relays** (1/2 +
+auto-off timer) below; **network settings** (IP/subnet/gateway/DNS/
+server IP/MAC/ports) are shown read-only — never written from the
+popup. Read / Apply (then read-back) / Beep Test / Close. The dialog
+is centred on the window and its content scrolls when needed.
+TCP-info replies without the NetBIOS name field (34/35 bytes) are
+accepted. The auto-inventory status byte is decoded into the two
+checkboxes (bit0 = ISO 15693, bit1 = ISO 14443A; raw hex in tooltip).
+
 - Read-only card facts: **ATR READER INFO** (hex) and **CARD SUPPORTED
   PROTOCOL** (protocols parsed from the card ATR's TD interface bytes,
   e.g. "T0" or "T0, T1"). The selectable **ATR READER CURRENT
@@ -297,6 +310,11 @@ Independent of production. Contents:
 - **ATR TEST SCRIPT** — LOAD SCRIPT picks an APDU script file, ATR TEST
   reads the card ATR and then executes the script, logging every command,
   response and status word.
+- **NFC READER section** (right column) - **NFC INFO** reads the reader
+  info, **NFC BEEP** beeps and reports its status, **NFC SCAN** scans for
+  a card UID; each action appends a timestamped
+  `[HH:MM:SS] COMMAND -> RESPONSE (STATUS)` line to the NFC column's
+  EXCHANGE LOG (in order), and its **CLEAR** button empties that log.
 
 APDU script format (one step per line, `#` comments allowed):
 
@@ -482,7 +500,7 @@ PRODUCTION shows a consistent "will be implemented" panel until built.
 |---|---|---|
 | PLC | disconnected → waiting → connected/error | Background thread; keyence_kv client kept for reads/writes |
 | Laser | disconnected → waiting (listening) → connected | Returns to waiting when the laser client drops |
-| NFC | disconnected → waiting → connected/error | Keeps the TCP socket; errors are logged |
+| NFC | disconnected → waiting → connected/error | TCP via the vendored RRHFOEM04 library (`app/rrhfoem04.py`); errors are logged |
 | Contact | disconnected → waiting → connected/error | "Reader ready · no card" counts as connected |
 
 Connection attempts and all hardware I/O run on worker threads; the UI
@@ -570,9 +588,12 @@ operator's request in v0.9.009.)
   ERROR ("Connection lost — reconnecting…"), never WAITING, so the
   supervisor retries it. PLC DISCONNECT closes the client on a worker
   thread so it cannot freeze the window behind an in-flight read.
-- **NFC READER** reconnects after a lost link the same way, as long as the
-  operator did not disconnect it. Responses are framed by LENGTH with a
-  persistent receive buffer, so TCP chunk splits cannot corrupt parsing.
+- **NFC READER** connects at launch (default address) and reconnects
+  after a lost link the same way, as long as the operator did not
+  disconnect it. Connect probes both CRC byte orders (MSB-first SDK
+  style, then LSB-first PDF style) and remembers the one the reader
+  answers with; framing is strict length-prefixed with CRC and
+  command-echo validation from the library.
 - **CONTACT READER** reader enumeration runs off the GUI thread, and
   DISCONNECT cancels an in-flight connect so a slow open cannot resurrect
   a disconnected reader.
@@ -640,6 +661,7 @@ app/
   resources.py      bundled-asset paths for source and EXE runs
   apdu.py           APDU manager, script parser, script runner
   plc_errors.py     20 ms polling of PLC error bits R2000-R2015 / R2100-R2115
+  rrhfoem04.py      vendored RapidRadio RRHFOEM04 TCP client library (NFC)
   plc_busy.py       PLC busy-bit definitions R1200-R1208 (silent, future use)
   plc_ready.py      PLC ready-bit definitions R1500-R1503 (silent, future use)
   plc_results.py    PLC result-bit definitions R1507-R1512 (silent, future use)

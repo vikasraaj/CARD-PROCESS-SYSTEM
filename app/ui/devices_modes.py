@@ -31,6 +31,8 @@ from PyQt6.QtWidgets import (
 )
 
 from ..atr_parameters import DEFAULT_SETTINGS, load_kept_settings, save_kept_settings
+from ..nfc_parameters import apply_nfc_settings as _apply_nfc_settings
+from ..nfc_parameters import read_nfc_parameters as _fetch_nfc_parameters
 from ..atr_parameters import apply_atr_settings as _apply_atr_settings
 from ..atr_parameters import read_atr_settings as _fetch_atr_settings
 from ..devices import (
@@ -258,6 +260,9 @@ class DevicesModesPage(QWidget):
     _readers_ready = pyqtSignal(list)   # PC/SC reader names, from a worker
     _atr_params_ready = pyqtSignal(dict)  # ATR settings dict, from a worker
     _atr_apply_done = pyqtSignal(dict)    # apply errors {field: message}
+    _nfc_params_ready = pyqtSignal(dict)  # NFC parameter dict, from a worker
+    _nfc_apply_done = pyqtSignal(dict)    # NFC apply errors {field: message}
+    _nfc_beep_done = pyqtSignal(bool)     # NFC beep test result
 
     def __init__(
         self,
@@ -283,6 +288,9 @@ class DevicesModesPage(QWidget):
         self._readers_ready.connect(self._apply_readers)
         self._atr_params_ready.connect(self._fill_atr_parameters)
         self._atr_apply_done.connect(self._on_atr_applied)
+        self._nfc_params_ready.connect(self._fill_nfc_parameters)
+        self._nfc_apply_done.connect(self._on_nfc_applied)
+        self._nfc_beep_done.connect(self._on_nfc_beep_done)
         self._build()
         self._contact.status_changed.connect(self._on_contact_status)
 
@@ -352,10 +360,18 @@ class DevicesModesPage(QWidget):
         nfc_ip.setMinimumWidth(170)
         nfc_port = _input("9090", port_validator)
         nfc_port.setMinimumWidth(120)
+        self._nfc_parameter_btn = button("PARAMETER", "ToolButton")
+        self._nfc_parameter_btn.setMinimumWidth(150)
+        self._nfc_parameter_btn.setMinimumHeight(36)
+        self._nfc_parameter_btn.setToolTip(
+            "Show and edit NFC reader parameters (RF power, auto-inventory)"
+        )
+        self._nfc_parameter_btn.clicked.connect(self._show_nfc_parameters)
         nfc_card = DeviceCard(
             self._nfc,
             [("IP ADDRESS", nfc_ip), ("PORT NUMBER", nfc_port)],
             self._connect_nfc,
+            footer=self._nfc_parameter_btn,
         )
 
         for card, (row, col) in zip(
@@ -437,9 +453,18 @@ class DevicesModesPage(QWidget):
         dlg.setWindowTitle("ATR Parameters")
         dlg.resize(640, 520)
         dlg.setMinimumSize(560, 420)
-        layout = QVBoxLayout(dlg)
+        # Scrollable content, centred on the main window (like NFC popup).
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(10)
+        scroll.setWidget(content)
+        outer = QVBoxLayout(dlg)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
 
         title = QLabel("ATR PARAMETERS")
         set_class(title, "PanelTitle")
@@ -572,10 +597,16 @@ class DevicesModesPage(QWidget):
         layout.addLayout(file_row)
 
         self._atr_dialog = dlg
+        self._atr_snapshot = {}
         # Prefill from the settings this software keeps, then refresh live.
         kept_current = load_kept_settings().get("current")
         if kept_current:
-            self._set_atr_controls(kept_current)
+            try:
+                self._set_atr_controls(kept_current)
+            except (TypeError, ValueError):
+                pass  # a stale/corrupt kept file must never break the popup
+        window_geo = self.window().geometry()
+        dlg.move(window_geo.center() - dlg.rect().center())
         self._start_atr_read()
         try:
             dlg.exec()
@@ -692,23 +723,29 @@ class DevicesModesPage(QWidget):
                 field.setText(str(data[key]))
                 field.setToolTip(str(data[key]))
                 field.setCursorPosition(0)
-        protocol_text = str(data.get("protocol") or "")
-        if protocol_text in ("T0", "T1", "T0 / T1"):
-            self._atr_protocol_combo.setCurrentText(protocol_text.split(" /")[0])
+        protocol_text = str(data.get("protocol") or "").replace("=", "")
+        if protocol_text in ("T0", "T1"):
+            self._atr_protocol_combo.setCurrentText(protocol_text)
             self._atr_protocol_combo.setPlaceholderText("")
         elif protocol_text:
+            # Shared/unknown negotiation (e.g. "T0 / T1"): show it as a
+            # placeholder instead of guessing one protocol as current.
             self._atr_protocol_combo.setCurrentIndex(-1)
             self._atr_protocol_combo.setPlaceholderText(protocol_text)
         self._set_atr_controls(data)
         # Snapshot actual reader values: the baseline for changed-only
         # applies and rollback; also kept persistently by the software.
+        # Protocol is snapshotted only when exactly T0/T1 is known, so
+        # an unchanged Apply never spuriously renegotiates the card.
         self._atr_snapshot = {
             k: data[k]
-            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu", "protocol")
+            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
             if data.get(k) is not None
         }
+        if protocol_text in ("T0", "T1"):
+            self._atr_snapshot["protocol"] = protocol_text
         self._keep_current_settings(self._atr_snapshot)
-        failed = str(data.get("atr_info", "")).startswith("Unavailable") and str(
+        failed = str(data.get("atr_info", "")).startswith("Unavailable") or str(
             data.get("voltage", "")
         ).startswith("Unavailable")
         if failed:
@@ -734,6 +771,7 @@ class DevicesModesPage(QWidget):
                 k: v
                 for k, v in settings.items()
                 if k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu", "protocol")
+                and v is not None
                 and self._atr_snapshot.get(k) != v
             }
             if not changed:
@@ -819,7 +857,13 @@ class DevicesModesPage(QWidget):
             self.log_message.emit("ERROR", f"ATR parameters could not be loaded: {exc}")
             return
         # Fill controls only; nothing is written to the reader until Apply.
-        self._set_atr_controls(data)
+        # Guard malformed values in the file (wrong types must not crash).
+        try:
+            self._set_atr_controls(data)
+        except (TypeError, ValueError) as exc:
+            self._atr_status.setText(f"Load failed: invalid parameter values ({exc})")
+            self.log_message.emit("ERROR", f"ATR parameters could not be loaded: {exc}")
+            return
         if data.get("atr_info"):
             self._atr_readouts["atr_info"].setText(str(data["atr_info"]))
             self._atr_readouts["atr_info"].setToolTip(str(data["atr_info"]))
@@ -832,6 +876,277 @@ class DevicesModesPage(QWidget):
             "Parameters loaded from file — press Apply to Reader to write them."
         )
         self.log_message.emit("INFO", f"ATR parameters loaded from {path}")
+
+    # ── NFC parameters popup (PARAMETER button, RRHFOEM04 library) ────────
+    def _show_nfc_parameters(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("NFC Parameters")
+        dlg.resize(680, 620)
+        dlg.setMinimumSize(600, 440)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+        scroll.setWidget(content)
+
+        outer = QVBoxLayout(dlg)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+
+        title = QLabel("NFC PARAMETERS")
+        set_class(title, "PanelTitle")
+        layout.addWidget(title)
+
+        # Card fact readout (read-only).
+        card_form = QFormLayout()
+        card_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self._nfc_readouts: dict[str, QLineEdit] = {}
+        info_field = QLineEdit("Reading…")
+        set_class(info_field, "DeviceInput")
+        info_field.setReadOnly(True)
+        info_field.setCursorPosition(0)
+        self._nfc_readouts["reader_info"] = info_field
+        card_form.addRow("NFC READER INFO:", info_field)
+        layout.addLayout(card_form)
+
+        # Editable reader settings.
+        settings_title = QLabel("READER PARAMETERS")
+        set_class(settings_title, "PanelTitle")
+        layout.addWidget(settings_title)
+
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+
+        self._nfc_rf_combo = QComboBox()
+        set_class(self._nfc_rf_combo, "DeviceInput")
+        self._nfc_rf_combo.addItem("100 mW", 1)
+        self._nfc_rf_combo.addItem("200 mW", 2)
+        form.addRow("RF Power:", self._nfc_rf_combo)
+
+        auto_row = QHBoxLayout()
+        self._nfc_auto_15693 = QCheckBox("ISO 15693 Auto-Inventory")
+        self._nfc_auto_14443 = QCheckBox("ISO 14443A Auto-Inventory")
+        auto_row.addWidget(self._nfc_auto_15693)
+        auto_row.addWidget(self._nfc_auto_14443)
+        auto_row.addStretch(1)
+        form.addRow("Auto-Inventory:", auto_row)
+
+        self._nfc_auto_status_field = QLineEdit("Reading…")
+        set_class(self._nfc_auto_status_field, "DeviceInput")
+        self._nfc_auto_status_field.setReadOnly(True)
+        form.addRow("Auto-Inventory Status:", self._nfc_auto_status_field)
+
+        relay_row = QHBoxLayout()
+        self._nfc_relay1 = QCheckBox("Relay 1 ON")
+        self._nfc_relay2 = QCheckBox("Relay 2 ON")
+        self._nfc_relay_auto_off = QSpinBox()
+        set_class(self._nfc_relay_auto_off, "DeviceInput")
+        self._nfc_relay_auto_off.setRange(0, 255)
+        self._nfc_relay_auto_off.setValue(0)
+        self._nfc_relay_auto_off.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._nfc_relay_auto_off.setToolTip("Relay auto-off timer (units, 0-255)")
+        relay_row.addWidget(self._nfc_relay1)
+        relay_row.addWidget(self._nfc_relay2)
+        relay_row.addWidget(QLabel("Auto-Off:"))
+        relay_row.addWidget(self._nfc_relay_auto_off)
+        relay_row.addStretch(1)
+        form.addRow("Relays:", relay_row)
+        layout.addLayout(form)
+
+        # Network settings (read-only reader identity; not editable here).
+        net_title = QLabel("NETWORK SETTINGS")
+        set_class(net_title, "PanelTitle")
+        layout.addWidget(net_title)
+
+        net_form = QFormLayout()
+        net_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self._nfc_net_fields: dict[str, QLineEdit] = {}
+        for key, caption in (
+            ("ip", "IP Address:"),
+            ("subnet_mask", "Subnet Mask:"),
+            ("gateway", "Gateway:"),
+            ("primary_dns", "Primary DNS:"),
+            ("secondary_dns", "Secondary DNS:"),
+            ("server_ip", "Server IP:"),
+            ("mac_address", "MAC Address:"),
+            ("client_port", "Client Port:"),
+            ("server_port", "Server Port:"),
+        ):
+            field = QLineEdit("Reading…")
+            set_class(field, "DeviceInput")
+            field.setReadOnly(True)
+            field.setCursorPosition(0)
+            self._nfc_net_fields[key] = field
+            net_form.addRow(caption, field)
+        layout.addLayout(net_form)
+
+        self._nfc_status = QLabel("Reading parameters from reader…")
+        set_class(self._nfc_status, "Hint")
+        self._nfc_status.setWordWrap(True)
+        layout.addWidget(self._nfc_status)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        read_btn = button("Read from Reader", "ToolButton")
+        read_btn.clicked.connect(lambda: self._start_nfc_read())
+        apply_btn = button("Apply to Reader", "ToolButton")
+        apply_btn.setProperty("tone", "start")
+        apply_btn.clicked.connect(self._apply_nfc_from_dialog)
+        beep_btn = button("Beep Test", "ToolButton")
+        beep_btn.clicked.connect(self._beep_nfc_from_dialog)
+        close_btn = button("Close", "ToolButton")
+        close_btn.clicked.connect(dlg.accept)
+        for widget in (read_btn, apply_btn, beep_btn):
+            btn_row.addWidget(widget)
+        btn_row.addStretch(1)
+        btn_row.addWidget(close_btn)
+        layout.addLayout(btn_row)
+        layout.addStretch(1)
+
+        self._nfc_dialog = dlg
+        self._nfc_snapshot = {}
+        # Open centred on the main window, not at the top of the screen.
+        window_geo = self.window().geometry()
+        dlg.move(window_geo.center() - dlg.rect().center())
+        self._start_nfc_read()
+        try:
+            dlg.exec()
+        finally:
+            self._nfc_dialog = None
+
+    def _current_nfc_settings(self) -> dict:
+        # Only the editable settings; network fields are read-only display.
+        return {
+            "rf_power": int(self._nfc_rf_combo.currentData()),
+            "auto_15693": self._nfc_auto_15693.isChecked(),
+            "auto_14443": self._nfc_auto_14443.isChecked(),
+            "relay1": self._nfc_relay1.isChecked(),
+            "relay2": self._nfc_relay2.isChecked(),
+            "relay_auto_off": int(self._nfc_relay_auto_off.value()),
+        }
+
+    def _set_nfc_controls(self, settings: dict) -> None:
+        if settings.get("rf_power") is not None:
+            index = self._nfc_rf_combo.findData(int(settings["rf_power"]))
+            if index >= 0:
+                self._nfc_rf_combo.setCurrentIndex(index)
+        # Only real booleans may tick the boxes (never "Unavailable" text).
+        if isinstance(settings.get("auto_15693"), bool):
+            self._nfc_auto_15693.setChecked(settings["auto_15693"])
+        if isinstance(settings.get("auto_14443"), bool):
+            self._nfc_auto_14443.setChecked(settings["auto_14443"])
+        for key, field in getattr(self, "_nfc_net_fields", {}).items():
+            value = settings.get(key)
+            if value is None:
+                continue
+            field.setText(str(value))
+            field.setToolTip(str(value))
+            field.setCursorPosition(0)
+
+    def _start_nfc_read(self) -> None:
+        self._nfc_status.setText("Reading parameters from reader…")
+        threading.Thread(target=self._read_nfc_thread, daemon=True).start()
+
+    def _read_nfc_thread(self) -> None:
+        try:
+            data = _fetch_nfc_parameters(self._nfc.client)
+        except Exception as exc:  # failure guard
+            data = {"reader_info": f"Unavailable ({exc})"}
+        self._nfc_params_ready.emit(data)
+
+    def _fill_nfc_parameters(self, data: dict) -> None:
+        for key, field in self._nfc_readouts.items():
+            if data.get(key):
+                field.setText(str(data[key]))
+                field.setToolTip(str(data[key]))
+                field.setCursorPosition(0)
+        if data.get("auto_status"):
+            self._nfc_auto_status_field.setText(str(data["auto_status"]))
+            self._nfc_auto_status_field.setToolTip(
+                str(data.get("auto_status_raw") or data["auto_status"])
+            )
+        self._set_nfc_controls(data)
+        # Snapshot of the editable settings only (network is read-only).
+        # Relay state cannot be read back (the library has no relay
+        # getter), so snapshot the relay controls as shown: untouched
+        # relays are then not rewritten on Apply, while a toggle the
+        # operator actually moves is written.
+        self._nfc_snapshot = {
+            k: data[k]
+            for k in ("rf_power", "auto_15693", "auto_14443")
+            if data.get(k) is not None
+        }
+        current = self._current_nfc_settings()
+        for key in ("relay1", "relay2", "relay_auto_off"):
+            self._nfc_snapshot[key] = current[key]
+        failed = str(data.get("reader_info", "")).startswith("Unavailable") or str(
+            data.get("ip", "")
+        ).startswith("Unavailable")
+        if failed:
+            self._nfc_status.setText(
+                "Could not read parameters from the reader — see fields. "
+                "Connect the NFC reader and press Read from Reader."
+            )
+            self.log_message.emit(
+                "WARN", "NFC parameters could not be read (see popup)."
+            )
+        else:
+            self._nfc_status.setText("Parameters read from reader.")
+
+    def _apply_nfc_from_dialog(self) -> None:
+        settings = self._current_nfc_settings()
+        # Only keys with a known snapshot baseline can be "changed";
+        # a failed read must not turn control defaults into writes.
+        changed = {
+            k: v for k, v in settings.items()
+            if k in self._nfc_snapshot and self._nfc_snapshot[k] != v
+        }
+        if not changed:
+            self._nfc_status.setText("No changes to apply — controls already match the reader.")
+            return
+        self._nfc_status.setText("Applying parameters to reader…")
+        threading.Thread(
+            target=self._apply_nfc_thread,
+            args=(changed, self._nfc.client),
+            daemon=True,
+        ).start()
+
+    def _apply_nfc_thread(self, settings: dict, client) -> None:
+        try:
+            errors = _apply_nfc_settings(settings, client)
+        except Exception as exc:  # failure guard
+            errors = {"connect": str(exc)}
+        self._nfc_apply_done.emit(errors)
+
+    def _on_nfc_applied(self, errors: dict) -> None:
+        if errors:
+            detail = "; ".join(f"{k}: {v}" for k, v in errors.items())
+            self._nfc_status.setText(f"Apply failed — {detail}")
+            self.log_message.emit("ERROR", f"NFC parameter apply failed: {detail}")
+            self._start_nfc_read()  # show verified actuals
+            return
+        self.log_message.emit("OK", "NFC parameters applied to reader.")
+        self._start_nfc_read()  # read back actual values to verify
+
+    def _beep_nfc_from_dialog(self) -> None:
+        self._nfc_status.setText("Beeping reader…")
+        threading.Thread(target=self._beep_nfc_thread, daemon=True).start()
+
+    def _beep_nfc_thread(self) -> None:
+        self._nfc_beep_done.emit(bool(self._nfc.beep()))
+
+    def _on_nfc_beep_done(self, ok: bool) -> None:
+        if ok:
+            self._nfc_status.setText("Beep OK — buzzer sounded.")
+            self.log_message.emit("OK", "NFC beep test OK.")
+        else:
+            detail = self._nfc.io_error or "no response"
+            self._nfc_status.setText(f"Beep failed — {detail}")
+            self.log_message.emit("ERROR", f"NFC beep test failed: {detail}")
 
     def _refresh_readers(self) -> None:
         """Enumerate PC/SC readers off the GUI thread (it can stall)."""

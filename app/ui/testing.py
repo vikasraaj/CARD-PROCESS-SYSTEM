@@ -17,6 +17,7 @@ it stays independent of how each driver works.
 from __future__ import annotations
 
 import datetime
+import html
 import os
 import subprocess
 import threading
@@ -279,9 +280,9 @@ class TestingPage(QWidget):
         quick_row.addWidget(lbl)
 
         for label, handler in (
-            ("NFC INFO", self._test_nfc_info),
-            ("NFC BEEP", self._test_nfc_beep),
-            ("NFC SCAN", self._test_nfc),
+            ("NFC INFO", self._nfc_info_action),
+            ("NFC BEEP", self._nfc_beep_action),
+            ("NFC SCAN", self._nfc_scan_action),
         ):
             btn = button(label, "RefreshButton")
             btn.setStyleSheet("padding: 8px 16px; border: 1.5px solid #1d2939; color: #000000;")
@@ -737,7 +738,11 @@ class TestingPage(QWidget):
         self.log_message.emit("INFO", "Testing stopped.")
 
     def _on_reset(self) -> None:
-        self._table.setRowCount(0)
+        table = getattr(self, "_table", None)
+        if table is not None:
+            table.setRowCount(0)
+        self._nfc_log.clear()
+        self._contact_log.clear()
         self._rows = self._ok = self._errors = 0
         self._update_counter()
 
@@ -891,34 +896,12 @@ class TestingPage(QWidget):
                     f"[{ts}] {command}\nATR / Data: {response}\nStatus: {status}\n",
                     color,
                 )
-        return
-
-        status_color = {
-            "OK": PALETTE["connected"],
-            "ERROR": PALETTE["error"],
-            "INFO": PALETTE["waiting"],
-        }.get(status, PALETTE["text_muted"])
-
-        values = [(str(self._rows), PALETTE["text_muted"]),
-                  (ts, PALETTE["text_muted"]),
-                  (device, PALETTE["text"]),
-                  (command, PALETTE["accent"]),
-                  (response, PALETTE["text"]),
-                  (status, status_color)]
-        for column, (value, color) in enumerate(values):
-            item = QTableWidgetItem(value)
-            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            item.setForeground(QColor(color))
-            self._table.setItem(row, column, item)
-
-        self._table.scrollToItem(
-            self._table.item(row, 0),
-            QAbstractItemView.ScrollHint.PositionAtBottom,
-        )
         self._update_counter()
 
     def _update_counter(self) -> None:
-        self._counter.setText(f"OK: {self._ok}   ERR: {self._errors}")
+        counter = getattr(self, "_counter", None)
+        if counter is not None:
+            counter.setText(f"OK: {self._ok}   ERR: {self._errors}")
 
     # ── Lifecycle ───────────────────────────────────────────────────────
     def stop(self) -> None:
