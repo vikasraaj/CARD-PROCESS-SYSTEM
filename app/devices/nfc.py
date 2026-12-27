@@ -1,15 +1,10 @@
-"""NFC READER: RapidRadio RRHFOEM04 over TCP.
+"""NFC READER: RapidRadio RRHFOEM04 over TCP, via the vendored library.
 
-Frame format (TCP mode):
-    [LENGTH, CMD1, CMD2, ..., DATA..., CRC_HIGH, CRC_LOW]
-    - LENGTH = number of bytes that follow before the CRC
-    - CRC-CCITT over bytes [0..LENGTH-1] (init 0xFFFF, poly 0x1021, final NOT)
-
-Response format:
-    [LENGTH, CMD1, CMD2, STATUS_HIGH, STATUS_LOW, DATA...]
-    - STATUS 0x00 0x00 means success
-
-Ported from the existing Card Perso System driver.
+All wire framing (length-prefixed frames read exactly, CRC-16
+validation, command-echo checks, monotonic deadlines, stale-byte
+flushing) lives in ``app/rrhfoem04.py``; this module only owns the
+connection lifecycle and the ``Device`` interface the UI uses
+(status/log signals, inventory/beep/reader-info for the testing page).
 """
 
 from __future__ import annotations
@@ -17,10 +12,20 @@ from __future__ import annotations
 import select
 import socket
 import threading
-import time
 
 from PyQt6.QtCore import QObject
 
+from ..rrhfoem04 import (
+    ConnectionLostError,
+    ProtocolError,
+    ReaderCommandError,
+    RRHFOEM04Client,
+)
+from ..rrhfoem04 import (
+    TimeoutError as _LibTimeout,
+)
+from ..rrhfoem04 import build_frame as _lib_build_frame
+from ..rrhfoem04 import calc_crc16
 from .base import (
     SOCKET_TIMEOUT,
     STATUS_CONNECTED,
@@ -33,28 +38,16 @@ from .base import (
 NFC_DEFAULT_IP = "192.168.1.200"
 NFC_DEFAULT_PORT = 9090
 
-#: Get Reader Information command (0xF0 0x00).
-_CMD_READER_INFO = (0xF0, 0x00)
-
 
 def crc_ccitt(data) -> int:
-    """CRC-CCITT matching the RapidRadio firmware (see module docstring)."""
-    crc = 0xFFFF
-    for byte in data:
-        crc ^= byte & 0xFF
-        for _ in range(8):
-            if crc & 0x8000:
-                crc = ((crc << 1) ^ 0x1021) & 0xFFFF
-            else:
-                crc = (crc << 1) & 0xFFFF
-    return (~crc) & 0xFFFF
+    """Backwards-compatible alias (the library's verified CRC-16)."""
+    return calc_crc16(bytes(data))
 
 
 def build_frame(*cmd_bytes: int) -> bytes:
-    """Build a TCP frame: [LENGTH, CMD…, CRC_HIGH, CRC_LOW]."""
-    payload = [len(cmd_bytes) + 1, *cmd_bytes]
-    crc = crc_ccitt(payload)
-    return bytes(payload + [(crc >> 8) & 0xFF, crc & 0xFF])
+    """Backwards-compatible frame builder for 2-byte command codes."""
+    cmd = int.from_bytes(bytes(cmd_bytes), "big")
+    return _lib_build_frame(cmd)
 
 
 class NfcReader(Device):
@@ -64,15 +57,12 @@ class NfcReader(Device):
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._sock: socket.socket | None = None
+        self._client: RRHFOEM04Client | None = None
         self._lock = threading.Lock()
-        self._io_lock = threading.Lock()
         self._generation = 0
         self._address: tuple[str, int] | None = None
         self._last_error = ""
-        # Leftover stream bytes not yet consumed as a whole frame, and the
-        # reason the last command failed (kept distinct from "no card").
-        self._rx = bytearray()
+        # Why the last reader command failed (kept distinct from "no card").
         self._io_error = ""
 
     @property
@@ -82,8 +72,15 @@ class NfcReader(Device):
 
     @property
     def socket(self):
+        """Live TCP socket of the underlying client, or None (compat)."""
         with self._lock:
-            return self._sock
+            client = self._client
+        return getattr(client, "_sock", None) if client is not None else None
+
+    def _make_client(self, ip: str, port: int) -> RRHFOEM04Client:
+        return RRHFOEM04Client(
+            ip, int(port), timeout=SOCKET_TIMEOUT, retries=0, auto_reconnect=True
+        )
 
     def connect(self, ip: str, port: int) -> None:  # noqa: A003
         ip = ip.strip()
@@ -108,20 +105,43 @@ class NfcReader(Device):
             self.connect(*self._address)
 
     def _run_connect(self, generation: int, ip: str, port: int) -> None:
-        sock = None
+        client = None
         try:
-            sock = socket.create_connection((ip, int(port)), timeout=SOCKET_TIMEOUT)
-            sock.settimeout(SOCKET_TIMEOUT)
-            with self._io_lock:
-                self._rx.clear()
-                sock.sendall(build_frame(*_CMD_READER_INFO))
-                response = self._read_frame_locked(sock, initial_timeout=SOCKET_TIMEOUT)
+            client = self._make_client(ip, port)
+            client.connect()
+            info_data = client.get_reader_info()
+        except ReaderCommandError as exc:
+            # TCP is up but the reader answered the info command with an
+            # error; keep the connection and say so (as before).
+            with self._lock:
+                if generation != self._generation:
+                    cancelled = True
+                    old_client = None
+                else:
+                    cancelled = False
+                    old_client, self._client = self._client, client
+                    self._io_error = ""
+            if cancelled:
+                client.close()
+                return
+            if old_client is not None:
+                old_client.close()
+            self._last_error = ""
+            self._set_status(
+                STATUS_CONNECTED, f"TCP connected · no reader info · {ip}:{port}"
+            )
+            self._log(
+                "WARN",
+                f"TCP connected to {ip}:{port}, but the reader did not answer "
+                f"the info command ({exc}).",
+            )
+            return
         except Exception as exc:
             # Never leak the half-open socket on a failed attempt.
-            if sock is not None:
+            if client is not None:
                 try:
-                    sock.close()
-                except OSError:
+                    client.close()
+                except Exception:
                     pass
             with self._lock:
                 cancelled = generation != self._generation
@@ -134,67 +154,50 @@ class NfcReader(Device):
                 self._log("ERROR", f"Connection to {ip}:{port} failed: {exc}")
             return
 
-        old_sock = None
+        old_client = None
         with self._lock:
             if generation != self._generation:
                 cancelled = True
             else:
                 cancelled = False
-                old_sock, self._sock = self._sock, sock
-                self._rx.clear()
+                old_client, self._client = self._client, client
+                self._io_error = ""
         if cancelled:
-            sock.close()
+            client.close()
             return
-        if old_sock is not None:
-            try:
-                old_sock.close()
-            except OSError:
-                pass
+        if old_client is not None:
+            old_client.close()
         self._last_error = ""
-
-        if len(response) >= 6 and response[3] == 0x00 and response[4] == 0x00:
-            detail = "RRHFOEM04 reader"
-            if len(response) >= 22:
-                serial = (response[19] << 16) | (response[20] << 8) | response[21]
-                detail = f"RRHFOEM04 · S/N {serial:05d}"
-            self._set_status(STATUS_CONNECTED, f"{detail} · {ip}:{port}")
-            self._log("OK", f"Connected to {detail} at {ip}:{port}.")
-        else:
-            # TCP is up but the reader did not answer the info command; keep
-            # the socket (it may still serve card commands) and say so.
-            self._set_status(STATUS_CONNECTED, f"TCP connected · no reader info · {ip}:{port}")
-            self._log(
-                "WARN",
-                f"TCP connected to {ip}:{port}, but the reader did not answer "
-                f"the info command ({response.hex(' ').upper() if response else 'no data'}).",
-            )
+        detail = "RRHFOEM04 reader"
+        if info_data and len(info_data) >= 17:
+            serial = (info_data[14] << 16) | (info_data[15] << 8) | info_data[16]
+            detail = f"RRHFOEM04 · S/N {serial:05d}"
+        self._set_status(STATUS_CONNECTED, f"{detail} · {ip}:{port}")
+        self._log("OK", f"Connected to {detail} at {ip}:{port}.")
 
     def disconnect(self) -> None:
         self.set_desired(False)
         with self._lock:
             self._generation += 1
-            sock, self._sock = self._sock, None
-            self._rx.clear()
+            client, self._client = self._client, None
             self._io_error = ""
-        if sock is not None:
-            try:
-                sock.close()
-            except OSError:
-                pass
+        if client is not None:
             self._log("INFO", "Disconnected.")
+            # Close on a worker thread: the client lock may be held by an
+            # in-flight command for up to the socket timeout.
+            threading.Thread(target=client.close, daemon=True).start()
         self._set_status(STATUS_DISCONNECTED)
 
     def handle_connection_lost(self) -> None:
-        """Drop a dead socket but keep the operator's wish to be connected."""
+        """Drop a dead client but keep the operator's wish to be connected."""
         with self._lock:
             self._generation += 1
-            sock, self._sock = self._sock, None
-            self._rx.clear()
+            client, self._client = self._client, None
             self._io_error = ""
-        if sock is not None:
+        if client is not None:
             try:
-                sock.close()
-            except OSError:
+                client.close()
+            except Exception:
                 pass
         if self.desired:
             # ERROR (not WAITING) so the auto-connector retries: WAITING
@@ -206,8 +209,7 @@ class NfcReader(Device):
 
     def is_alive(self) -> bool:
         """Check the socket without sending anything: readable + empty = dead."""
-        with self._lock:
-            sock = self._sock
+        sock = self.socket
         if sock is None:
             return False
         try:
@@ -219,102 +221,89 @@ class NfcReader(Device):
             return False
 
     # ── Command access used by the testing page ──────────────────────────
-    def _read_frame_locked(self, sock, initial_timeout: float) -> bytes:
-        """Read one whole response frame. Caller must hold ``_io_lock``.
-
-        TCP may deliver a frame in several chunks (or leave bytes of the
-        next frame attached), so a single ``recv`` is not a frame.  The
-        first byte is LENGTH (bytes following it, excluding the 2 CRC
-        bytes when present); keep reading until the buffer can hold the
-        frame, with a short quiet-window once enough bytes have arrived.
-        ``initial_timeout`` bounds the wait for the first chunk when the
-        buffer is empty; afterwards the socket timeout bounds the rest,
-        except that a quiet window with a plausibly complete frame
-        returns what we have.  Leftover bytes stay in ``_rx`` for the
-        next frame instead of corrupting it.
-        """
-        deadline = time.monotonic() + initial_timeout
-        while True:
-            if self._rx:
-                expected_min = self._rx[0] + 1          # LENGTH + following
-                expected_max = self._rx[0] + 3          # + CRC pair, if any
-                if len(self._rx) >= expected_max:
-                    frame = bytes(self._rx[:expected_max])
-                    del self._rx[:expected_max]
-                    return frame
-                if len(self._rx) >= expected_min:
-                    ready, _, _ = select.select([sock], [], [], 0.05)
-                    if not ready:
-                        frame = bytes(self._rx)
-                        self._rx.clear()
-                        return frame
-                wait = max(0.05, min(0.5, deadline - time.monotonic()))
-            else:
-                wait = max(0.05, deadline - time.monotonic())
-            sock.settimeout(wait)
-            try:
-                chunk = sock.recv(64)
-            except (socket.timeout, TimeoutError):
-                if self._rx:
-                    frame = bytes(self._rx)
-                    self._rx.clear()
-                    return frame
-                raise
-            if not chunk:
-                raise ConnectionError("NFC reader closed the connection")
-            self._rx.extend(chunk)
-            # Later chunks get the full socket timeout, not the short
-            # initial window already partly spent waiting for chunk one.
-            deadline = max(deadline, time.monotonic() + SOCKET_TIMEOUT)
+    def _io_fail(self, exc: Exception) -> None:
+        if isinstance(exc, _LibTimeout):
+            self._io_error = f"no response from NFC reader ({exc})"
+        elif isinstance(exc, (ConnectionLostError, ProtocolError, ReaderCommandError)):
+            self._io_error = f"NFC reader communication failed: {exc}"
+        else:
+            self._io_error = f"NFC reader communication failed: {exc}"
 
     def send_command(self, *cmd_bytes: int, buf_size: int = 64) -> bytes | None:
-        """Send one framed command and return the raw response (None on failure).
+        """Send one raw command (legacy compat) and return the raw frame.
 
-        On failure ``io_error`` says why (timeout / closed / socket
-        error), so callers can tell a dead link from "no card".
+        The first two bytes are the command code, any remaining bytes are
+        the payload.  None on failure; ``io_error`` then says why.
         """
-        with self._io_lock:
-            with self._lock:
-                sock = self._sock
-            if sock is None:
-                self._io_error = "NFC reader is not connected"
-                return None
-            try:
-                sock.sendall(build_frame(*cmd_bytes))
-                response = self._read_frame_locked(sock, initial_timeout=SOCKET_TIMEOUT)
-            except (socket.timeout, TimeoutError) as exc:
-                self._io_error = f"no response from NFC reader ({exc})"
-                self._rx.clear()
-                return None
-            except (OSError, ConnectionError) as exc:
-                self._io_error = f"NFC reader communication failed: {exc}"
-                self._rx.clear()
-                return None
-            self._io_error = ""
-            return response[:buf_size] if buf_size else response
+        with self._lock:
+            client = self._client
+        if client is None:
+            self._io_error = "NFC reader is not connected"
+            return None
+        if len(cmd_bytes) < 2:
+            self._io_error = f"Invalid NFC command: {cmd_bytes!r}"
+            return None
+        cmd = (int(cmd_bytes[0]) << 8) | int(cmd_bytes[1])
+        payload = bytes(int(b) & 0xFF for b in cmd_bytes[2:])
+        try:
+            resp = client.send_command(cmd, payload, retries=0, check_error=False)
+        except Exception as exc:
+            self._io_fail(exc)
+            return None
+        self._io_error = ""
+        return resp.raw_frame[:buf_size] if buf_size else resp.raw_frame
+
+    def buzzer(self) -> bool:
+        """Trigger a short beep on the NFC reader (main-branch compat)."""
+        resp = self.send_command(0x04, 0x28, 0x00, 0x00)
+        return bool(resp)
 
     def inventory(self) -> str | None:
         """Scan for a card and return its UID as hex, or None if no card."""
-        response = self.send_command(0x2F, 0x01)  # ISO 14443A inventory
-        if not response or len(response) < 6:
+        with self._lock:
+            client = self._client
+        if client is None:
+            self._io_error = "NFC reader is not connected"
             return None
-        if response[3] != 0x00 or response[4] != 0x00:
+        try:
+            uid = client.iso14443a_inventory()
+        except Exception as exc:
+            self._io_fail(exc)
             return None
-        uid_len = max(0, response[0] - 6)
-        uid = response[6:6 + uid_len]
+        # Library returns None both for "no card in field" (clean) — a
+        # communication failure raises instead and lands above.
+        self._io_error = ""
         return uid.hex().upper() if uid else None
 
     def beep(self) -> bool:
-        """Trigger the reader buzzer (0xF0 0x01). True on success."""
-        response = self.send_command(0xF0, 0x01)
-        return bool(response) and len(response) >= 5 and response[3] == 0x00 and response[4] == 0x00
+        """Trigger the reader buzzer (0xF001). True on success."""
+        with self._lock:
+            client = self._client
+        if client is None:
+            self._io_error = "NFC reader is not connected"
+            return False
+        try:
+            client.beep()
+        except Exception as exc:
+            self._io_fail(exc)
+            return False
+        self._io_error = ""
+        return True
 
     def reader_info(self) -> str | None:
-        """Reader information string (0xF0 0x00), or None on failure."""
-        response = self.send_command(0xF0, 0x00)
-        if not response or len(response) < 6 or response[3] != 0x00 or response[4] != 0x00:
+        """Reader information string, or None on failure."""
+        with self._lock:
+            client = self._client
+        if client is None:
+            self._io_error = "NFC reader is not connected"
             return None
-        if len(response) >= 22:
-            serial = (response[19] << 16) | (response[20] << 8) | response[21]
+        try:
+            data = client.get_reader_info()
+        except Exception as exc:
+            self._io_fail(exc)
+            return None
+        self._io_error = ""
+        if data and len(data) >= 17:
+            serial = (data[14] << 16) | (data[15] << 8) | data[16]
             return f"RRHFOEM04 · S/N {serial:05d}"
         return "RRHFOEM04"

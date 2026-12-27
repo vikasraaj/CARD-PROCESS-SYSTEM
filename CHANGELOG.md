@@ -11,6 +11,19 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.034] - 2026-12-27
+
+### Changed
+
+- **NFC reader now uses the vendored RRHFOEM04 library**
+  (`app/rrhfoem04.py`, Protocol v2.2): `app/devices/nfc.py` keeps its
+  `Device` interface (connect/status/logs, inventory/beep/reader-info,
+  legacy `send_command`/`buzzer` compat) but all framing, CRC checks,
+  command-echo validation, deadlines and reconnects come from the
+  library. The hand-rolled receiver is gone. Disconnect closes the
+  client on a worker thread so it cannot freeze the window behind an
+  in-flight command.
+
 ## [0.9.032] - 2026-12-27
 
 ### Changed

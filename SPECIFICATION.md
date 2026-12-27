@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.032 · Platform: Windows · Status: first window implemented
+Version: 0.9.034 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -482,7 +482,7 @@ PRODUCTION shows a consistent "will be implemented" panel until built.
 |---|---|---|
 | PLC | disconnected → waiting → connected/error | Background thread; keyence_kv client kept for reads/writes |
 | Laser | disconnected → waiting (listening) → connected | Returns to waiting when the laser client drops |
-| NFC | disconnected → waiting → connected/error | Keeps the TCP socket; errors are logged |
+| NFC | disconnected → waiting → connected/error | TCP via the vendored RRHFOEM04 library (`app/rrhfoem04.py`); errors are logged |
 | Contact | disconnected → waiting → connected/error | "Reader ready · no card" counts as connected |
 
 Connection attempts and all hardware I/O run on worker threads; the UI
@@ -640,6 +640,7 @@ app/
   resources.py      bundled-asset paths for source and EXE runs
   apdu.py           APDU manager, script parser, script runner
   plc_errors.py     20 ms polling of PLC error bits R2000-R2015 / R2100-R2115
+  rrhfoem04.py      vendored RapidRadio RRHFOEM04 TCP client library (NFC)
   plc_busy.py       PLC busy-bit definitions R1200-R1208 (silent, future use)
   plc_ready.py      PLC ready-bit definitions R1500-R1503 (silent, future use)
   plc_results.py    PLC result-bit definitions R1507-R1512 (silent, future use)
