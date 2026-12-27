@@ -11,6 +11,23 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.042] - 2026-12-27
+
+### Fixed
+
+- **NFC auto-inventory Apply now respects both checkboxes:** when either
+  protocol is changed, the current reader flags are read and both protocols
+  are synchronized, so unchecking one no longer leaves it enabled.
+- **Parameter dialogs handle incomplete or malformed settings safely:**
+  unavailable NFC values do not mark checkboxes, ATR protocol changes are
+  applied only when explicitly selected, and Apply writes only settings with
+  a known baseline when reader reads fail.
+
+### Changed
+
+- ATR parameters use a scrollable, centered dialog; testing exchange logs
+  distinguish successful and failed responses by color.
+
 ## [0.9.041] - 2026-12-27
 
 ### Changed

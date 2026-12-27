@@ -43,7 +43,10 @@ def read_nfc_parameters(client) -> dict:
     }
     if client is None:
         for key in result:
-            if key != "rf_power":
+            # Keep raw values (rf_power/auto_*) as None, not strings:
+            # bool("Unavailable (...)") is True and would wrongly tick
+            # the auto-inventory checkboxes in the popup.
+            if key not in ("rf_power", "auto_15693", "auto_14443", "auto_status_raw"):
                 result[key] = "Unavailable (NFC reader is not connected)"
         return result
 
@@ -135,13 +138,27 @@ def apply_nfc_settings(settings: dict, client) -> dict:
     auto_14443 = settings.get("auto_14443")
     if not errors and (auto_15693 is not None or auto_14443 is not None):
         try:
-            if not auto_15693 and not auto_14443:
-                client.disable_auto_inventory()
-            else:
-                if auto_15693:
-                    client.enable_15693_auto_inventory()
-                if auto_14443:
-                    client.enable_14443_auto_inventory()
+            raw_status = bytes(client.get_auto_inventory_status())
+            if not raw_status or raw_status[0] > 0x03:
+                raise ValueError(
+                    f"unsupported auto-inventory status: {raw_status.hex(' ').upper() or '(empty)'}"
+                )
+            current_status = raw_status[0]
+            enabled_15693 = (
+                bool(current_status & 0x01)
+                if auto_15693 is None
+                else bool(auto_15693)
+            )
+            enabled_14443 = (
+                bool(current_status & 0x02)
+                if auto_14443 is None
+                else bool(auto_14443)
+            )
+            client.disable_auto_inventory()
+            if enabled_15693:
+                client.enable_15693_auto_inventory()
+            if enabled_14443:
+                client.enable_14443_auto_inventory()
         except Exception as exc:
             errors["auto_inventory"] = str(exc)
     return errors

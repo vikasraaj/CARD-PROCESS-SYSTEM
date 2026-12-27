@@ -453,9 +453,18 @@ class DevicesModesPage(QWidget):
         dlg.setWindowTitle("ATR Parameters")
         dlg.resize(640, 520)
         dlg.setMinimumSize(560, 420)
-        layout = QVBoxLayout(dlg)
+        # Scrollable content, centred on the main window (like NFC popup).
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(10)
+        scroll.setWidget(content)
+        outer = QVBoxLayout(dlg)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
 
         title = QLabel("ATR PARAMETERS")
         set_class(title, "PanelTitle")
@@ -588,10 +597,16 @@ class DevicesModesPage(QWidget):
         layout.addLayout(file_row)
 
         self._atr_dialog = dlg
+        self._atr_snapshot = {}
         # Prefill from the settings this software keeps, then refresh live.
         kept_current = load_kept_settings().get("current")
         if kept_current:
-            self._set_atr_controls(kept_current)
+            try:
+                self._set_atr_controls(kept_current)
+            except (TypeError, ValueError):
+                pass  # a stale/corrupt kept file must never break the popup
+        window_geo = self.window().geometry()
+        dlg.move(window_geo.center() - dlg.rect().center())
         self._start_atr_read()
         try:
             dlg.exec()
@@ -708,23 +723,29 @@ class DevicesModesPage(QWidget):
                 field.setText(str(data[key]))
                 field.setToolTip(str(data[key]))
                 field.setCursorPosition(0)
-        protocol_text = str(data.get("protocol") or "")
-        if protocol_text in ("T0", "T1", "T0 / T1"):
-            self._atr_protocol_combo.setCurrentText(protocol_text.split(" /")[0])
+        protocol_text = str(data.get("protocol") or "").replace("=", "")
+        if protocol_text in ("T0", "T1"):
+            self._atr_protocol_combo.setCurrentText(protocol_text)
             self._atr_protocol_combo.setPlaceholderText("")
         elif protocol_text:
+            # Shared/unknown negotiation (e.g. "T0 / T1"): show it as a
+            # placeholder instead of guessing one protocol as current.
             self._atr_protocol_combo.setCurrentIndex(-1)
             self._atr_protocol_combo.setPlaceholderText(protocol_text)
         self._set_atr_controls(data)
         # Snapshot actual reader values: the baseline for changed-only
         # applies and rollback; also kept persistently by the software.
+        # Protocol is snapshotted only when exactly T0/T1 is known, so
+        # an unchanged Apply never spuriously renegotiates the card.
         self._atr_snapshot = {
             k: data[k]
-            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu", "protocol")
+            for k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu")
             if data.get(k) is not None
         }
+        if protocol_text in ("T0", "T1"):
+            self._atr_snapshot["protocol"] = protocol_text
         self._keep_current_settings(self._atr_snapshot)
-        failed = str(data.get("atr_info", "")).startswith("Unavailable") and str(
+        failed = str(data.get("atr_info", "")).startswith("Unavailable") or str(
             data.get("voltage", "")
         ).startswith("Unavailable")
         if failed:
@@ -750,6 +771,7 @@ class DevicesModesPage(QWidget):
                 k: v
                 for k, v in settings.items()
                 if k in ("reader_mode_value", "voltage_mask", "clock_divisor", "etu", "protocol")
+                and v is not None
                 and self._atr_snapshot.get(k) != v
             }
             if not changed:
@@ -835,7 +857,13 @@ class DevicesModesPage(QWidget):
             self.log_message.emit("ERROR", f"ATR parameters could not be loaded: {exc}")
             return
         # Fill controls only; nothing is written to the reader until Apply.
-        self._set_atr_controls(data)
+        # Guard malformed values in the file (wrong types must not crash).
+        try:
+            self._set_atr_controls(data)
+        except (TypeError, ValueError) as exc:
+            self._atr_status.setText(f"Load failed: invalid parameter values ({exc})")
+            self.log_message.emit("ERROR", f"ATR parameters could not be loaded: {exc}")
+            return
         if data.get("atr_info"):
             self._atr_readouts["atr_info"].setText(str(data["atr_info"]))
             self._atr_readouts["atr_info"].setToolTip(str(data["atr_info"]))
@@ -1006,10 +1034,11 @@ class DevicesModesPage(QWidget):
             index = self._nfc_rf_combo.findData(int(settings["rf_power"]))
             if index >= 0:
                 self._nfc_rf_combo.setCurrentIndex(index)
-        if settings.get("auto_15693") is not None:
-            self._nfc_auto_15693.setChecked(bool(settings["auto_15693"]))
-        if settings.get("auto_14443") is not None:
-            self._nfc_auto_14443.setChecked(bool(settings["auto_14443"]))
+        # Only real booleans may tick the boxes (never "Unavailable" text).
+        if isinstance(settings.get("auto_15693"), bool):
+            self._nfc_auto_15693.setChecked(settings["auto_15693"])
+        if isinstance(settings.get("auto_14443"), bool):
+            self._nfc_auto_14443.setChecked(settings["auto_14443"])
         for key, field in getattr(self, "_nfc_net_fields", {}).items():
             value = settings.get(key)
             if value is None:
@@ -1042,14 +1071,19 @@ class DevicesModesPage(QWidget):
             )
         self._set_nfc_controls(data)
         # Snapshot of the editable settings only (network is read-only).
-        # Relay state is not read back from the reader, so it is not
-        # snapshotted: a changed relay toggle is always written on Apply.
+        # Relay state cannot be read back (the library has no relay
+        # getter), so snapshot the relay controls as shown: untouched
+        # relays are then not rewritten on Apply, while a toggle the
+        # operator actually moves is written.
         self._nfc_snapshot = {
             k: data[k]
             for k in ("rf_power", "auto_15693", "auto_14443")
             if data.get(k) is not None
         }
-        failed = str(data.get("reader_info", "")).startswith("Unavailable") and str(
+        current = self._current_nfc_settings()
+        for key in ("relay1", "relay2", "relay_auto_off"):
+            self._nfc_snapshot[key] = current[key]
+        failed = str(data.get("reader_info", "")).startswith("Unavailable") or str(
             data.get("ip", "")
         ).startswith("Unavailable")
         if failed:
@@ -1065,9 +1099,11 @@ class DevicesModesPage(QWidget):
 
     def _apply_nfc_from_dialog(self) -> None:
         settings = self._current_nfc_settings()
+        # Only keys with a known snapshot baseline can be "changed";
+        # a failed read must not turn control defaults into writes.
         changed = {
             k: v for k, v in settings.items()
-            if self._nfc_snapshot.get(k) != v
+            if k in self._nfc_snapshot and self._nfc_snapshot[k] != v
         }
         if not changed:
             self._nfc_status.setText("No changes to apply — controls already match the reader.")

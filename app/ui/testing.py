@@ -17,6 +17,7 @@ it stays independent of how each driver works.
 from __future__ import annotations
 
 import datetime
+import html
 import os
 import subprocess
 import threading
@@ -837,12 +838,27 @@ class TestingPage(QWidget):
             self._errors += 1
 
         # Mirror reader rows into their own section log beside the buttons,
-        # timestamped and in emission order.
+        # timestamped and in emission order. Good (OK) rows are green,
+        # bad (ERROR) rows are red; INFO rows stay neutral.
         line = f"[{ts}] {command} -> {response} ({status})"
+        if status == "OK":
+            color = PALETTE["connected"]
+        elif status == "ERROR":
+            color = PALETTE["error"]
+        else:
+            color = None
+        target = None
         if "NFC" in device.upper():
-            self._nfc_log.append(line)
+            target = self._nfc_log
         elif "CONTACT" in device.upper():
-            self._contact_log.append(line)
+            target = self._contact_log
+        if target is not None:
+            if color is None:
+                target.append(line)
+            else:
+                target.appendHtml(
+                    f'<span style="color:{color}">{html.escape(line)}</span>'
+                )
         self._update_counter()
 
     def _update_counter(self) -> None:
