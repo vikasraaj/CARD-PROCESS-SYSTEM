@@ -68,8 +68,7 @@ TAB_TITLES = [
     "PLC MANUAL CONTROL",
     "PLC CONTROL",
     "CONTROLS",
-    "LOGS",
-    "PRODUCTION",
+    "PRODUCTION LOGS",
 ]
 
 
@@ -276,8 +275,6 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(_scrollable(self._controls_page))
         self._logs_page = LogsPage()
         self._stack.addWidget(_scrollable(self._logs_page))
-        for title in TAB_TITLES[7:]:
-            self._stack.addWidget(PlaceholderPage(title))
 
         self._errors: list[str] = []
         self._contact_errors: list[str] = []
