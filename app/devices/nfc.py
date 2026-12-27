@@ -16,6 +16,7 @@ import threading
 from PyQt6.QtCore import QObject
 
 from ..rrhfoem04 import (
+    CRCMismatchError,
     ConnectionLostError,
     ProtocolError,
     ReaderCommandError,
@@ -64,6 +65,7 @@ class NfcReader(Device):
         self._last_error = ""
         # Why the last reader command failed (kept distinct from "no card").
         self._io_error = ""
+        self._crc_order = "big"  # remembered working CRC order
 
     @property
     def io_error(self) -> str:
@@ -77,9 +79,10 @@ class NfcReader(Device):
             client = self._client
         return getattr(client, "_sock", None) if client is not None else None
 
-    def _make_client(self, ip: str, port: int) -> RRHFOEM04Client:
+    def _make_client(self, ip: str, port: int, crc_order: str | None = None) -> RRHFOEM04Client:
         return RRHFOEM04Client(
-            ip, int(port), timeout=SOCKET_TIMEOUT, retries=0, auto_reconnect=True
+            ip, int(port), timeout=SOCKET_TIMEOUT, retries=0,
+            auto_reconnect=True, crc_byte_order=crc_order or self._crc_order,
         )
 
     def connect(self, ip: str, port: int) -> None:  # noqa: A003
@@ -105,75 +108,85 @@ class NfcReader(Device):
             self.connect(*self._address)
 
     def _run_connect(self, generation: int, ip: str, port: int) -> None:
-        client = None
-        try:
-            client = self._make_client(ip, port)
-            client.connect()
-            info_data = client.get_reader_info()
-        except ReaderCommandError as exc:
-            # TCP is up but the reader answered the info command with an
-            # error; keep the connection and say so (as before).
+        def adopt(client) -> bool:
+            """Install *client* as current; False when this attempt was cancelled."""
             with self._lock:
                 if generation != self._generation:
-                    cancelled = True
-                    old_client = None
-                else:
-                    cancelled = False
-                    old_client, self._client = self._client, client
-                    self._io_error = ""
-            if cancelled:
-                client.close()
-                return
+                    return False
+                old_client, self._client = self._client, client
+                self._io_error = ""
             if old_client is not None:
                 old_client.close()
             self._last_error = ""
-            self._set_status(
-                STATUS_CONNECTED, f"TCP connected · no reader info · {ip}:{port}"
-            )
-            self._log(
-                "WARN",
-                f"TCP connected to {ip}:{port}, but the reader did not answer "
-                f"the info command ({exc}).",
-            )
-            return
-        except Exception as exc:
-            # Never leak the half-open socket on a failed attempt.
+            return True
+
+        def close_quietly(client) -> None:
             if client is not None:
                 try:
                     client.close()
                 except Exception:
                     pass
+
+        # Some firmware revisions answer CRCs LSB-first (protocol PDF)
+        # while the SDKs use MSB-first (library default). Probe the
+        # remembered order first, then the other, and remember whichever
+        # the reader actually answers with valid frames.
+        last_exc: Exception | None = None
+        for order in (self._crc_order, "little" if self._crc_order == "big" else "big"):
             with self._lock:
-                cancelled = generation != self._generation
-            if cancelled:
+                if generation != self._generation:
+                    return
+            client = None
+            try:
+                client = self._make_client(ip, port, order)
+                client.connect()
+                info_data = client.get_reader_info()
+            except ReaderCommandError as exc:
+                # TCP is up and the frame was valid, but the reader
+                # answered the info command with an error: keep it.
+                self._crc_order = order
+                if not adopt(client):
+                    close_quietly(client)
+                    return
+                self._set_status(
+                    STATUS_CONNECTED, f"TCP connected · no reader info · {ip}:{port}"
+                )
+                self._log(
+                    "WARN",
+                    f"TCP connected to {ip}:{port}, but the reader did not answer "
+                    f"the info command ({exc}).",
+                )
                 return
-            self._set_status(STATUS_ERROR, str(exc))
-            # Auto-retries must not flood the log: report a message once.
-            if str(exc) != self._last_error:
-                self._last_error = str(exc)
-                self._log("ERROR", f"Connection to {ip}:{port} failed: {exc}")
+            except (CRCMismatchError, ProtocolError) as exc:
+                last_exc = exc
+                close_quietly(client)
+                continue  # try the other CRC byte order
+            except Exception as exc:
+                last_exc = exc
+                close_quietly(client)
+                break  # connection/timeout failures are order-independent
+
+            self._crc_order = order
+            if not adopt(client):
+                close_quietly(client)
+                return
+            detail = "RRHFOEM04 reader"
+            if info_data and len(info_data) >= 17:
+                serial = (info_data[14] << 16) | (info_data[15] << 8) | info_data[16]
+                detail = f"RRHFOEM04 · S/N {serial:05d}"
+            self._set_status(STATUS_CONNECTED, f"{detail} · {ip}:{port}")
+            self._log("OK", f"Connected to {detail} at {ip}:{port}.")
             return
 
-        old_client = None
         with self._lock:
-            if generation != self._generation:
-                cancelled = True
-            else:
-                cancelled = False
-                old_client, self._client = self._client, client
-                self._io_error = ""
-        if cancelled:
-            client.close()
+            cancelled = generation != self._generation
+        if cancelled or last_exc is None:
             return
-        if old_client is not None:
-            old_client.close()
-        self._last_error = ""
-        detail = "RRHFOEM04 reader"
-        if info_data and len(info_data) >= 17:
-            serial = (info_data[14] << 16) | (info_data[15] << 8) | info_data[16]
-            detail = f"RRHFOEM04 · S/N {serial:05d}"
-        self._set_status(STATUS_CONNECTED, f"{detail} · {ip}:{port}")
-        self._log("OK", f"Connected to {detail} at {ip}:{port}.")
+        self._set_status(STATUS_ERROR, str(last_exc))
+        # Auto-retries must not flood the log: report a message once.
+        if str(last_exc) != self._last_error:
+            self._last_error = str(last_exc)
+            self._log("ERROR", f"Connection to {ip}:{port} failed: {last_exc}")
 
     def disconnect(self) -> None:
         self.set_desired(False)

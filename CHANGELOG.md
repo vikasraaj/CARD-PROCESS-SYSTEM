@@ -11,6 +11,19 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.035] - 2026-12-27
+
+### Fixed
+
+- **NFC reader not connecting automatically:** some RRHFOEM04 firmware
+  revisions answer CRCs LSB-first (protocol PDF) while the library
+  defaults to MSB-first (SDKs), so every info response failed CRC
+  validation and the auto-retry loop never reached CONNECTED. Connect
+  now probes both CRC byte orders, remembers the working one for all
+  later connections, and only fails after both are refused. Auto-connect
+  at launch and reconnect after a lost link are covered by tests
+  against a fake reader (including a little-endian-CRC server).
+
 ## [0.9.034] - 2026-12-27
 
 ### Changed

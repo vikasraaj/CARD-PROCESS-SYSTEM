@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.034 · Platform: Windows · Status: first window implemented
+Version: 0.9.035 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -570,9 +570,12 @@ operator's request in v0.9.009.)
   ERROR ("Connection lost — reconnecting…"), never WAITING, so the
   supervisor retries it. PLC DISCONNECT closes the client on a worker
   thread so it cannot freeze the window behind an in-flight read.
-- **NFC READER** reconnects after a lost link the same way, as long as the
-  operator did not disconnect it. Responses are framed by LENGTH with a
-  persistent receive buffer, so TCP chunk splits cannot corrupt parsing.
+- **NFC READER** connects at launch (default address) and reconnects
+  after a lost link the same way, as long as the operator did not
+  disconnect it. Connect probes both CRC byte orders (MSB-first SDK
+  style, then LSB-first PDF style) and remembers the one the reader
+  answers with; framing is strict length-prefixed with CRC and
+  command-echo validation from the library.
 - **CONTACT READER** reader enumeration runs off the GUI thread, and
   DISCONNECT cancels an in-flight connect so a slow open cannot resurrect
   a disconnected reader.
