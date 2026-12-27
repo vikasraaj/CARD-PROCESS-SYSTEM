@@ -20,6 +20,11 @@ class ContactReader(Device):
 
     NAME = "CONTACT READER"
 
+    # pyscard's native reader enumeration is not safe to call from two
+    # threads at once (the refresh and auto-connect workers can race);
+    # serialise every enumeration through this lock.
+    _list_lock = threading.Lock()
+
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._reader_name = ""
@@ -38,14 +43,20 @@ class ContactReader(Device):
 
     # ── Enumeration ──────────────────────────────────────────────────────
     @staticmethod
+    def _reader_objects() -> list:
+        """All attached PC/SC reader objects (serialized native call)."""
+        with ContactReader._list_lock:
+            try:
+                from smartcard.System import readers
+
+                return list(readers())
+            except Exception:
+                return []
+
+    @staticmethod
     def list_readers() -> list[str]:
         """Names of the currently attached PC/SC readers ([] if none)."""
-        try:
-            from smartcard.System import readers
-
-            return [str(reader) for reader in readers()]
-        except Exception:
-            return []
+        return [str(reader) for reader in ContactReader._reader_objects()]
 
     @property
     def reader_name(self) -> str:
@@ -75,9 +86,10 @@ class ContactReader(Device):
     def _run_connect(self, generation: int, reader_name: str) -> None:
         try:
             from smartcard.Exceptions import NoCardException
-            from smartcard.System import readers
 
-            reader = next((r for r in readers() if str(r) == reader_name), None)
+            reader = next(
+                (r for r in self._reader_objects() if str(r) == reader_name), None
+            )
             if reader is None:
                 raise RuntimeError("Reader is no longer attached")
 

@@ -5,12 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Callable
 
+import json
 import threading
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QIntValidator
 from PyQt6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -22,12 +24,14 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from ..atr_parameters import read_atr_parameters as _fetch_atr_parameters
+from ..atr_parameters import apply_atr_settings as _apply_atr_settings
+from ..atr_parameters import read_atr_settings as _fetch_atr_settings
 from ..devices import (
     STATUS_CONNECTED,
     STATUS_ERROR,
@@ -251,7 +255,8 @@ class DevicesModesPage(QWidget):
 
     log_message = pyqtSignal(str, str)  # level, message
     _readers_ready = pyqtSignal(list)   # PC/SC reader names, from a worker
-    _atr_params_ready = pyqtSignal(dict)  # ATR parameter strings, from a worker
+    _atr_params_ready = pyqtSignal(dict)  # ATR settings dict, from a worker
+    _atr_apply_done = pyqtSignal(dict)    # apply errors {field: message}
 
     def __init__(
         self,
@@ -275,6 +280,7 @@ class DevicesModesPage(QWidget):
         self._atr_dialog: QDialog | None = None
         self._readers_ready.connect(self._apply_readers)
         self._atr_params_ready.connect(self._fill_atr_parameters)
+        self._atr_apply_done.connect(self._on_atr_applied)
         self._build()
         self._contact.status_changed.connect(self._on_contact_status)
 
@@ -413,10 +419,22 @@ class DevicesModesPage(QWidget):
 
     # ── Helpers ──────────────────────────────────────────────────────────
     # ── ATR parameters popup (PARAMETER button, extended ATR library) ─────
+    _CLOCK_OPTIONS = (
+        (12, "4.0 MHz (÷12)"),
+        (10, "4.8 MHz (÷10)"),
+        (8, "6.0 MHz (÷8)"),
+        (7, "6.8 MHz (÷7)"),
+        (6, "8.0 MHz (÷6)"),
+        (5, "9.6 MHz (÷5)"),
+        (4, "12.0 MHz (÷4)"),
+        (3, "16.0 MHz (÷3)"),
+    )
+
     def _show_atr_parameters(self) -> None:
         dlg = QDialog(self)
         dlg.setWindowTitle("ATR Parameters")
-        dlg.resize(520, 280)
+        dlg.resize(640, 520)
+        dlg.setMinimumSize(560, 420)
         layout = QVBoxLayout(dlg)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(10)
@@ -425,64 +443,274 @@ class DevicesModesPage(QWidget):
         set_class(title, "PanelTitle")
         layout.addWidget(title)
 
-        form = QFormLayout()
-        self._atr_value_labels = {}
+        # Card fact readouts (read-only).
+        card_form = QFormLayout()
+        self._atr_readouts: dict[str, QLineEdit] = {}
         for key, caption in (
             ("atr_info", "ATR Info:"),
             ("protocol", "ATR Current Protocol:"),
-            ("voltage", "ATR Current Voltage Level:"),
-            ("frequency", "ATR Current Frequency:"),
-            ("baud", "ATR Baud Speed:"),
         ):
-            value = QLabel("Reading…")
-            set_class(value, "DetailLabel")
-            value.setWordWrap(True)
-            value.setTextInteractionFlags(
-                Qt.TextInteractionFlag.TextSelectableByMouse
-            )
-            self._atr_value_labels[key] = value
-            form.addRow(caption, value)
+            field = QLineEdit("Reading…")
+            set_class(field, "DeviceInput")
+            field.setReadOnly(True)
+            field.setCursorPosition(0)
+            self._atr_readouts[key] = field
+            card_form.addRow(caption, field)
+        layout.addLayout(card_form)
+
+        # Editable reader settings.
+        settings_title = QLabel("READER PARAMETERS")
+        set_class(settings_title, "PanelTitle")
+        layout.addWidget(settings_title)
+
+        form = QFormLayout()
+
+        self._atr_mode_combo = QComboBox()
+        set_class(self._atr_mode_combo, "DeviceInput")
+        for name, value in (("ISO", 0), ("EMV", 1), ("SYNCHRONOUS", 2)):
+            self._atr_mode_combo.addItem(name, value)
+        form.addRow("Reader Mode:", self._atr_mode_combo)
+
+        voltage_row = QHBoxLayout()
+        self._atr_voltage_checks: dict[int, QCheckBox] = {}
+        for bit, label in ((1, "5V (Class A)"), (2, "3V (Class B)"), (4, "1.8V (Class C)")):
+            check = QCheckBox(label)
+            check.setChecked(True)
+            self._atr_voltage_checks[bit] = check
+            voltage_row.addWidget(check)
+        voltage_row.addStretch(1)
+        form.addRow("ATR Current Voltage Level:", voltage_row)
+
+        self._atr_clock_combo = QComboBox()
+        set_class(self._atr_clock_combo, "DeviceInput")
+        for divisor, label in self._CLOCK_OPTIONS:
+            self._atr_clock_combo.addItem(label, divisor)
+        self._atr_clock_combo.setCurrentIndex(1)  # 4.8 MHz default
+        form.addRow("ATR Current Frequency:", self._atr_clock_combo)
+
+        etu_row = QHBoxLayout()
+        self._atr_etu_spin = QSpinBox()
+        set_class(self._atr_etu_spin, "DeviceInput")
+        self._atr_etu_spin.setRange(1, 1_000_000)
+        self._atr_etu_spin.setValue(372)
+        self._atr_etu_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._atr_baud_lbl = QLabel("—")
+        set_class(self._atr_baud_lbl, "DetailLabel")
+        etu_row.addWidget(self._atr_etu_spin)
+        baud_caption = QLabel("ATR Baud Speed:")
+        set_class(baud_caption, "FieldLabel")
+        etu_row.addWidget(baud_caption)
+        etu_row.addWidget(self._atr_baud_lbl, stretch=1)
+        form.addRow("ETU:", etu_row)
         layout.addLayout(form)
-        layout.addStretch(1)
+        self._atr_clock_combo.currentIndexChanged.connect(self._update_baud_preview)
+        self._atr_etu_spin.valueChanged.connect(self._update_baud_preview)
+        self._update_baud_preview()
+
+        self._atr_status = QLabel("Reading parameters from reader…")
+        set_class(self._atr_status, "Hint")
+        self._atr_status.setWordWrap(True)
+        layout.addWidget(self._atr_status)
 
         btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
+        btn_row.setSpacing(8)
+        read_btn = button("Read from Reader", "ToolButton")
+        read_btn.clicked.connect(lambda: self._start_atr_read())
+        apply_btn = button("Apply to Reader", "ToolButton")
+        apply_btn.setProperty("tone", "start")
+        apply_btn.clicked.connect(self._apply_atr_from_dialog)
+        save_btn = button("Save to File…", "ToolButton")
+        save_btn.clicked.connect(self._save_atr_parameters)
+        load_btn = button("Load from File…", "ToolButton")
+        load_btn.clicked.connect(self._load_atr_parameters)
         close_btn = button("Close", "ToolButton")
         close_btn.clicked.connect(dlg.accept)
+        for widget in (read_btn, apply_btn, save_btn, load_btn):
+            btn_row.addWidget(widget)
+        btn_row.addStretch(1)
         btn_row.addWidget(close_btn)
         layout.addLayout(btn_row)
 
         self._atr_dialog = dlg
-        reader_name = self._contact.reader_name or None
-        threading.Thread(
-            target=self._read_atr_parameters_thread, args=(reader_name,), daemon=True
-        ).start()
+        self._start_atr_read()
         try:
             dlg.exec()
         finally:
             self._atr_dialog = None
-            self._atr_value_labels = {}
 
-    def _read_atr_parameters_thread(self, reader_name: str | None) -> None:
+    def _update_baud_preview(self) -> None:
+        divisor = self._atr_clock_combo.currentData()
+        mhz = {12: 4.0, 10: 4.8, 8: 6.0, 7: 6.8, 6: 8.0, 5: 9.6, 4: 12.0, 3: 16.0}.get(divisor)
+        etu = self._atr_etu_spin.value()
+        if mhz and etu > 0:
+            self._atr_baud_lbl.setText(f"{int(round(mhz * 1_000_000 / etu))} bps")
+        else:
+            self._atr_baud_lbl.setText("—")
+
+    def _current_atr_settings(self) -> dict:
+        mask = 0
+        for bit, check in self._atr_voltage_checks.items():
+            if check.isChecked():
+                mask |= bit
+        divisor = int(self._atr_clock_combo.currentData())
+        mhz = {12: 4.0, 10: 4.8, 8: 6.0, 7: 6.8, 6: 8.0, 5: 9.6, 4: 12.0, 3: 16.0}.get(divisor)
+        etu = int(self._atr_etu_spin.value())
+        return {
+            "reader_mode_value": int(self._atr_mode_combo.currentData()),
+            "reader_mode": self._atr_mode_combo.currentText(),
+            "voltage_mask": mask,
+            "clock_divisor": divisor,
+            "frequency_mhz": mhz,
+            "etu": etu,
+            "baud_bps": int(round(mhz * 1_000_000 / etu)) if mhz and etu else None,
+        }
+
+    def _start_atr_read(self) -> None:
+        self._atr_status.setText("Reading parameters from reader…")
+        reader_name = self._contact.reader_name or None
+        threading.Thread(
+            target=self._read_atr_thread, args=(reader_name,), daemon=True
+        ).start()
+
+    def _read_atr_thread(self, reader_name: str | None) -> None:
         try:
-            data = _fetch_atr_parameters(reader_name)
+            data = _fetch_atr_settings(reader_name)
         except Exception as exc:  # factory-level failure guard
-            data = {key: f"Unavailable ({exc})" for key in self._atr_value_labels}
+            data = {"atr_info": f"Unavailable ({exc})", "protocol": f"Unavailable ({exc})"}
         self._atr_params_ready.emit(data)
 
     def _fill_atr_parameters(self, data: dict) -> None:
-        for key, label in self._atr_value_labels.items():
-            if key in data:
-                label.setText(str(data[key]))
-        if self._atr_value_labels:
-            unavailable = all(
-                str(data.get(k, "")).startswith("Unavailable")
-                for k in self._atr_value_labels
+        for key in ("atr_info", "protocol"):
+            if key in self._atr_readouts and data.get(key):
+                self._atr_readouts[key].setText(str(data[key]))
+                self._atr_readouts[key].setCursorPosition(0)
+        mode_value = data.get("reader_mode_value")
+        if mode_value is not None:
+            index = self._atr_mode_combo.findData(int(mode_value))
+            if index >= 0:
+                self._atr_mode_combo.setCurrentIndex(index)
+        mask = data.get("voltage_mask")
+        if mask is not None:
+            for bit, check in self._atr_voltage_checks.items():
+                check.setChecked(bool(int(mask) & bit))
+        divisor = data.get("clock_divisor")
+        if divisor is not None:
+            index = self._atr_clock_combo.findData(int(divisor))
+            if index >= 0:
+                self._atr_clock_combo.setCurrentIndex(index)
+        if data.get("etu") is not None:
+            self._atr_etu_spin.setValue(max(1, int(data["etu"])))
+        self._update_baud_preview()
+        failed = str(data.get("atr_info", "")).startswith("Unavailable") and str(
+            data.get("voltage", "")
+        ).startswith("Unavailable")
+        if failed:
+            self._atr_status.setText(
+                "Could not read parameters from the reader — see fields. "
+                "You can still set values and press Apply, or load a saved file."
             )
-            if unavailable:
-                self.log_message.emit(
-                    "WARN", "ATR parameters could not be read (see popup)."
-                )
+            self.log_message.emit(
+                "WARN", "ATR parameters could not be read (see popup)."
+            )
+        else:
+            self._atr_status.setText("Parameters read from reader.")
+
+    def _apply_atr_from_dialog(self) -> None:
+        settings = self._current_atr_settings()
+        if settings["voltage_mask"] == 0:
+            self._atr_status.setText("Apply failed: enable at least one voltage class (5V/3V/1.8V).")
+            return
+        self._atr_status.setText("Applying parameters to reader…")
+        reader_name = self._contact.reader_name or None
+        threading.Thread(
+            target=self._apply_atr_thread, args=(settings, reader_name), daemon=True
+        ).start()
+
+    def _apply_atr_thread(self, settings: dict, reader_name: str | None) -> None:
+        try:
+            errors = _apply_atr_settings(settings, reader_name)
+        except Exception as exc:  # factory-level failure guard
+            errors = {"connect": str(exc)}
+        self._atr_apply_done.emit(errors)
+
+    def _on_atr_applied(self, errors: dict) -> None:
+        if errors:
+            detail = "; ".join(f"{k}: {v}" for k, v in errors.items())
+            self._atr_status.setText(f"Apply failed — {detail}")
+            self.log_message.emit("ERROR", f"ATR parameter apply failed: {detail}")
+            return
+        self.log_message.emit("OK", "ATR parameters applied to reader.")
+        self._start_atr_read()  # read back actual values to verify
+
+    def _save_atr_parameters(self) -> None:
+        settings = self._current_atr_settings()
+        data = {
+            "format": "atr-parameters",
+            "version": 1,
+            "saved_at": datetime.now().isoformat(timespec="seconds"),
+            "reader_name": self._contact.reader_name,
+            "atr_info": self._atr_readouts["atr_info"].text(),
+            "protocol": self._atr_readouts["protocol"].text(),
+            **settings,
+        }
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save ATR Parameters",
+            "atr_parameters.json",
+            "Parameter Files (*.json);;All Files (*)",
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, indent=2)
+                handle.write("\n")
+        except OSError as exc:
+            self._atr_status.setText(f"Save failed: {exc}")
+            self.log_message.emit("ERROR", f"ATR parameters could not be saved: {exc}")
+            return
+        self._atr_status.setText(f"Saved parameters to {path}")
+        self.log_message.emit("OK", f"ATR parameters saved to {path}")
+
+    def _load_atr_parameters(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load ATR Parameters", "", "Parameter Files (*.json);;All Files (*)"
+        )
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+            if not isinstance(data, dict) or data.get("format") != "atr-parameters":
+                raise ValueError("not an ATR parameters file")
+        except (OSError, ValueError) as exc:
+            self._atr_status.setText(f"Load failed: {exc}")
+            self.log_message.emit("ERROR", f"ATR parameters could not be loaded: {exc}")
+            return
+        # Fill controls only; nothing is written to the reader until Apply.
+        if data.get("reader_mode_value") is not None:
+            index = self._atr_mode_combo.findData(int(data["reader_mode_value"]))
+            if index >= 0:
+                self._atr_mode_combo.setCurrentIndex(index)
+        if data.get("voltage_mask") is not None:
+            mask = int(data["voltage_mask"])
+            for bit, check in self._atr_voltage_checks.items():
+                check.setChecked(bool(mask & bit))
+        if data.get("clock_divisor") is not None:
+            index = self._atr_clock_combo.findData(int(data["clock_divisor"]))
+            if index >= 0:
+                self._atr_clock_combo.setCurrentIndex(index)
+        if data.get("etu") is not None:
+            self._atr_etu_spin.setValue(max(1, int(data["etu"])))
+        if data.get("atr_info"):
+            self._atr_readouts["atr_info"].setText(str(data["atr_info"]))
+        if data.get("protocol"):
+            self._atr_readouts["protocol"].setText(str(data["protocol"]))
+        self._update_baud_preview()
+        self._atr_status.setText(
+            "Parameters loaded from file — press Apply to Reader to write them."
+        )
+        self.log_message.emit("INFO", f"ATR parameters loaded from {path}")
 
     def _refresh_readers(self) -> None:
         """Enumerate PC/SC readers off the GUI thread (it can stall)."""

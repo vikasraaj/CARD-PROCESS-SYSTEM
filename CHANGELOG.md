@@ -11,6 +11,27 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.027] - 2026-12-27
+
+### Changed
+
+- **ATR Parameters popup is now a proper editor:** read-only ATR Info /
+  ATR Current Protocol on top; editable Reader Mode, voltage-class
+  checkboxes, clock-frequency combo and ETU spin (with live baud
+  preview) below; **Read from Reader / Apply to Reader / Save to
+  File… / Load from File… / Close** buttons. Save/Load use a JSON
+  parameter file; loading only fills the controls — nothing reaches
+  the reader until Apply, which then reads back actual values.
+  No-card ATR/protocol now show clean text instead of the raw
+  SCardReconnect error, and long values use selectable fields that
+  cannot clip.
+
+### Fixed
+
+- PC/SC reader enumeration is serialized through one lock so the
+  refresh, auto-connect and ATR workers cannot call the native
+  `SCardListReaders` concurrently.
+
 ## [0.9.026] - 2026-12-27
 
 ### Added

@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.026 · Platform: Windows · Status: first window implemented
+Version: 0.9.027 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -242,13 +242,25 @@ Status values: `○ DISCONNECTED`, `◌ WAITING TO CONNECT`, `● CONNECTED`,
 Below the cards, the six mode buttons.
 
 The CONTACT READER card has a **PARAMETER** button (bottom-right) that
-opens an ATR Parameters popup, read on a worker thread through the
-vendored extended ATR library (`app/atr_parameters.py`): ATR Info
-(hex), ATR Current Protocol (active T=0/T=1), ATR Current Voltage Level
-(enabled classes from the power-up settings), ATR Current Frequency
-(clock MHz) and ATR Baud Speed (clock ÷ ETU). Each field degrades
-independently to "Unavailable (…)" (e.g. no card, or CCID escape
-commands disabled) instead of failing the whole popup.
+opens an ATR Parameters editor popup, powered by the vendored extended
+ATR library (`app/atr_parameters.py`, all reader I/O on worker threads):
+
+- Read-only card facts: **ATR Info** (hex) and **ATR Current Protocol**
+  (negotiated T=0/T=1).
+- Editable reader settings: **Reader Mode** (ISO/EMV/SYNCHRONOUS),
+  **ATR Current Voltage Level** (5V/3V/1.8V class checkboxes),
+  **ATR Current Frequency** (clock divisor combo) and **ETU** (spin)
+  with a live **ATR Baud Speed** preview (clock ÷ ETU).
+- Buttons: **Read from Reader** refreshes from the hardware,
+  **Apply to Reader** writes the edited settings then reads them back,
+  **Save to File…** writes the current parameter set as JSON,
+  **Load from File…** fills the controls from such a file (nothing is
+  written to the reader until Apply), and **Close**.
+
+Each field fails independently ("Unavailable (…)" / clean no-card text)
+instead of failing the whole popup. PC/SC reader enumeration is
+serialized through one lock (`app/devices/contact.py`) so concurrent
+native calls from refresh/auto-connect/ATR workers cannot race.
 
 ### 5.2 DEVICES TESTING
 
