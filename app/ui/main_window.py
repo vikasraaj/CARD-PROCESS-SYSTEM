@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
     QDialog,
@@ -103,8 +103,15 @@ class _TitleBar(QWidget):
         self.setStyleSheet("#TitleBar { background: #ffffff; border-bottom: 1px solid #d0d5dd; }")
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(12, 0, 4, 0)
-        row.setSpacing(4)
+        row.setContentsMargins(10, 0, 4, 0)
+        row.setSpacing(6)
+
+        icon = QApplication.windowIcon()
+        if not icon.isNull():
+            icon_lbl = QLabel()
+            icon_lbl.setPixmap(icon.pixmap(20, 20))
+            icon_lbl.setFixedSize(20, 20)
+            row.addWidget(icon_lbl)
 
         lbl = QLabel(title)
         lbl.setStyleSheet("font-size: 13px; font-weight: bold; color: #1d2939; border: none;")
@@ -397,6 +404,8 @@ class MainWindow(QMainWindow):
         self._plc_errors[name] = ("active", ts)
         self._logs.add("ERROR", name)
         self._logs_page.add_plc_exchange(name, "ERROR")
+        if hasattr(self, "_err_hide_timer") and self._err_hide_timer.isActive():
+            self._err_hide_timer.stop()
         self._update_arrow_color()
         self._update_error_dialog()
         # Auto-pop the error window when a new error becomes active.
@@ -409,6 +418,18 @@ class MainWindow(QMainWindow):
         self._logs_page.add_plc_exchange(name, "OK")
         self._update_arrow_color()
         self._update_error_dialog()
+        has_active = any(s == "active" for s, _ in self._plc_errors.values())
+        if not has_active:
+            if not hasattr(self, "_err_hide_timer"):
+                self._err_hide_timer = QTimer(self)
+                self._err_hide_timer.setSingleShot(True)
+                self._err_hide_timer.timeout.connect(self._hide_error_dialog)
+            self._err_hide_timer.start(10_000)
+
+    def _hide_error_dialog(self) -> None:
+        dlg = getattr(self, "_error_dlg", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.close()
 
     def _update_arrow_color(self) -> None:
         """Turn the sliding arrow green when no active errors, red otherwise."""
@@ -613,6 +634,7 @@ class MainWindow(QMainWindow):
         y = max(min_y, min(max_y, self._err_btn.y()))
         x = max(0, host.width() - self._err_btn.width()) if self._arrow_on_right else 0
         self._err_btn.move(x, y)
+        self._err_btn.raise_()
 
     def _apply_arrow_style(self, active_errors: int = 0) -> None:
         if self._arrow_on_right:
@@ -639,13 +661,16 @@ class MainWindow(QMainWindow):
 
     def _flip_arrow_and_dialog(self, dlg_width: int, dlg_height: int = 260) -> tuple[int, int]:
         self._arrow_on_right = not self._arrow_on_right
-        self._apply_arrow_style()
+        self._update_arrow_color()
         self._position_arrow()
+        dlg = getattr(self, "_error_dlg", None)
+        w = dlg.width() if dlg is not None else dlg_width
+        h = dlg.height() if dlg is not None else dlg_height
         if self._arrow_on_right:
             pos = self._err_btn.mapToGlobal(self._err_btn.rect().topLeft())
-            return (pos.x() - dlg_width - 4, self._clamp_dialog_y(pos.y(), dlg_height))
+            return (pos.x() - w - 4, self._clamp_dialog_y(pos.y(), h))
         pos = self._err_btn.mapToGlobal(self._err_btn.rect().topRight())
-        return (pos.x() + 4, self._clamp_dialog_y(pos.y(), dlg_height))
+        return (pos.x() + 4, self._clamp_dialog_y(pos.y(), h))
 
     def _sync_error_dialog_pos(self) -> None:
         dlg = getattr(self, "_error_dlg", None)
@@ -694,6 +719,7 @@ class MainWindow(QMainWindow):
             self._logs.add("WARN", "START ignored - machine is not initialized.")
             return
         if self._run_control.request_start():
+            self._devices_page.set_modes_enabled(False)
             self._logs.add(
                 "INFO", f"START signal sent to PLC. Mode: {self._state.mode}."
             )
@@ -719,6 +745,7 @@ class MainWindow(QMainWindow):
 
     def _on_running_changed(self, running: bool) -> None:
         """Sync the machine state with the PLC running bit R400."""
+        self._devices_page.set_modes_enabled(not running)
         if running:
             self._state.set_machine_state(MACHINE_RUNNING)
         elif self._state.machine_state == MACHINE_RUNNING:

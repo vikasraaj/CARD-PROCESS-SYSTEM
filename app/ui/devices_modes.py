@@ -115,7 +115,9 @@ class DeviceErrorDialog(QDialog):
         layout.addWidget(header)
 
         hint = QLabel(
-            "Red = error active (bit ON)   ·   Green = resolved (bit OFF)"
+            '<span style="color:#b53a2f; font-weight:600;">Red = error active</span>'
+            ' &nbsp;&middot;&nbsp; '
+            '<span style="color:#157a3c; font-weight:600;">Green = resolved</span>'
         )
         set_class(hint, "Hint")
         hint.setWordWrap(True)
@@ -1229,6 +1231,11 @@ class DevicesModesPage(QWidget):
         """Pick the reader AutoConnector should attach to."""
         current = self._reader_field.text().strip()
         return current if current in readers else readers[0]
+
+    def set_modes_enabled(self, enabled: bool) -> None:
+        """Enable or disable all working-mode buttons (disabled while machine is RUNNING)."""
+        for btn in self._mode_buttons.values():
+            btn.setEnabled(enabled)
 
     def _on_mode_changed(self, mode: str) -> None:
         btn = self._mode_buttons.get(mode)

@@ -138,6 +138,7 @@ class Toolbar(QFrame):
         """Reflect the PLC running bit R400 on START/PAUSE clickability."""
         self._running = running
         self._refresh_run_buttons()
+        self._refresh_initialize_button()
 
     def set_pause_flag(self, pause_flag: bool) -> None:
         """Reflect the PLC pause-flag bit B01 on the PAUSE button color.
@@ -175,17 +176,27 @@ class Toolbar(QFrame):
         btn = self._buttons["initialize"]
         state_allows = "initialize" in _ENABLED.get(self._machine_state, set())
         if self._initialized:
-            # R300 ON -> green INITIALIZED, never clickable.
+            # R300 ON -> purple when RUNNING, blue when INITIALIZED (not running).
             btn.setText("INITIALIZED")
             set_flag(btn, "tone", "start")
+            if self._running:
+                btn.setStyleSheet(
+                    "background-color: #7c3aed; color: #ffffff; border: 1px solid #7c3aed; font-weight: bold;"
+                )
+            else:
+                btn.setStyleSheet(
+                    "background-color: #1d4ed8; color: #ffffff; border: 1px solid #1d4ed8; font-weight: bold;"
+                )
             btn.setEnabled(False)
         elif self._initializing:
             # R301 ON (R300 OFF) -> amber INITIALIZING…, never clickable
             # until R300 comes ON or R301 drops.
             btn.setText("INITIALIZING…")
+            btn.setStyleSheet("")
             set_flag(btn, "tone", "warning")
             btn.setEnabled(False)
         else:
+            btn.setStyleSheet("")
             # Neither -> red INITIALIZE, clickable when the machine state
             # allows it (IDLE / READY / FINISHED per the enable matrix).
             btn.setText("INITIALIZE")
