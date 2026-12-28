@@ -52,6 +52,7 @@ class Toolbar(QFrame):
         self._initialized = False
         self._initializing = False
         self._running = False
+        self._pause_flag = False
         set_class(self, "Toolbar")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 8)
@@ -134,21 +135,41 @@ class Toolbar(QFrame):
         self._refresh_initialize_button()
 
     def set_running(self, running: bool) -> None:
-        """Reflect the PLC running bit R400 on START/PAUSE clickability.
-
-        START is clickable only when initialized and not running (in
-        READY/PAUSED); PAUSE is clickable only while running.
-        """
+        """Reflect the PLC running bit R400 on START/PAUSE clickability."""
         self._running = running
         self._refresh_run_buttons()
 
+    def set_pause_flag(self, pause_flag: bool) -> None:
+        """Reflect the PLC pause-flag bit B01 on the PAUSE button color.
+
+        PAUSE is yellow when B01 is ON (paused), light blue when B01 is OFF.
+        """
+        self._pause_flag = pause_flag
+        self._refresh_run_buttons()
+
     def _refresh_run_buttons(self) -> None:
-        self._buttons["start"].setEnabled(
+        # START: enabled when initialized and not running normally
+        # (R400 ON with B01 OFF).  When paused (R400 ON with B01 ON),
+        # START resumes the machine — allowed even though machine_state
+        # is MACHINE_RUNNING while R400 is still ON.
+        start_enabled = (
             self._initialized
-            and not self._running
-            and self._machine_state in (MACHINE_READY, MACHINE_PAUSED)
+            and (not self._running or self._pause_flag)
+            and (self._machine_state in (MACHINE_READY, MACHINE_PAUSED) or self._pause_flag)
         )
+        self._buttons["start"].setEnabled(start_enabled)
+
+        # PAUSE: enabled when running (R400 ON).
+        # Color: yellow (warning) when B01 ON, light blue (info) when OFF.
         self._buttons["pause"].setEnabled(self._running)
+        if self._running:
+            set_flag(
+                self._buttons["pause"],
+                "tone",
+                "warning" if self._pause_flag else "info",
+            )
+        else:
+            set_flag(self._buttons["pause"], "tone", "info")
 
     def _refresh_initialize_button(self) -> None:
         btn = self._buttons["initialize"]

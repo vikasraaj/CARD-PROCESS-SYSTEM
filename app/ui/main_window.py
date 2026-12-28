@@ -361,6 +361,7 @@ class MainWindow(QMainWindow):
             lambda message: self._logs.add("ERROR", message)
         )
         self._run_control.running_changed.connect(self._toolbar.set_running)
+        self._run_control.pause_flag_changed.connect(self._toolbar.set_pause_flag)
         self._run_control.running_changed.connect(self._on_running_changed)
         self._run_control.running_changed.connect(
             lambda on: self._logs_page.add_plc_exchange(

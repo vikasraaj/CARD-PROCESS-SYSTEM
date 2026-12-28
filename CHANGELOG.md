@@ -11,6 +11,19 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.047] - 2026-12-28
+
+### Changed
+
+- **START/PAUSE reworked per new PLC handshake:**
+  - START pulses ``B03`` ON for 500 ms; clickable when initialized and not
+    running normally (R400 ON with B01 OFF). When paused (R400 ON with
+    B01 ON), START resumes the machine.
+  - PAUSE pulses ``B04`` ON for 500 ms; clickable only while running
+    (R400 ON). Yellow when B01 is ON (paused), light blue when B01 is
+    OFF. When B01 is ON, PAUSE is enabled but sends nothing.
+  - B01 (pause flag) is now polled every 400 ms alongside R400.
+
 ## [0.9.046] - 2026-12-28
 
 ### Changed
