@@ -11,6 +11,22 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.049] - 2026-12-28
+
+### Added
+
+- **Production engine** (`app/production.py`): polls PLC device ready bits
+  every 5 ms while the machine is in RUNNING mode and runs the active
+  subsystem(s) for the current operating mode.
+- **Subsystems:** ATR (contact APDU script), NFC (card scan), Laser (column
+  data send). Each sets its mutually-exclusive good/bad result bit on
+  completion; failure sets *_bad only.
+- **Inter-device dependency:** when two devices are active in one mode
+  (CONTACT + LASER, NFC + LASER), each checks the other's busy bit before
+  starting so they are never busy at once.
+- **Rising-edge detection:** each subsystem fires once per ready bit
+  OFF->ON transition.
+
 ## [0.9.048] - 2026-12-28
 
 ### Added

@@ -37,6 +37,7 @@ from ..auto_connect import AutoConnector
 from ..initialize import PlcInitializeController
 from ..mode_lamps import ModeLampController
 from ..plc_errors import PlcErrorPoller
+from ..production import ProductionEngine
 from ..run_control import PlcRunController
 from ..speed_measure import PlcSpeedMeasure
 from ..state import (
@@ -221,6 +222,9 @@ class MainWindow(QMainWindow):
         self._initialize = PlcInitializeController(self._plc, self)
         self._run_control = PlcRunController(self._plc, self._initialize, self)
         self._speed_measure = PlcSpeedMeasure(self._plc, self._run_control, self._state, self)
+        self._production = ProductionEngine(
+            self._plc, self._contact, self._nfc, self._laser, self._state, self
+        )
 
         self._build()
         self._wire()
@@ -373,6 +377,14 @@ class MainWindow(QMainWindow):
         )
         self._speed_measure.speed_changed.connect(self._toolbar.set_speed_value)
         self._speed_measure.failed.connect(
+            lambda message: self._logs.add("ERROR", message)
+        )
+        self._production.cycle_done.connect(
+            lambda device, good: self._logs.add(
+                "OK", f"Production {device}: {'good' if good else 'bad'}"
+            )
+        )
+        self._production.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
 
@@ -753,6 +765,7 @@ class MainWindow(QMainWindow):
         self._initialize.stop()
         self._run_control.stop()
         self._speed_measure.stop()
+        self._production.stop()
         self._testing_page.stop()
         for device in self._devices:
             device.disconnect()
