@@ -414,7 +414,16 @@ class MainWindow(QMainWindow):
         self._plc_control_page.log_message.connect(self._logs.add)
         self._controls_page.log_message.connect(self._logs.add)
         self._controls_page.data_file_changed.connect(self._logs_page.set_job_name)
+        self._controls_page.data_file_changed.connect(
+            lambda: self._traceability.set_starting_card_number(1)
+        )
+        self._controls_page.data_file_changed.connect(
+            lambda: self._controls_page.set_last_completed(0, good=True)
+        )
         self._controls_page.manual_selection_changed.connect(self._logs_page.set_manual_row_numbers)
+        self._traceability.card_completed.connect(
+            lambda card_number, good: self._controls_page.set_last_completed(card_number, good)
+        )
         self._testing_page._row.connect(self._on_exchange_row)
 
         self._toolbar.apply_state(self._state.machine_state)

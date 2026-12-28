@@ -11,6 +11,25 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.054] - 2026-12-29
+
+### Added
+
+- **Card traceability thread-safety:** ``CardTraceability`` now guards all
+  shared state (card numbers, results, processed set) with a
+  ``threading.Lock`` so the 5 ms poll thread and production worker threads
+  never read/write the dictionaries at the same time.
+- **Card number starts from first on file load:** loading a data file
+  resets the card counter to 1 and clears the last-completed display.
+- **Last card number auto-updates:** when a card completes at station 10
+  (outfeeder), the Controls window's "LAST CARD COMPLETED" field updates
+  automatically with the card number and GOOD/BAD status.
+- **Force-reset last card number:** new "FORCE RESET CARD #" button in the
+  CONTROLS window lets the operator set the last completed card number to
+  any value with a confirmation dialog.
+- **Station 10 rejection handling:** GOOD cards at station 10 disappear
+  (completed). BAD cards shift to position 11 (rejection buffer).
+
 ## [0.9.053] - 2026-12-29
 
 ### Changed
