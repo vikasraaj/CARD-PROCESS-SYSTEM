@@ -37,6 +37,7 @@ from ..auto_connect import AutoConnector
 from ..initialize import PlcInitializeController
 from ..mode_lamps import ModeLampController
 from ..plc_errors import PlcErrorPoller
+from ..plc_trace import CardTraceability
 from ..production import ProductionEngine
 from ..run_control import PlcRunController
 from ..speed_measure import PlcSpeedMeasure
@@ -229,8 +230,10 @@ class MainWindow(QMainWindow):
         self._initialize = PlcInitializeController(self._plc, self)
         self._run_control = PlcRunController(self._plc, self._initialize, self)
         self._speed_measure = PlcSpeedMeasure(self._plc, self._run_control, self._state, self)
+        self._traceability = CardTraceability(self._plc, self._state, self)
         self._production = ProductionEngine(
-            self._plc, self._contact, self._nfc, self._laser, self._state, self
+            self._plc, self._contact, self._nfc, self._laser, self._state,
+            self._traceability, self
         )
 
         self._build()
@@ -389,6 +392,13 @@ class MainWindow(QMainWindow):
         self._production.cycle_done.connect(
             lambda device, good: self._logs.add(
                 "OK", f"Production {device}: {'good' if good else 'bad'}"
+            )
+        )
+        self._production.card_traced.connect(
+            lambda device, card_number, good: self._logs.add(
+                "OK",
+                f"Production {device}: card #{card_number} "
+                f"{'good' if good else 'bad'}",
             )
         )
         self._production.failed.connect(
@@ -793,6 +803,7 @@ class MainWindow(QMainWindow):
         self._run_control.stop()
         self._speed_measure.stop()
         self._production.stop()
+        self._traceability.stop()
         self._testing_page.stop()
         for device in self._devices:
             device.disconnect()

@@ -11,6 +11,22 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.051] - 2026-12-29
+
+### Added
+
+- **Card traceability on the transport belt** (`app/plc_trace.py`): card numbers
+  enter at the feeder (1, 2, 3 ...) and shift forward one station on every belt
+  step.  Every card keeps its number through all stations — cards are never
+  rejected or skipped; only their per-device good/bad results are recorded.
+- **Card number devices:** feeder card-present sensor (R30000 / IN1), card
+  counter (DM40.U), card-number position registers (DM41.U ...), belt position
+  (DM10.L).  Written to the PLC so station code can read each card number.
+- **Production results traced by card number:** each (device, card_number)
+  good/bad result is recorded once; a card can be GOOD at ATR and BAD at Laser.
+- Wiring: `CardTraceability` + `ProductionEngine` connected in `MainWindow`;
+  results logged per card number.
+
 ## [0.9.050] - 2026-12-29
 
 ### Fixed
