@@ -285,12 +285,9 @@ class ControlsPage(QWidget):
         self._start_line_btn = self._action_button(
             "LAST CARD COMPLETED", self._set_start_line, width=210, enabled=False
         )
-        self._force_reset_btn = self._action_button(
-            "FORCE RESET CARD #", self.force_reset_last_card, width=210, enabled=False
-        )
         self._start_line_field = self._field(self._start_line_text(0))
         layout.addLayout(
-            self._row(self._start_line_btn, self._force_reset_btn, self._start_line_field)
+            self._row(self._start_line_btn, self._start_line_field)
         )
 
         root.addWidget(panel)
@@ -393,7 +390,6 @@ class ControlsPage(QWidget):
         self._data_preview_btn.setEnabled(True)
         self._laser_btn.setEnabled(True)
         self._start_line_btn.setEnabled(True)
-        self._force_reset_btn.setEnabled(True)
         if not same_file:
             # A different job: progress/manual rows belonged to the old file.
             self._last_completed = 0
@@ -774,7 +770,8 @@ class ControlsPage(QWidget):
         """Update the completed-card position (run progress / manual set).
 
         Called automatically when a card completes at the outfeeder
-        (station 10) and also by the operator via the force-reset dialog.
+        (station 10) and also by the operator via the "LAST CARD COMPLETED"
+        button.
         """
         self._last_completed = max(0, int(line))
         status = "GOOD" if good else "BAD"
@@ -784,45 +781,6 @@ class ControlsPage(QWidget):
         self.log_message.emit(
             "INFO",
             f"Last card completed: #{self._last_completed} ({status})",
-        )
-
-    def force_reset_last_card(self) -> None:
-        """Force-reset the last completed card number to any value.
-
-        Shown with a confirmation dialog because this overrides the
-        production counter.  Used when the operator wants to restart
-        counting from a specific card number.
-        """
-        value, ok = QInputDialog.getInt(
-            self,
-            "Force Reset Last Card Number",
-            "Enter the last completed card number:\n\n"
-            "  0 = No card done yet\n"
-            "  N = Card #N was the last completed card\n\n"
-            "Production will continue from card #(N+1).",
-            max(0, self._last_completed),
-            0,
-            999999,
-            1,
-        )
-        if not ok:
-            return
-        confirm = QMessageBox.question(
-            self,
-            "Confirm Force Reset",
-            f"Force last completed card to #{value}?\n\n"
-            f"Production will start from card #{value + 1}.\n\n"
-            "This overrides the production counter immediately.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if confirm != QMessageBox.StandardButton.Yes:
-            return
-        self.set_last_completed(value, good=True)
-        self.log_message.emit(
-            "INFO",
-            f"Last card number force-reset to #{value} "
-            f"(production will start from card #{value + 1}).",
         )
 
     def _set_start_line(self) -> None:

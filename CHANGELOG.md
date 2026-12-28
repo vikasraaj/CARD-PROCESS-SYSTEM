@@ -11,6 +11,15 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.056] - 2026-12-29
+
+### Changed
+
+- **Removed duplicate "FORCE RESET CARD #" button:** The "LAST CARD COMPLETED"
+  button now serves both purposes (set last completed card + force-reset with
+  confirmation dialog).  Only one button remains for setting the last card
+  number.
+
 ## [0.9.055] - 2026-12-29
 
 ### Added
