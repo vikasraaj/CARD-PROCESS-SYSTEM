@@ -37,7 +37,7 @@ from .state import MACHINE_IDLE, AppState
 SPEED_PULSE_DEVICE = "R1000"
 
 #: Trailing averaging window (seconds) and poll interval (milliseconds).
-WINDOW_SECONDS = 10.0
+WINDOW_SECONDS = 13.0
 POLL_INTERVAL_MS = 20
 
 

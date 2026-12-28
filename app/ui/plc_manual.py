@@ -220,7 +220,7 @@ class PlcManualPage(QWidget):
         self._mode_buttons: dict[str, QPushButton] = {}
         group = QButtonGroup(self)
         group.setExclusive(True)
-        for label in ("AUTO", "MANUAL"):
+        for label in ("MANUAL",):
             btn = button(label, "IoBankButton")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -393,6 +393,7 @@ class PlcManualPage(QWidget):
         value = self._parse_float(text, "step speed")
         if value is None:
             return
+        value = max(100.0, min(5000.0, value))
         if value == self._step_speed:
             self._speed_input.setText(format_float64(value))
             return
@@ -424,7 +425,6 @@ class PlcManualPage(QWidget):
             self._auto_mode = not manual
 
         self._mode_buttons["MANUAL"].setChecked(manual)
-        self._mode_buttons["AUTO"].setChecked(not manual)
         if manual:
             self._mode_status.setText("● MANUAL MODE")
             set_status(self._mode_status, "waiting")

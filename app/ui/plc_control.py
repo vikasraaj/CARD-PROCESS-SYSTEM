@@ -313,18 +313,8 @@ class PlcControlPage(QWidget):
         set_class(wait_title, "PanelTitle")
         wait_layout.addWidget(wait_title)
 
-        wait_hint = QLabel(
-            "Time each device waits for its good/bad result bit "
-            "(unit 1 ms, max 10 s = 10000). Stored at DM50/DM51/DM52."
-        )
-        set_class(wait_hint, "Hint")
-        wait_hint.setWordWrap(True)
-        wait_layout.addWidget(wait_hint)
-
-        wait_form = QFormLayout()
-        wait_form.setFieldGrowthPolicy(
-            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
-        )
+        wait_row = QHBoxLayout()
+        wait_row.setSpacing(16)
         for name in ("atr", "nfc", "laser"):
             label = name.upper()
             spin = QSpinBox()
@@ -338,8 +328,9 @@ class PlcControlPage(QWidget):
             )
             self._wait_fields[name] = spin
             self._wait_values[name] = WAIT_DEFAULT_MS
-            wait_form.addRow(f"{label} wait ({WAIT_DEVICE[name]}):", spin)
-        wait_layout.addLayout(wait_form)
+            wait_row.addWidget(QLabel(f"{label} wait"))
+            wait_row.addWidget(spin, stretch=1)
+        wait_layout.addLayout(wait_row)
         root.addWidget(wait_panel)
 
         root.addStretch(1)
