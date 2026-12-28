@@ -394,14 +394,25 @@ class MainWindow(QMainWindow):
         self._plc_errors[name] = ("active", ts)
         self._logs.add("ERROR", name)
         self._logs_page.add_plc_exchange(name, "ERROR")
+        self._update_arrow_color()
         self._update_error_dialog()
+        # Auto-pop the error window when a new error becomes active.
+        self._show_errors()
 
     def _on_plc_error_cleared(self, name: str, device: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
         self._plc_errors[name] = ("resolved", ts)
         self._logs.add("OK", f"{name} cleared")
         self._logs_page.add_plc_exchange(name, "OK")
+        self._update_arrow_color()
         self._update_error_dialog()
+
+    def _update_arrow_color(self) -> None:
+        """Turn the sliding arrow green when no active errors, red otherwise."""
+        active_count = sum(
+            1 for status, _ in self._plc_errors.values() if status == "active"
+        )
+        self._apply_arrow_style(active_count)
 
     def _update_error_dialog(self) -> None:
         """Push live PLC error changes to the open error dialog, if any."""
@@ -600,17 +611,20 @@ class MainWindow(QMainWindow):
         x = max(0, host.width() - self._err_btn.width()) if self._arrow_on_right else 0
         self._err_btn.move(x, y)
 
-    def _apply_arrow_style(self) -> None:
+    def _apply_arrow_style(self, active_errors: int = 0) -> None:
         if self._arrow_on_right:
             self._err_btn.setText("◂")
             radius = "border-top-left-radius: 4px; border-bottom-left-radius: 4px;"
         else:
             self._err_btn.setText("▸")
             radius = "border-top-right-radius: 4px; border-bottom-right-radius: 4px;"
+        # GREEN when no active errors, RED when any error is active.
+        bg = "#157a3c" if active_errors == 0 else "#b53a2f"
+        hover_bg = "#0f5f2d" if active_errors == 0 else "#8f2a22"
         self._err_btn.setStyleSheet(
-            "QPushButton { border: none; background: #d92d20; color: #ffffff; "
+            f"QPushButton {{ border: none; background: {bg}; color: #ffffff; "
             f"font-size: 13px; font-weight: bold; {radius} }}"
-            "QPushButton:hover { background: #b42318; }"
+            f"QPushButton:hover {{ background: {hover_bg}; }}"
         )
 
     def _clamp_dialog_y(self, y: int, dlg_height: int) -> int:

@@ -87,8 +87,9 @@ def _input(
 class DeviceErrorDialog(QDialog):
     """Popup dialog showing only PLC errors (R2000-R2015, R2100-R2115).
 
-    Each error is listed with its timestamp.  Active errors (bit still ON)
-    are shown in RED; resolved errors (bit went OFF) are shown in GREEN.
+    Errors are split into two sections with timestamps:
+      * ACTIVE  (RED)   — bit still ON, needs attention
+      * RESOLVED (GREEN) — bit went OFF, cleared
     Errors stay visible until the PLC bit clears.
     """
 
@@ -167,20 +168,43 @@ class DeviceErrorDialog(QDialog):
             self.move(x, self.y())
 
     def _refresh_text(self) -> None:
-        """Rebuild the error list with red (active) / green (resolved) colors."""
+        """Rebuild the error list with two sections: ACTIVE (red) then RESOLVED (green)."""
+        active = [
+            (name, ts) for name, (status, ts) in self._plc_errors.items()
+            if status == "active"
+        ]
+        resolved = [
+            (name, ts) for name, (status, ts) in self._plc_errors.items()
+            if status == "resolved"
+        ]
+
         lines: list[str] = []
-        if not self._plc_errors:
-            lines.append("No PLC errors recorded.")
-        else:
-            for name in sorted(self._plc_errors):
-                status, ts = self._plc_errors[name]
-                color = "#b53a2f" if status == "active" else "#157a3c"
-                label = "ACTIVE" if status == "active" else "RESOLVED"
+
+        # ── ACTIVE ERRORS (red) ──────────────────────────────────────
+        lines.append('<span style="color:#b53a2f;"><b>● ACTIVE ERRORS</b></span>')
+        if active:
+            for name, ts in sorted(active):
                 lines.append(
                     f'<span style="color:#475467;">[{ts}]</span>  '
-                    f'<span style="color:{color};"><b>{label}</b></span>  '
+                    f'<span style="color:#b53a2f;"><b>ACTIVE</b></span>  '
                     f'<span style="color:#1d2b3a;">{name}</span>'
                 )
+        else:
+            lines.append('<span style="color:#475467;">  (none)</span>')
+        lines.append("")
+
+        # ── RESOLVED ERRORS (green) ──────────────────────────────────
+        lines.append('<span style="color:#157a3c;"><b>● RESOLVED ERRORS</b></span>')
+        if resolved:
+            for name, ts in sorted(resolved):
+                lines.append(
+                    f'<span style="color:#475467;">[{ts}]</span>  '
+                    f'<span style="color:#157a3c;"><b>RESOLVED</b></span>  '
+                    f'<span style="color:#1d2b3a;">{name}</span>'
+                )
+        else:
+            lines.append('<span style="color:#475467;">  (none)</span>')
+
         self._text.setHtml("<br>".join(lines))
 
     def update_errors(self, plc_errors: dict[str, tuple[str, str]]) -> None:

@@ -11,6 +11,15 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.046] - 2026-12-28
+
+### Changed
+
+- **PLC ERROR window auto-pops** when a new PLC error becomes active (no manual click needed).
+- **PLC ERROR window shows two sections** with timestamps: ACTIVE (red, bit ON) and RESOLVED (green, bit OFF), listed separately.
+- **Sliding arrow button color:** green when no active errors, red when any error is active.
+- Error window opens positioned next to the sliding arrow button and follows it when dragged.
+
 ## [0.9.045] - 2026-12-28
 
 ### Changed
