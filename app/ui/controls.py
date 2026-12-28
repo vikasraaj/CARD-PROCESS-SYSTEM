@@ -82,6 +82,7 @@ class ControlsPage(QWidget):
         self._manual_active = False
         self._manual_selection: list[int] = []
         self._last_completed = 0
+        self._total_cards = 0
         self._build()
 
     # ── Public settings (for the future production engine) ────────────────
@@ -140,6 +141,19 @@ class ControlsPage(QWidget):
     @property
     def last_completed(self) -> int:
         return self._last_completed
+
+    @property
+    def total_cards(self) -> int:
+        """Total number of cards in the loaded data file."""
+        return self._total_cards
+
+    def set_total_cards(self, count: int) -> None:
+        """Set the total number of cards in the loaded data file."""
+        self._total_cards = max(0, int(count))
+
+    def is_last_card(self, card_number: int) -> bool:
+        """Return True if *card_number* is the last card in the data file."""
+        return self._total_cards > 0 and card_number >= self._total_cards
 
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self) -> None:

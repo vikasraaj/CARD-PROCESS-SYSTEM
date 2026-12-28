@@ -38,6 +38,7 @@ from ..initialize import PlcInitializeController
 from ..mode_lamps import ModeLampController
 from ..plc_errors import PlcErrorPoller
 from ..plc_trace import CardTraceability
+from ..plc_transport import EMPTY_MACHINE_DEVICE
 from ..production import ProductionEngine
 from ..run_control import PlcRunController
 from ..speed_measure import PlcSpeedMeasure
@@ -420,10 +421,13 @@ class MainWindow(QMainWindow):
         self._controls_page.data_file_changed.connect(
             lambda: self._controls_page.set_last_completed(0, good=True)
         )
+        self._controls_page.data_file_changed.connect(self._on_data_file_loaded)
         self._controls_page.manual_selection_changed.connect(self._logs_page.set_manual_row_numbers)
         self._traceability.card_completed.connect(
             lambda card_number, good: self._controls_page.set_last_completed(card_number, good)
         )
+        self._traceability.card_completed.connect(self._on_card_completed)
+        self._toolbar.empty_requested.connect(self._empty_machine)
         self._testing_page._row.connect(self._on_exchange_row)
 
         self._toolbar.apply_state(self._state.machine_state)
@@ -483,6 +487,44 @@ class MainWindow(QMainWindow):
             self._logs_page.add_laser_transaction(
                 "OUT", f"{command} {response}".strip(), ts
             )
+
+    def _on_data_file_loaded(self) -> None:
+        """Count lines in the loaded data file and set total card count."""
+        path = self._controls_page.data_file
+        if not path:
+            return
+        try:
+            count = 0
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                for _ in fh:
+                    count += 1
+            self._controls_page.set_total_cards(count)
+            self._logs.add(
+                "INFO", f"Data file loaded: {count} card(s) total."
+            )
+        except OSError as exc:
+            self._logs.add("ERROR", f"Could not count data file lines: {exc}")
+
+    def _on_card_completed(self, card_number: int, good: bool) -> None:
+        """When the last card in the data file completes, turn on R415 to empty the machine."""
+        if self._controls_page.is_last_card(card_number):
+            self._logs.add(
+                "INFO", f"Last card #{card_number} completed — emptying machine (R415 ON)."
+            )
+            self._write_empty_machine()
+
+    def _empty_machine(self) -> None:
+        """Operator pressed EMPTY button — turn on R415 to eject all cards from belt."""
+        self._logs.add("INFO", "EMPTY button pressed — turning on R415 to empty machine.")
+        self._write_empty_machine()
+
+    def _write_empty_machine(self) -> None:
+        """Write R415 ON to the PLC to empty the machine."""
+        try:
+            self._plc.write_device(EMPTY_MACHINE_DEVICE, True)
+            self._logs.add("OK", f"R415 (EMPTY MACHINE) turned ON.")
+        except Exception as exc:
+            self._logs.add("ERROR", f"Failed to turn on R415 (EMPTY MACHINE): {exc}")
 
     def _on_admin_login(self) -> None:
         if self._admin_logged_in:

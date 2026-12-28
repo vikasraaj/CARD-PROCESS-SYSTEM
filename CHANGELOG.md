@@ -11,6 +11,21 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.055] - 2026-12-29
+
+### Added
+
+- **Big data file sequential processing:** when a data file is loaded,
+  the card counter resets to 1 and the total card count is stored from
+  the file line count.  Each card processed at station 10 updates the
+  "LAST CARD COMPLETED" field in CONTROLS.
+- **Automatic machine empty at end of job:** when the last card in the
+  data file completes at station 10, CPS turns on **R415** to empty the
+  machine (eject any remaining cards from the belt).
+- **EMPTY button:** new **EMPTY** button on the toolbar (top left, next
+  to INITIALIZE) manually turns on **R415** to empty the machine at any
+  time.  Enabled in READY / RUNNING / PAUSED / FINISHED states.
+
 ## [0.9.054] - 2026-12-29
 
 ### Added

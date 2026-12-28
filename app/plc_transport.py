@@ -78,6 +78,9 @@ WAIT_MIN_MS = 1
 WAIT_MAX_MS = 10000
 WAIT_DEFAULT_MS = 5000
 
+#: Empty machine bit — PLC turns ON to eject all remaining cards from belt.
+EMPTY_MACHINE_DEVICE = "R415"
+
 
 def active_devices(mode: str) -> dict[str, bool]:
     """Return ``{device: active}`` for *mode* (all False for unknown mode)."""
