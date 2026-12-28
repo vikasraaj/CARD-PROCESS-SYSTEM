@@ -32,14 +32,23 @@ import threading
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QFrame,
+    QFormLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from ..devices import STATUS_CONNECTED, PlcController
+from ..plc_transport import (
+    WAIT_DEVICE,
+    WAIT_DEFAULT_MS,
+    WAIT_MAX_MS,
+    WAIT_MIN_MS,
+    active_devices,
+)
 from ..theme import set_class, set_flag
 from .widgets import Card, SectionLabel, button
 
@@ -167,7 +176,7 @@ class PlcControlPage(QWidget):
     """Compact station-strip view of the machine transport."""
 
     log_message = pyqtSignal(str, str)
-    _bits_ready = pyqtSignal(object)  # (good_bits, bad_bits, enable_bits) | error text
+    _bits_ready = pyqtSignal(object)  # dict with good/bad/enables/waits | error text
     _write_done = pyqtSignal(str, bool, bool, str)  # device, value, ok, error
 
     def __init__(self, plc: PlcController, parent: QWidget | None = None) -> None:
@@ -183,6 +192,14 @@ class PlcControlPage(QWidget):
         self._enable_pending: list[tuple[str, bool]] = []
         self._enable_writer_lock = threading.Lock()
         self._enable_writer_alive = False
+        # Wait times (ms) for ATR, NFC, Laser — read from/written to DM50/DM51/DM52.
+        self._wait_fields: dict[str, QSpinBox] = {}
+        self._wait_values: dict[str, int] = {}
+        self._waits_known = False
+        self._wait_dirty: set[str] = set()
+        self._wait_pending: list[tuple[str, int]] = []
+        self._wait_writer_lock = threading.Lock()
+        self._wait_writer_alive = False
 
         self._bits_ready.connect(self._on_bits)
         self._write_done.connect(self._on_write_done)
@@ -285,6 +302,46 @@ class PlcControlPage(QWidget):
             enable_row.addWidget(btn, stretch=1)
         enable_layout.addLayout(enable_row)
         root.addWidget(enable_panel)
+
+        # Wait times: ATR, NFC, Laser (1 ms unit, max 10 s = 10000).
+        wait_panel = Card("Panel")
+        wait_layout = QVBoxLayout(wait_panel)
+        wait_layout.setContentsMargins(12, 10, 12, 10)
+        wait_layout.setSpacing(8)
+
+        wait_title = QLabel("DEVICE WAIT TIMES")
+        set_class(wait_title, "PanelTitle")
+        wait_layout.addWidget(wait_title)
+
+        wait_hint = QLabel(
+            "Time each device waits for its good/bad result bit "
+            "(unit 1 ms, max 10 s = 10000). Stored at DM50/DM51/DM52."
+        )
+        set_class(wait_hint, "Hint")
+        wait_hint.setWordWrap(True)
+        wait_layout.addWidget(wait_hint)
+
+        wait_form = QFormLayout()
+        wait_form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
+        for name in ("atr", "nfc", "laser"):
+            label = name.upper()
+            spin = QSpinBox()
+            set_class(spin, "DeviceInput")
+            spin.setRange(WAIT_MIN_MS, WAIT_MAX_MS)
+            spin.setValue(WAIT_DEFAULT_MS)
+            spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            spin.setSuffix(" ms")
+            spin.valueChanged.connect(
+                lambda _v, d=name: self._on_wait_changed(d, _v)
+            )
+            self._wait_fields[name] = spin
+            self._wait_values[name] = WAIT_DEFAULT_MS
+            wait_form.addRow(f"{label} wait ({WAIT_DEVICE[name]}):", spin)
+        wait_layout.addLayout(wait_form)
+        root.addWidget(wait_panel)
+
         root.addStretch(1)
 
     # ── Polling (live station good/bad bits from the PLC) ───────────────
@@ -301,10 +358,16 @@ class PlcControlPage(QWidget):
             good = self._plc.read_bits(GOOD_BASE_DEVICE, STATION_COUNT)
             bad = self._plc.read_bits(BAD_BASE_DEVICE, STATION_COUNT)
             enables = self._plc.read_bits(ENABLE_BASE_DEVICE, len(ENABLES))
+            waits = {
+                name: self._plc.read_device(WAIT_DEVICE[name])
+                for name in ("atr", "nfc", "laser")
+            }
         except Exception as exc:
             self._bits_ready.emit(str(exc))
             return
-        self._bits_ready.emit((good, bad, enables))
+        self._bits_ready.emit(
+            {"good": good, "bad": bad, "enables": enables, "waits": waits}
+        )
 
     def _on_bits(self, payload: object) -> None:
         self._busy = False
@@ -316,15 +379,20 @@ class PlcControlPage(QWidget):
                 )
             self.reset_stations()
             self._enables_known = False
+            self._waits_known = False
             self._update_enable_enabled()
+            self._update_wait_enabled()
             return
         self._last_error = ""
         if self._plc.status != STATUS_CONNECTED:
             self.reset_stations()
             self._enables_known = False
+            self._waits_known = False
             self._update_enable_enabled()
+            self._update_wait_enabled()
             return
-        good, bad = payload[:2]
+        data = payload  # type: ignore[attr-defined]
+        good, bad = data["good"], data["bad"]
         for index in range(STATION_COUNT):
             if bad[index]:
                 state = STATION_BAD
@@ -333,13 +401,24 @@ class PlcControlPage(QWidget):
             else:
                 state = STATION_IDLE
             self._stations[index].set_state(state)
-        if len(payload) > 2:
+        if "enables" in data:
             self._enables_known = True
-            for (label, device), on in zip(ENABLES, payload[2]):
+            for (label, device), on in zip(ENABLES, data["enables"]):
                 self._enable_state[device] = bool(on)
                 if device not in self._enable_dirty:
                     self._apply_enable_state(device, bool(on))
             self._update_enable_enabled()
+        if "waits" in data:
+            self._waits_known = True
+            for name, value in data["waits"].items():
+                ms = int(value)
+                self._wait_values[name] = ms
+                if name not in self._wait_dirty:
+                    field = self._wait_fields[name]
+                    field.blockSignals(True)
+                    field.setValue(ms)
+                    field.blockSignals(False)
+            self._update_wait_enabled()
 
     # ── Enable toggles (COLOR SENSE / FLIPPER) ───────────────────────────
     def _enable_label(self, device: str) -> str:
@@ -390,13 +469,18 @@ class PlcControlPage(QWidget):
             else:
                 self._write_done.emit(device, on, True, "")
 
-    def _on_write_done(self, device: str, on: bool, ok: bool, error: str) -> None:
+    def _on_write_done(self, device: str, value: object, ok: bool, error: str) -> None:
+        # Wait-time writes: device is a name like "atr", value is ms (int).
+        if device in self._wait_fields:
+            self._on_wait_done(device, int(value), ok, error)
+            return
+        # Enable writes: device is like "LR100", value is bool.
         with self._enable_writer_lock:
             still_pending = any(d == device for d, _ in self._enable_pending)
         if not still_pending:
             self._enable_dirty.discard(device)
         if ok:
-            self._enable_state[device] = on
+            self._enable_state[device] = bool(value)
             return
         self.log_message.emit(
             "ERROR",
@@ -405,13 +489,79 @@ class PlcControlPage(QWidget):
         # Revert to the last state the PLC actually reported.
         self._apply_enable_state(device, self._enable_state.get(device, False))
 
+    # ── Wait times (ATR / NFC / Laser at DM50 / DM51 / DM52) ───────────────
+    def _wait_label(self, name: str) -> str:
+        return name.upper()
+
+    def _apply_wait_state(self, name: str, ms: int) -> None:
+        field = self._wait_fields[name]
+        field.blockSignals(True)
+        field.setValue(ms)
+        field.blockSignals(False)
+
+    def _update_wait_enabled(self) -> None:
+        enabled = self._plc.status == STATUS_CONNECTED and self._waits_known
+        for field in self._wait_fields.values():
+            field.setEnabled(enabled)
+
+    def _on_wait_changed(self, name: str, ms: int) -> None:
+        if self._plc.status != STATUS_CONNECTED or not self._waits_known:
+            self._apply_wait_state(name, self._wait_values.get(name, ms))
+            return
+        self._wait_values[name] = ms
+        self._queue_wait(name, ms)
+
+    def _queue_wait(self, name: str, ms: int) -> None:
+        self._wait_dirty.add(name)
+        with self._wait_writer_lock:
+            self._wait_pending.append((name, ms))
+            if not self._wait_writer_alive:
+                self._wait_writer_alive = True
+                threading.Thread(
+                    target=self._wait_write_loop, daemon=True
+                ).start()
+
+    def _wait_write_loop(self) -> None:
+        """Apply queued wait-time writes in order, one at a time (worker)."""
+        while True:
+            with self._wait_writer_lock:
+                if not self._wait_pending:
+                    self._wait_writer_alive = False
+                    return
+                name, ms = self._wait_pending.pop(0)
+            try:
+                self._plc.write_device(WAIT_DEVICE[name], ms)
+            except Exception as exc:
+                self._write_done.emit(name, ms, False, str(exc))
+            else:
+                self._write_done.emit(name, ms, True, "")
+
+    def _on_wait_done(self, name: str, ms: int, ok: bool, error: str) -> None:
+        with self._wait_writer_lock:
+            still_pending = any(d == name for d, _ in self._wait_pending)
+        if not still_pending:
+            self._wait_dirty.discard(name)
+        if ok:
+            self._wait_values[name] = ms
+            return
+        self.log_message.emit(
+            "ERROR",
+            f"PLC write failed ({self._wait_label(name)} wait): {error}",
+        )
+        # Revert to the last value the PLC actually reported.
+        self._apply_wait_state(name, self._wait_values.get(name, ms))
+
     def _on_plc_status(self, name: str, status: str, detail: str) -> None:
         if status != STATUS_CONNECTED:
             self.reset_stations()
             self._enables_known = False
+            self._waits_known = False
             for device in self._enable_buttons:
                 self._apply_enable_state(device, False)
+            for name in self._wait_fields:
+                self._apply_wait_state(name, WAIT_DEFAULT_MS)
         self._update_enable_enabled()
+        self._update_wait_enabled()
 
     # ── Public API (manual/override state setting) ────────────────────────
     def set_station_state(self, index: int, state: str) -> None:
