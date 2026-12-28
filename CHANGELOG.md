@@ -11,6 +11,23 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.048] - 2026-12-28
+
+### Added
+
+- **Transport mode device activation:** `app/plc_transport.py` defines which
+  devices (ATR/contact, NFC, laser) are active in each working mode:
+  TRANSPORT ONLY (none off), CONTACT ONLY (ATR), NFC ONLY (NFC), LASER ONLY
+  (laser), CONTACT + LASER (ATR + laser), NFC + LASER (NFC + laser). Devices
+  are independent for starting work but dependent on each other's busy bit
+  when two are active in one mode.
+- **Device PLC bit map:** ready (R1500-R1502), busy (R1203/R1205/R1206),
+  good (R1600/R1602/R1604) and bad (R1601/R1603/R1605) result bits for ATR,
+  NFC and laser.
+- **Device wait times:** editable ATR/NFC/laser wait times (1 ms unit, max
+  10 s) in the PLC CONTROL window, stored at DM50.U/DM51.U/DM52.U and polled
+  live from the PLC.
+
 ## [0.9.047] - 2026-12-28
 
 ### Changed
