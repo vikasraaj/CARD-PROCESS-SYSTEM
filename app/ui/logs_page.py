@@ -19,11 +19,14 @@ import datetime
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMessageBox,
+    QPushButton,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -73,7 +76,12 @@ class LogsPage(QWidget):
         root.addLayout(hdr_row)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setHandleWidth(6)
+        splitter.setHandleWidth(8)
+        splitter.setChildrenCollapsible(False)
+        splitter.setStyleSheet(
+            "QSplitter::handle { background: #cbd5e1; border-radius: 2px; }"
+            "QSplitter::handle:hover { background: #64748b; }"
+        )
 
         # Left (1/3): PLC exchange log over laser exchange log.
         left = QWidget()
@@ -86,6 +94,7 @@ class LogsPage(QWidget):
         set_class(plc_title, "PanelTitle")
         plc_hdr.addWidget(plc_title)
         plc_hdr.addStretch(1)
+
         self._plc_clear_btn = button("✕ Clear", "ToolButton")
         self._plc_clear_btn.setFixedHeight(22)
         self._plc_clear_btn.clicked.connect(self._on_plc_clear)
@@ -106,7 +115,7 @@ class LogsPage(QWidget):
         self._plc_log = QTextEdit()
         self._plc_log.setReadOnly(True)
         set_class(self._plc_log, "LogBox")
-        left_layout.addWidget(self._plc_log, stretch=1)
+        left_layout.addWidget(self._wrap_with_copy(self._plc_log, "Copy PLC Exchange Log"), stretch=1)
 
         dev_btn_row = QHBoxLayout()
         dev_btn_row.setSpacing(6)
@@ -117,6 +126,7 @@ class LogsPage(QWidget):
             b.setStyleSheet("padding: 4px 10px; color: #000000; border: 1px solid #1d2939;")
             dev_btn_row.addWidget(b)
         dev_btn_row.addStretch(1)
+
         self._laser_clear_btn = button("✕ Clear", "ToolButton")
         self._laser_clear_btn.setFixedHeight(22)
         self._laser_clear_btn.clicked.connect(self._on_laser_clear)
@@ -125,7 +135,8 @@ class LogsPage(QWidget):
 
         self._logs_saved = True
         self._job_base = "production"
-        self._active_log_view = "LASER"
+        self._manual_row_numbers: list[int] = []
+        self._active_log_view = "CONTACT"
         self._contact_logs: list[str] = []
         self._nfc_logs: list[str] = []
         self._laser_logs: list[str] = []
@@ -133,15 +144,19 @@ class LogsPage(QWidget):
         self._contact_btn.clicked.connect(lambda: self._switch_log_view("CONTACT"))
         self._nfc_btn.clicked.connect(lambda: self._switch_log_view("NFC"))
         self._laser_dev_btn.clicked.connect(lambda: self._switch_log_view("LASER"))
+        self._contact_btn.setStyleSheet(
+            "padding: 4px 10px; background-color: #1d4ed8; color: #ffffff;"
+            " border: 1px solid #1d4ed8; font-weight: bold;"
+        )
 
-        self._laser_title = QLabel("LASER EXCHANGE LOG")
+        self._laser_title = QLabel("CONTACT READER EXCHANGE LOG")
         set_class(self._laser_title, "PanelTitle")
         left_layout.addWidget(self._laser_title)
 
         self._laser_log = QTextEdit()
         self._laser_log.setReadOnly(True)
         set_class(self._laser_log, "LogBox")
-        left_layout.addWidget(self._laser_log, stretch=1)
+        left_layout.addWidget(self._wrap_with_copy(self._laser_log, "Copy Device Exchange Log"), stretch=1)
 
         splitter.addWidget(left)
 
@@ -219,6 +234,26 @@ class LogsPage(QWidget):
             cursor.removeSelectedText()
             cursor.deleteChar()
 
+    def _wrap_with_copy(self, text_edit: QTextEdit, tooltip: str) -> QWidget:
+        """Overlay a small copy icon button in the top-right corner of a log box."""
+        container = QWidget()
+        grid = QGridLayout(container)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.addWidget(text_edit, 0, 0)
+
+        copy_btn = QPushButton("📋", container)
+        copy_btn.setToolTip(tooltip)
+        copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        copy_btn.setFixedSize(34, 34)
+        copy_btn.setStyleSheet(
+            "QPushButton { background: rgba(255,255,255,210); border: 1px solid #cbd5e1;"
+            " border-radius: 4px; font-size: 18px; padding: 0; margin-right: 18px; margin-top: 2px; }"
+            "QPushButton:hover { background: #e2e8f0; border-color: #94a3b8; }"
+        )
+        copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(text_edit.toPlainText()))
+        grid.addWidget(copy_btn, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        return container
+
     def _on_plc_clear(self) -> None:
         if not self._plc_log.toPlainText().strip():
             return
@@ -244,6 +279,19 @@ class LogsPage(QWidget):
 
     def _switch_log_view(self, view: str) -> None:
         self._active_log_view = view
+        btn_map = {
+            "CONTACT": self._contact_btn,
+            "NFC": self._nfc_btn,
+            "LASER": self._laser_dev_btn,
+        }
+        active_style = (
+            "padding: 4px 10px; background-color: #1d4ed8; color: #ffffff;"
+            " border: 1px solid #1d4ed8; font-weight: bold;"
+        )
+        inactive_style = "padding: 4px 10px; color: #000000; border: 1px solid #1d2939;"
+        for key, btn in btn_map.items():
+            btn.setStyleSheet(active_style if key == view else inactive_style)
+
         titles = {
             "CONTACT": "CONTACT READER EXCHANGE LOG",
             "NFC": "NFC READER EXCHANGE LOG",
@@ -289,11 +337,16 @@ class LogsPage(QWidget):
         self._cards_total = max(0, int(total))
         self._update_counter()
 
+    def set_manual_row_numbers(self, numbers: list[int]) -> None:
+        """Set 1-based row numbers from manual card selection for S.No (#) column."""
+        self._manual_row_numbers = [int(n) for n in numbers]
+
     def add_output_row(self, sino, card_sino, chip_no) -> int:
         """Append one produced card row; returns its 1-based row number."""
         row = self._data_table.rowCount()
         self._data_table.insertRow(row)
-        values = (row + 1, sino, card_sino, chip_no)
+        sno = self._manual_row_numbers[row] if row < len(self._manual_row_numbers) else row + 1
+        values = (sno, sino, card_sino, chip_no)
         for column, value in enumerate(values):
             text = "-" if value is None or str(value) == "" else str(value)
             item = QTableWidgetItem(text)
@@ -301,7 +354,7 @@ class LogsPage(QWidget):
             self._data_table.setItem(row, column, item)
         self._data_table.scrollToBottom()
         self._update_counter()
-        return row + 1
+        return sno
 
     def _update_counter(self) -> None:
         self._cards_counter_lbl.setText(

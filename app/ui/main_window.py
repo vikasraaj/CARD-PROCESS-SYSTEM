@@ -376,6 +376,7 @@ class MainWindow(QMainWindow):
         self._plc_control_page.log_message.connect(self._logs.add)
         self._controls_page.log_message.connect(self._logs.add)
         self._controls_page.data_file_changed.connect(self._logs_page.set_job_name)
+        self._controls_page.manual_selection_changed.connect(self._logs_page.set_manual_row_numbers)
         self._testing_page._row.connect(self._on_exchange_row)
 
         self._toolbar.apply_state(self._state.machine_state)
@@ -637,8 +638,8 @@ class MainWindow(QMainWindow):
             flip_cb=lambda: self._flip_arrow_and_dialog(360, 260),
         )
         self._error_dlg = dlg
-        self._sync_error_dialog_pos()
         dlg.show()
+        self._sync_error_dialog_pos()
 
     # ── Toolbar actions ──────────────────────────────────────────────────
     def _on_initialize(self) -> None:

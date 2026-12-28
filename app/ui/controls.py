@@ -63,6 +63,7 @@ class ControlsPage(QWidget):
 
     log_message = pyqtSignal(str, str)
     data_file_changed = pyqtSignal(str)  # level, message
+    manual_selection_changed = pyqtSignal(list)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -377,6 +378,7 @@ class ControlsPage(QWidget):
             # A different job: progress/manual rows belonged to the old file.
             self._last_completed = 0
             self._manual_selection = []
+            self.manual_selection_changed.emit([])
             self._manual_active = False
             self._manual_toggle.blockSignals(True)
             self._manual_toggle.setChecked(False)
@@ -710,6 +712,7 @@ class ControlsPage(QWidget):
         )
         self._manual_selection = selected
         self._sync_manual_ui()
+        self.manual_selection_changed.emit(list(self._manual_selection))
         self.log_message.emit(
             "INFO", f"Manual card selection: {len(selected)} card(s) selected."
         )
@@ -720,6 +723,7 @@ class ControlsPage(QWidget):
                 self, "Manual Selection", "No cards selected yet. Use SELECT ROWS first."
             )
             return
+        self.manual_selection_changed.emit(list(self._manual_selection))
         rows = [
             [str(number)] + _split_row(self._data_lines[number - 1])
             for number in self._manual_selection
