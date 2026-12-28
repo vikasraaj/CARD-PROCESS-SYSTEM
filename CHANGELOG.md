@@ -11,6 +11,15 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.050] - 2026-12-29
+
+### Fixed
+
+- **Production result bit addresses corrected:** production.py was writing
+  good/bad result bits to invented addresses (R1600-R1605). Now uses the
+  existing ``app/plc_results.py`` definitions: ATR GOOD R1507 / BAD R1508,
+  NFC GOOD R1509 / BAD R1510, Laser GOOD R1511 / BAD R1512.
+
 ## [0.9.049] - 2026-12-28
 
 ### Added

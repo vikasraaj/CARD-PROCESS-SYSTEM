@@ -54,16 +54,16 @@ DEVICE_BUSY: dict[str, str] = {
 
 #: Good result bits — PLC turns ON when the device reports GOOD.
 DEVICE_GOOD: dict[str, str] = {
-    "atr":   "R1600",
-    "nfc":   "R1602",
-    "laser": "R1604",
+    "atr":   "R1507",  # ATR RESULT GOOD
+    "nfc":   "R1509",  # ATS RESULT GOOD (NFC)
+    "laser": "R1511",  # LASER RESULT GOOD
 }
 
 #: Bad result bits — PLC turns ON when the device reports BAD.
 DEVICE_BAD: dict[str, str] = {
-    "atr":   "R1601",
-    "nfc":   "R1603",
-    "laser": "R1605",
+    "atr":   "R1508",  # ATR RESULT BAD
+    "nfc":   "R1510",  # ATS RESULT BAD (NFC)
+    "laser": "R1512",  # LASER RESULT BAD
 }
 
 # ── Wait times (1 ms unit, max 10 s = 10000 ms) ────────────────────────────
