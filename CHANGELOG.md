@@ -11,6 +11,17 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.044] - 2026-12-28
+
+### Changed
+
+- **Initialize button now handles the mid-initialization state (R301):**
+  the software polls both R300 (initialized) and R301 (initializing)
+  every 400 ms. R301 ON while R300 OFF → amber "INITIALIZING…" button,
+  disabled until R300 comes ON (green "INITIALIZED") or R301 drops back
+  to red "INITIALIZE" (clickable). Clicking while R301 is ON sends
+  nothing (double-init guard).
+
 ## [0.9.043] - 2026-12-28
 
 ### Changed
