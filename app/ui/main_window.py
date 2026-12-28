@@ -375,6 +375,7 @@ class MainWindow(QMainWindow):
         self._plc_manual_page.log_message.connect(self._logs.add)
         self._plc_control_page.log_message.connect(self._logs.add)
         self._controls_page.log_message.connect(self._logs.add)
+        self._controls_page.data_file_changed.connect(self._logs_page.set_job_name)
         self._testing_page._row.connect(self._on_exchange_row)
 
         self._toolbar.apply_state(self._state.machine_state)
@@ -696,6 +697,11 @@ class MainWindow(QMainWindow):
         self._state.set_machine_state(MACHINE_FINISHED)
 
     def _on_reset(self) -> None:
+        if not self._logs_page.logs_saved:
+            QMessageBox.warning(
+                self, "Save Logs", "Please save all logs before resetting."
+            )
+            return
         self._logs.add("INFO", "RESET requested.")
         self._state.set_machine_state(MACHINE_IDLE)
 
@@ -705,6 +711,11 @@ class MainWindow(QMainWindow):
 
     # ── Lifecycle ─────────────────────────────────────────────────────────
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        import os
+
+        folder = getattr(self._controls_page, "_output_folder", "") or os.path.expanduser("~")
+        base_name = getattr(self._controls_page, "_data_path", "") or "production"
+        self._logs_page.auto_save_all(folder, base_name)
         self._auto_connector.stop()
         self._error_poller.stop()
         self._initialize.stop()

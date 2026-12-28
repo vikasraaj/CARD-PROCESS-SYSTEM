@@ -19,6 +19,7 @@ import datetime
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -56,7 +57,20 @@ class LogsPage(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 8, 12, 8)
         root.setSpacing(8)
-        root.addWidget(SectionLabel("LOGS"))
+        hdr_row = QHBoxLayout()
+        hdr_row.addWidget(SectionLabel("PRODUCTION LOGS"))
+        hdr_row.addStretch(1)
+        for label, slot in (
+            ("💾 Save Logs", self._save_logs),
+            ("💾 Save Output", self._save_output),
+            ("💾 Save Reject", self._save_reject),
+            ("💾 Save All", self._save_all),
+        ):
+            b = button(label, "ToolButton")
+            b.setStyleSheet("padding: 4px 10px; color: #000000; border: 1px solid #1d2939;")
+            b.clicked.connect(slot)
+            hdr_row.addWidget(b)
+        root.addLayout(hdr_row)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setHandleWidth(6)
@@ -94,9 +108,35 @@ class LogsPage(QWidget):
         set_class(self._plc_log, "LogBox")
         left_layout.addWidget(self._plc_log, stretch=1)
 
-        laser_title = QLabel("LASER EXCHANGE LOG")
-        set_class(laser_title, "PanelTitle")
-        left_layout.addWidget(laser_title)
+        dev_btn_row = QHBoxLayout()
+        dev_btn_row.setSpacing(6)
+        self._contact_btn = button("Contact Reader", "ToolButton")
+        self._nfc_btn = button("NFC Reader", "ToolButton")
+        self._laser_dev_btn = button("Laser", "ToolButton")
+        for b in (self._contact_btn, self._nfc_btn, self._laser_dev_btn):
+            b.setStyleSheet("padding: 4px 10px; color: #000000; border: 1px solid #1d2939;")
+            dev_btn_row.addWidget(b)
+        dev_btn_row.addStretch(1)
+        self._laser_clear_btn = button("✕ Clear", "ToolButton")
+        self._laser_clear_btn.setFixedHeight(22)
+        self._laser_clear_btn.clicked.connect(self._on_laser_clear)
+        dev_btn_row.addWidget(self._laser_clear_btn)
+        left_layout.addLayout(dev_btn_row)
+
+        self._logs_saved = True
+        self._job_base = "production"
+        self._active_log_view = "LASER"
+        self._contact_logs: list[str] = []
+        self._nfc_logs: list[str] = []
+        self._laser_logs: list[str] = []
+
+        self._contact_btn.clicked.connect(lambda: self._switch_log_view("CONTACT"))
+        self._nfc_btn.clicked.connect(lambda: self._switch_log_view("NFC"))
+        self._laser_dev_btn.clicked.connect(lambda: self._switch_log_view("LASER"))
+
+        self._laser_title = QLabel("LASER EXCHANGE LOG")
+        set_class(self._laser_title, "PanelTitle")
+        left_layout.addWidget(self._laser_title)
 
         self._laser_log = QTextEdit()
         self._laser_log.setReadOnly(True)
@@ -193,6 +233,43 @@ class LogsPage(QWidget):
             self._plc_log.clear()
 
     # ── Laser exchange log ────────────────────────────────────────────────
+    def _on_laser_clear(self) -> None:
+        if self._active_log_view == "CONTACT":
+            self._contact_logs.clear()
+        elif self._active_log_view == "NFC":
+            self._nfc_logs.clear()
+        else:
+            self._laser_logs.clear()
+        self._laser_log.clear()
+
+    def _switch_log_view(self, view: str) -> None:
+        self._active_log_view = view
+        titles = {
+            "CONTACT": "CONTACT READER EXCHANGE LOG",
+            "NFC": "NFC READER EXCHANGE LOG",
+            "LASER": "LASER EXCHANGE LOG",
+        }
+        self._laser_title.setText(titles.get(view, "LASER EXCHANGE LOG"))
+        logs = {
+            "CONTACT": self._contact_logs,
+            "NFC": self._nfc_logs,
+            "LASER": self._laser_logs,
+        }.get(view, self._laser_logs)
+        self._laser_log.setPlainText("\n".join(logs))
+
+    def add_contact_log(self, text: str, timestamp: str | None = None) -> None:
+        stamp = timestamp or _now()
+        entry = f"[{stamp}] {text}"
+        self._contact_logs.append(entry)
+        if self._active_log_view == "CONTACT":
+            self._laser_log.append(entry)
+
+    def add_nfc_log(self, text: str, timestamp: str | None = None) -> None:
+        stamp = timestamp or _now()
+        entry = f"[{stamp}] {text}"
+        self._nfc_logs.append(entry)
+        if self._active_log_view == "NFC":
+            self._laser_log.append(entry)
     def add_laser_transaction(
         self, direction: str, data: str, timestamp: str | None = None
     ) -> None:
@@ -247,6 +324,120 @@ class LogsPage(QWidget):
         return rows
 
     # ── Reset ─────────────────────────────────────────────────────────────
+    def set_job_name(self, data_path: str) -> None:
+        import os
+
+        self._job_base = (
+            os.path.splitext(os.path.basename(data_path))[0] if data_path else "production"
+        )
+
+    @property
+    def logs_saved(self) -> bool:
+        return self._logs_saved
+
+    def _save_logs(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Logs", f"{self._job_base}_logs.txt", "Text Files (*.txt);;All Files (*)"
+        )
+        if not path:
+            return
+        content = (
+            "=== LIVE OUTPUT DATA ===\n"
+            + "\n".join(",".join(r) for r in self.output_rows)
+            + "\n\n=== PLC EXCHANGE LOG ===\n"
+            + self._plc_log.toPlainText()
+            + "\n\n=== LASER EXCHANGE LOG ===\n"
+            + self._laser_log.toPlainText()
+            + "\n"
+        )
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        self._logs_saved = True
+
+    def _save_output(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Output", f"{self._job_base}_output.csv", "CSV Files (*.csv);;All Files (*)"
+        )
+        if not path:
+            return
+        lines = ["SINO,CARD_SINO,CHIP_NO"]
+        for row in self.output_rows:
+            lines.append(",".join(row))
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        self._logs_saved = True
+
+    def _save_reject(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Reject File", f"{self._job_base}_reject.in", "IN Files (*.in);;All Files (*)"
+        )
+        if not path:
+            return
+        reject_lines = [
+            line
+            for line in (self._plc_log.toPlainText().splitlines() + self._laser_log.toPlainText().splitlines())
+            if "ERR" in line.upper() or "FAIL" in line.upper() or "REJECT" in line.upper()
+        ]
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(reject_lines) + "\n")
+        self._logs_saved = True
+
+    def _save_all(self) -> None:
+        import os
+
+        target_dir = os.path.join(
+            os.path.expanduser("~"), "CardProcessSystem_Output", self._job_base
+        )
+        os.makedirs(target_dir, exist_ok=True)
+        log_path = os.path.join(target_dir, f"{self._job_base}_logs.txt")
+        csv_path = os.path.join(target_dir, f"{self._job_base}_output.csv")
+        rej_path = os.path.join(target_dir, f"{self._job_base}_reject.in")
+
+        with open(log_path, "w", encoding="utf-8") as fh:
+            fh.write(
+                "=== LIVE OUTPUT DATA ===\n"
+                + "\n".join(",".join(r) for r in self.output_rows)
+                + "\n\n=== PLC EXCHANGE LOG ===\n"
+                + self._plc_log.toPlainText()
+                + "\n\n=== LASER EXCHANGE LOG ===\n"
+                + self._laser_log.toPlainText()
+                + "\n"
+            )
+        with open(csv_path, "w", encoding="utf-8") as fh:
+            fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
+        reject_lines = [
+            line
+            for line in (self._plc_log.toPlainText().splitlines() + self._laser_log.toPlainText().splitlines())
+            if "ERR" in line.upper() or "FAIL" in line.upper() or "REJECT" in line.upper()
+        ]
+        with open(rej_path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(reject_lines) + "\n")
+        self._logs_saved = True
+        QMessageBox.information(self, "Save All", f"All files saved to:\n{target_dir}")
+
+    def auto_save_all(self, folder: str, base_name: str) -> None:
+        """Auto-save live output and logs on close/crash."""
+        if not (self._plc_log.toPlainText().strip() or self._laser_log.toPlainText().strip() or self.output_rows):
+            return
+        import os
+
+        safe_base = os.path.splitext(os.path.basename(base_name))[0] if base_name else "production"
+        target_dir = os.path.join(folder, safe_base)
+        os.makedirs(target_dir, exist_ok=True)
+        log_path = os.path.join(target_dir, f"{safe_base}_logs.txt")
+        csv_path = os.path.join(target_dir, f"{safe_base}_output.csv")
+        with open(log_path, "w", encoding="utf-8") as fh:
+            fh.write(
+                "=== PLC EXCHANGE LOG ===\n"
+                + self._plc_log.toPlainText()
+                + "\n\n=== LASER EXCHANGE LOG ===\n"
+                + self._laser_log.toPlainText()
+                + "\n"
+            )
+        with open(csv_path, "w", encoding="utf-8") as fh:
+            fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
+        self._logs_saved = True
+
     def clear_all(self) -> None:
         """Clear both exchange logs and the output table (counter total kept)."""
         self._plc_log.clear()

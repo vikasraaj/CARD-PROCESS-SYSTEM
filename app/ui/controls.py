@@ -61,7 +61,8 @@ def _read_lines(path: str) -> list[str]:
 class ControlsPage(QWidget):
     """File/job settings copied from the Card Perso CONTROL window."""
 
-    log_message = pyqtSignal(str, str)  # level, message
+    log_message = pyqtSignal(str, str)
+    data_file_changed = pyqtSignal(str)  # level, message
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -163,7 +164,7 @@ class ControlsPage(QWidget):
 
         # Data file row.
         self._data_btn = self._action_button(
-            "LOAD DATA FILE", self._load_data, width=210
+            "LOAD DATA FILE", self._load_data, width=210, enabled=False
         )
         self._data_field = self._field("No file loaded")
         self._data_preview_btn = self._action_button(
@@ -206,7 +207,7 @@ class ControlsPage(QWidget):
 
         # Laser columns row.
         self._laser_btn = self._action_button(
-            "LASER COLUMNS", self._set_laser_columns, width=210, enabled=False
+            "LASER COLUMNS", self._set_laser_columns, width=210, enabled=True
         )
         self._laser_field = self._field(
             f"Laser will demand {self._laser_columns} columns per card"
@@ -309,7 +310,19 @@ class ControlsPage(QWidget):
         )
         if not path:
             return
+        try:
+            lines = [line for line in _read_lines(path) if line.strip()]
+        except OSError as exc:
+            self.log_message.emit("ERROR", f"Cannot read format file: {exc}")
+            QMessageBox.warning(self, "Load Format File", f"Cannot read format file:\n{exc}")
+            return
+        if len(lines) != 1:
+            msg = f"Format file must contain exactly 1 line (found {len(lines)})."
+            self.log_message.emit("ERROR", msg)
+            QMessageBox.warning(self, "Invalid Format File", msg)
+            return
         self._format_path = path
+        self._data_btn.setEnabled(True)
         self._format_field.setText(os.path.basename(path))
         self._format_field.setToolTip(path)
         self._format_preview_btn.setEnabled(True)
@@ -353,8 +366,9 @@ class ControlsPage(QWidget):
             else False
         )
         self._data_path = path
+        self.data_file_changed.emit(path)
         self._data_lines = lines
-        self._data_field.setText(os.path.basename(path))
+        self._data_field.setText(f"{os.path.basename(path)} ({len(lines)} rows)")
         self._data_field.setToolTip(path)
         self._data_preview_btn.setEnabled(True)
         self._laser_btn.setEnabled(True)
@@ -401,18 +415,14 @@ class ControlsPage(QWidget):
 
     def _set_laser_columns(self) -> None:
         available = self._available_columns()
-        if not self._data_path:
-            QMessageBox.warning(
-                self, "No Job File", "Load a job file first to see available columns."
-            )
-            return
+        max_cols = 3
         value, ok = QInputDialog.getInt(
             self,
             "Laser Columns",
-            f"Laser columns demanded per card\nAvailable in data file: {available}",
-            self._laser_columns,
+            "Laser columns demanded per card (1 - {max_cols}):".format(max_cols=max_cols),
+            max(1, min(self._laser_columns, max_cols)),
             1,
-            max(available, 1),
+            max_cols,
             1,
         )
         if not ok:
@@ -610,33 +620,93 @@ class ControlsPage(QWidget):
             return
         dlg = QDialog(self)
         dlg.setWindowTitle("Select Rows")
-        dlg.resize(560, 420)
+        dlg.resize(680, 460)
         lay = QVBoxLayout(dlg)
         lay.addWidget(QLabel("Tick the cards to run, in file order:"))
-        listing = QListWidget()
+
+        fmt_cols: list[str] = []
+        if self._format_path:
+            try:
+                fmt_lines = [l for l in _read_lines(self._format_path) if l.strip()]
+                if fmt_lines:
+                    fmt_cols = _split_row(fmt_lines[0])
+            except OSError:
+                pass
+        if not fmt_cols and self._data_lines:
+            fmt_cols = [f"Col {i + 1}" for i in range(len(_split_row(self._data_lines[0])))]
+
+        headers = ["Select"] + fmt_cols
+        table = QTableWidget(len(self._data_lines), len(headers))
+        set_class(table, "DataTable")
+        table.setHorizontalHeaderLabels(headers)
         for index, line in enumerate(self._data_lines):
-            item = QListWidgetItem(f"{index + 1}:  {line[:120]}")
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(
+            chk_item = QTableWidgetItem()
+            chk_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            chk_item.setCheckState(
                 Qt.CheckState.Checked
                 if (index + 1) in self._manual_selection
                 else Qt.CheckState.Unchecked
             )
-            item.setData(Qt.ItemDataRole.UserRole, index + 1)
-            listing.addItem(item)
-        lay.addWidget(listing)
+            chk_item.setData(Qt.ItemDataRole.UserRole, index + 1)
+            table.setItem(index, 0, chk_item)
+            for c, val in enumerate(_split_row(line)[: len(fmt_cols)]):
+                table.setItem(index, c + 1, QTableWidgetItem(val))
+        lay.addWidget(table)
+
+        range_row = QHBoxLayout()
+        range_row.addWidget(QLabel("Start:"))
+        start_spin = QSpinBox()
+        start_spin.setRange(1, max(1, table.rowCount()))
+        start_spin.setValue(1)
+        range_row.addWidget(start_spin)
+
+        range_row.addWidget(QLabel("End:"))
+        end_spin = QSpinBox()
+        end_spin.setRange(1, max(1, table.rowCount()))
+        end_spin.setValue(max(1, table.rowCount()))
+        range_row.addWidget(end_spin)
+
+        manual_sel_btn = QPushButton("Manual Select")
+        def _select_range() -> None:
+            s = min(start_spin.value(), end_spin.value())
+            e = max(start_spin.value(), end_spin.value())
+            for r in range(table.rowCount()):
+                row_num = r + 1
+                table.item(r, 0).setCheckState(
+                    Qt.CheckState.Checked if s <= row_num <= e else Qt.CheckState.Unchecked
+                )
+        manual_sel_btn.clicked.connect(_select_range)
+        range_row.addWidget(manual_sel_btn)
+        range_row.addStretch(1)
+        lay.addLayout(range_row)
+
+        btn_row = QHBoxLayout()
+        sel_all_btn = QPushButton("Select All")
+        sel_all_btn.clicked.connect(
+            lambda: [table.item(r, 0).setCheckState(Qt.CheckState.Checked) for r in range(table.rowCount())]
+        )
+        btn_row.addWidget(sel_all_btn)
+
+        unsel_all_btn = QPushButton("UnSelect All")
+        unsel_all_btn.clicked.connect(
+            lambda: [table.item(r, 0).setCheckState(Qt.CheckState.Unchecked) for r in range(table.rowCount())]
+        )
+        btn_row.addWidget(unsel_all_btn)
+        btn_row.addStretch(1)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(dlg.accept)
         buttons.rejected.connect(dlg.reject)
-        lay.addWidget(buttons)
+        btn_row.addWidget(buttons)
+        lay.addLayout(btn_row)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         selected = sorted(
-            listing.item(i).data(Qt.ItemDataRole.UserRole)
-            for i in range(listing.count())
-            if listing.item(i).checkState() == Qt.CheckState.Checked
+            table.item(r, 0).data(Qt.ItemDataRole.UserRole)
+            for r in range(table.rowCount())
+            if table.item(r, 0).checkState() == Qt.CheckState.Checked
         )
         self._manual_selection = selected
         self._sync_manual_ui()
@@ -650,19 +720,28 @@ class ControlsPage(QWidget):
                 self, "Manual Selection", "No cards selected yet. Use SELECT ROWS first."
             )
             return
-        lines = []
-        for position, number in enumerate(self._manual_selection, start=1):
-            content = self._data_lines[number - 1] if 1 <= number <= len(self._data_lines) else "(no such row)"
-            lines.append(f"{position}.  #{number}: {content}")
-        self._show_text_preview(
-            "Manual Selection Preview", "\n".join(lines)
-        )
+        rows = [
+            [str(number)] + _split_row(self._data_lines[number - 1])
+            for number in self._manual_selection
+            if 1 <= number <= len(self._data_lines)
+        ]
+        columns: list[str] = []
+        if self._format_path:
+            try:
+                fmt_lines = [l for l in _read_lines(self._format_path) if l.strip()]
+                if fmt_lines:
+                    columns = _split_row(fmt_lines[0])
+            except OSError:
+                pass
+        if not columns and rows:
+            columns = [f"Col {i + 1}" for i in range(max(0, len(rows[0]) - 1))]
+        self._show_table_preview("Manual Selection Preview", ["Selected Row #"] + columns, rows)
 
     # ── Last card completed ───────────────────────────────────────────────
     def _start_line_text(self, line: int) -> str:
         if line <= 0:
             return "Last card: 0  (PLC will start from card #1)"
-        total = len(self._data_lines)
+        total = len(self._manual_selection) if self._manual_selection else len(self._data_lines)
         if total > 0 and line >= total:
             return f"Last card completed: #{line}  (all {total} cards done)"
         return f"Last card completed: #{line}  (PLC starts from #{line + 1})"
@@ -673,7 +752,7 @@ class ControlsPage(QWidget):
         self._start_line_field.setText(self._start_line_text(self._last_completed))
 
     def _set_start_line(self) -> None:
-        total = len(self._data_lines)
+        total = len(self._manual_selection) if self._manual_selection else len(self._data_lines)
         if total <= 0:
             QMessageBox.warning(
                 self, "No Job File", "Load a job file first to choose a start card."
@@ -685,9 +764,9 @@ class ControlsPage(QWidget):
             f"Enter the last card number that was successfully completed.\n\n"
             f"  0 = No card done yet - PLC will start from card #1\n"
             f"  N = Card #N was last done - PLC will start from card #(N+1)\n\n"
-            f"Job file has {total} cards.  Range: 0 - {total}.",
-            min(max(0, self._last_completed), total),
-            0,
+            f"Job file has {total} cards.  Range: 1 - {total}.",
+            min(max(1, self._last_completed), total),
+            1,
             total,
             1,
         )
@@ -730,7 +809,7 @@ class ControlsPage(QWidget):
     def _preview_data(self) -> None:
         if not self._data_path:
             return
-        rows = [_split_row(line) for line in self._data_lines[:200]]
+        rows = [_split_row(line) for line in self._data_lines]
         columns: list[str] = []
         if self._format_path:
             try:
@@ -744,7 +823,7 @@ class ControlsPage(QWidget):
         self._show_table_preview(
             f"Job Preview - {os.path.basename(self._data_path)}",
             columns,
-            rows[1:] if len(rows) > 1 else [],
+            rows,
         )
 
     def _preview_script(self) -> None:
@@ -770,10 +849,16 @@ class ControlsPage(QWidget):
         set_class(text, "DeviceInput")
         text.setPlainText(content)
         lay.addWidget(text)
+        bottom = QHBoxLayout()
+        total_lbl = QLabel(f"Total Rows: {len(content.splitlines())}")
+        total_lbl.setStyleSheet("color: #d92d20; font-size: 12px; font-weight: bold;")
+        bottom.addWidget(total_lbl)
+        bottom.addStretch(1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(dlg.reject)
         buttons.accepted.connect(dlg.accept)
-        lay.addWidget(buttons)
+        bottom.addWidget(buttons)
+        lay.addLayout(bottom)
         dlg.exec()
 
     def _show_table_preview(self, title: str, columns: list[str], rows: list[list[str]]) -> None:
@@ -788,8 +873,14 @@ class ControlsPage(QWidget):
             for c, value in enumerate(row[: table.columnCount()]):
                 table.setItem(r, c, QTableWidgetItem(value))
         lay.addWidget(table)
+        bottom = QHBoxLayout()
+        total_lbl = QLabel(f"Total Rows: {len(rows)}")
+        total_lbl.setStyleSheet("color: #d92d20; font-size: 12px; font-weight: bold;")
+        bottom.addWidget(total_lbl)
+        bottom.addStretch(1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(dlg.reject)
         buttons.accepted.connect(dlg.accept)
-        lay.addWidget(buttons)
+        bottom.addWidget(buttons)
+        lay.addLayout(bottom)
         dlg.exec()

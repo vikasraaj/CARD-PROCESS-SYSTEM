@@ -801,7 +801,7 @@ class TestingPage(QWidget):
 
     def _test_nfc_beep(self) -> None:
         nfc = self._devices["NFC READER"]
-        ok = nfc.buzzer()
+        ok = nfc.beep()
         if ok:
             self._row.emit(self._now(), "NFC READER", "BUZZER", "Beep OK", "OK")
         else:
