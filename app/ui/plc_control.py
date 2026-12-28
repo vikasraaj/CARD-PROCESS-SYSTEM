@@ -44,6 +44,7 @@ from PyQt6.QtWidgets import (
 from ..devices import STATUS_CONNECTED, PlcController
 from ..plc_transport import (
     WAIT_DEVICE,
+    WAIT_DEFAULT_MS,
     WAIT_MAX_MS,
     WAIT_MIN_MS,
     active_devices,
