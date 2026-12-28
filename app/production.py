@@ -45,21 +45,21 @@ import time
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
-from ..devices import (
+from .devices import (
     STATUS_CONNECTED,
     ContactReader,
     LaserController,
     NfcReader,
     PlcController,
 )
-from ..plc_transport import (
+from .plc_transport import (
     DEVICE_BAD,
     DEVICE_BUSY,
     DEVICE_GOOD,
     DEVICE_READY,
     active_devices,
 )
-from ..state import MACHINE_RUNNING, AppState
+from .state import MACHINE_RUNNING, AppState
 
 #: Production poll interval (milliseconds): 5 ms as specified.
 POLL_INTERVAL_MS = 5
