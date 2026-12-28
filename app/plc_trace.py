@@ -1,28 +1,23 @@
 """Card traceability on the transport belt.
 
-Card numbers enter at the feeder (1, 2, 3 ...) and shift forward one
-station on every belt step.  Each card number travels through all stations
-and is never rejected -- only its good/bad result bit per device is set.
+Card numbers enter at the feeder (R1000 rising edge = new card at
+INFEEDER) as 1, 2, 3 … and shift forward one station on every belt step
+(80 mm per step, read from DM10.DF double float).  Card numbers are
+never rejected or skipped — every card keeps its number through all
+stations.  Only each device's good/bad result bit is set per card
+number, so a card can be GOOD at ATR and BAD at Laser.
 
 PLC devices used:
-
-* ``FEEDER_CARD_PRESENT`` (R30000 / IN1): rising edge = a new card arrives
-  at the feeder.  The software assigns the next card number to position 1.
-* ``CARD_COUNTER`` (DM40.U): running card-number counter.
-* ``CARD_NUMBER_POSITION_BASE`` (DM41.U ...): card number at each station
-  position (position 1 = DM41, position 2 = DM42, ...).  Written to the PLC
-  so the PLC program can also read the card number at each station.
-* ``BELT_POSITION_DEVICE`` (DM10.L): actual transport position.  Any change
-  is treated as a belt step; all card numbers shift forward one station.
+* ``R1000`` — feeder card-present sensor (rising edge = new card)
+* ``DM10.DF`` — belt position (64-bit double float, 80 mm per step)
 
 GLOBAL RULES
 ------------
-- Card numbers are never rejected or skipped.  Every card that enters at the
-  feeder gets a number and travels through every station.
-- Good/bad bits are set per (device, card_number).  A card can be GOOD at
-  ATR and BAD at Laser, for example.
-- In two-device modes (CONTACT + LASER, NFC + LASER) the same card number
-  is seen by both devices at their respective stations.
+- For modes other than TRANSPORT ONLY MODE: run only the subsystem(s)
+  applicable to the active operating mode.
+- Poll readiness bits every 5 ms while the machine is in RUNNING state.
+- Result bits are mutually exclusive: on completion, set either *_good or
+  *_bad (never both). On failure, set *_bad only.
 """
 
 from __future__ import annotations
@@ -35,16 +30,15 @@ from .devices import STATUS_CONNECTED, PlcController
 from .state import MACHINE_RUNNING, AppState
 
 #: Feeder card-present sensor bit (rising edge = new card at feeder).
-FEEDER_CARD_PRESENT = "R30000"
-#: Card counter device (unsigned integer).
-CARD_COUNTER = "DM40.U"
-#: First card-number position device; position N is at DM(40 + N).U.
-CARD_NUMBER_POSITION_BASE = 41
-#: Belt position device (double, DM10-DM13).
-BELT_POSITION_DEVICE = "DM10.L"
+FEEDER_CARD_PRESENT = "R1000"
+#: Belt position device (64-bit double float, DM10-DM13, low word first).
+BELT_POSITION_DEVICE = "DM10.DF"
 
 #: Poll interval for traceability (milliseconds).
 POLL_INTERVAL_MS = 5
+
+#: Belt step size in millimetres — one step moves cards one station.
+STATION_STEP_MM = 80.0
 
 #: Number of station positions tracked (infeeder 01 through outfeeder 10).
 STATION_POSITION_COUNT = 10
@@ -56,15 +50,24 @@ STATION_LASER = 8    # LASER CONTROLLER
 
 
 class CardTraceability(QObject):
-    """Tracks card numbers on the transport belt and records per-device
-    good/bad results for each card number."""
+    """Tracks card numbers on the transport belt.
+
+    Card numbers enter at the feeder (1, 2, 3 …) and shift forward one
+    station on every belt step.  Each card number travels through all
+    stations and is never rejected — only its per-device good/bad result
+    bit is set.
+
+    Provides :meth:`card_number_at` so the production engine can look up
+    which card number is at each device's station when that device
+    becomes ready.
+    """
 
     card_entered = pyqtSignal(int)       # card number entered at feeder
     card_shifted = pyqtSignal(int, int)  # new_position, card_number
     card_result = pyqtSignal(str, int, bool)  # device, card_number, good/bad
     failed = pyqtSignal(str)             # human-readable error message
 
-    _poll_done = pyqtSignal(object)  # (position: float, feeder_present: bool) | error text
+    _poll_done = pyqtSignal(object)  # (position_df: float, feeder: bool) | error text
 
     def __init__(
         self,
@@ -76,15 +79,18 @@ class CardTraceability(QObject):
         self._plc = plc
         self._state = state
         self._poll_busy = False
-        self._last_position: float | None = None
-        self._last_feeder_present = False
-        #: position (1-based) -> card number
+        #: position (1-based station) -> card number
         self._card_numbers: dict[int, int] = {}
         #: running card number; increments on every new card at feeder
         self._next_card_number = 0
-        #: (device, card_number) -> good/bad; processed pairs are skipped
-        self._results: dict[tuple[str, int], bool] = {}
+        #: last belt position read from DM10.DF (for step detection)
+        self._last_position_df: float | None = None
+        #: last feeder sensor state (rising-edge detection)
+        self._last_feeder_present = False
+        #: (device, card_number) pairs already recorded
         self._processed: set[tuple[str, int]] = set()
+        #: (device, card_number) -> good/bad result
+        self._results: dict[tuple[str, int], bool] = {}
 
         self._poll_done.connect(self._on_poll_done)
         plc.status_changed.connect(self._on_plc_status)
@@ -100,11 +106,13 @@ class CardTraceability(QObject):
 
     # ── Query ────────────────────────────────────────────────────────────
     def card_number_at(self, position: int) -> int | None:
-        """Return the card number at *position* (1-based), or ``None``."""
+        """Return the card number at *position* (1-based station), or
+        ``None`` if no card is at that station."""
         return self._card_numbers.get(position)
 
     def position_of(self, card_number: int) -> int | None:
-        """Return the belt position of *card_number*, or ``None``."""
+        """Return the belt station position of *card_number*, or
+        ``None`` if the card is not on the belt."""
         for pos, num in self._card_numbers.items():
             if num == card_number:
                 return pos
@@ -146,17 +154,23 @@ class CardTraceability(QObject):
         if isinstance(payload, str):
             self.failed.emit(f"Traceability poll failed: {payload}")
             return
-        position, feeder_present = payload
+        position_df, feeder_present = payload
 
-        # Belt step detected (position changed) -> shift all card numbers.
-        if self._last_position is not None and position != self._last_position:
-            self._shift_cards()
-        self._last_position = position
-
-        # Feeder card present rising edge -> new card number at position 1.
+        # Feeder card present rising edge -> new card at position 1.
         if feeder_present and not self._last_feeder_present:
             self._enter_new_card()
         self._last_feeder_present = feeder_present
+
+        # Belt step detected via DM10.DF position change (80 mm per step).
+        if self._last_position_df is not None:
+            delta = position_df - self._last_position_df
+            if abs(delta) >= STATION_STEP_MM:
+                steps = int(round(delta / STATION_STEP_MM))
+                if steps > 0:
+                    self._shift_cards_forward(steps)
+                elif steps < 0:
+                    self._shift_cards_backward(-steps)
+        self._last_position_df = position_df
 
     # ── Card lifecycle ───────────────────────────────────────────────────
     def _enter_new_card(self) -> None:
@@ -164,25 +178,39 @@ class CardTraceability(QObject):
         self._next_card_number += 1
         number = self._next_card_number
         self._card_numbers[1] = number
-        self._write_card_number(1, number)
         self.card_entered.emit(number)
 
-    def _shift_cards(self) -> None:
-        """Shift all card numbers forward one station on a belt step.
+    def _shift_cards_forward(self, steps: int) -> None:
+        """Shift all card numbers forward *steps* stations on belt advance.
 
-        Cards at position 10 fall off (outfeeder).  Cards at positions
-        1-9 move forward one station.
+        Cards at or past position 10 fall off (outfeeder).  Cards at
+        positions 1-(10-steps) move forward *steps* stations.
         """
-        # Card at outfeeder position 10 leaves the belt.
-        if 10 in self._card_numbers:
-            del self._card_numbers[10]
-        # Shift positions 9 -> 10, 8 -> 9, ..., 1 -> 2.
-        for pos in range(9, 0, -1):
-            if pos in self._card_numbers:
-                number = self._card_numbers.pop(pos)
-                self._card_numbers[pos + 1] = number
-                self._write_card_number(pos + 1, number)
-                self.card_shifted.emit(pos + 1, number)
+        # Cards at positions >= 10 fall off the outfeeder.
+        for pos in list(self._card_numbers.keys()):
+            if pos >= STATION_POSITION_COUNT:
+                del self._card_numbers[pos]
+
+        # Shift remaining cards forward.
+        new_numbers: dict[int, int] = {}
+        for pos in sorted(self._card_numbers.keys()):
+            new_pos = pos + steps
+            if new_pos < STATION_POSITION_COUNT:
+                new_numbers[new_pos] = self._card_numbers[pos]
+                self.card_shifted.emit(new_pos, self._card_numbers[pos])
+            # Cards that would land at or past position 10 fall off.
+        self._card_numbers = new_numbers
+
+    def _shift_cards_backward(self, steps: int) -> None:
+        """Shift all card numbers backward *steps* stations (belt reversed)."""
+        new_numbers: dict[int, int] = {}
+        for pos in sorted(self._card_numbers.keys()):
+            new_pos = pos - steps
+            if new_pos >= 1:
+                new_numbers[new_pos] = self._card_numbers[pos]
+                self.card_shifted.emit(new_pos, self._card_numbers[pos])
+            # Cards shifted before position 1 fall off the infeeder.
+        self._card_numbers = new_numbers
 
     def _device_position(self, device: str) -> int:
         """Return the belt station position for *device*."""
@@ -219,21 +247,10 @@ class CardTraceability(QObject):
                 k for k in self._processed if k[0] != device
             }
 
-    # ── PLC writes ───────────────────────────────────────────────────────
-    def _write_card_number(self, position: int, number: int) -> None:
-        """Write *number* to the PLC DM register for *position*."""
-        device = f"DM{CARD_NUMBER_POSITION_BASE + position - 1}.U"
-        try:
-            self._plc.write_device(device, number)
-        except Exception as exc:
-            self.failed.emit(
-                f"Card number write failed (position {position}): {exc}"
-            )
-
     # ── Machine state / PLC status ───────────────────────────────────────
     def _on_plc_status(self, name: str, status: str, detail: str) -> None:
         if status != STATUS_CONNECTED:
-            self._last_position = None
+            self._last_position_df = None
             self._last_feeder_present = False
             self._card_numbers.clear()
             self._next_card_number = 0

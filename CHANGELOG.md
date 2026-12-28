@@ -11,6 +11,17 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.052] - 2026-12-29
+
+### Changed
+
+- **Card traceability corrected per PLC bit map:** feeder card-present
+  sensor is ``R1000`` (not R30000/IN1); removed DM41.U card-number
+  registers entirely; belt position now read from ``DM10.DF`` double
+  float (80 mm per step).  Card numbers shift forward one station per
+  belt step; cards are never rejected — only per-device good/bad results
+  are recorded against each card number.
+
 ## [0.9.051] - 2026-12-29
 
 ### Added

@@ -2,7 +2,8 @@
 runs active subsystems, and sets mutually-exclusive good/bad result bits.
 
 Each subsystem result is recorded against the card number currently at the
-device's station position, so every card is traceable from feeder to outfeeder.
+device's station position, so every card is traceable from feeder to
+outfeeder.
 
 GLOBAL RULES
 ------------
