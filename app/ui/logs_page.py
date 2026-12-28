@@ -94,6 +94,12 @@ class LogsPage(QWidget):
         set_class(plc_title, "PanelTitle")
         plc_hdr.addWidget(plc_title)
         plc_hdr.addStretch(1)
+        plc_copy_btn = button("📋", "ToolButton")
+        plc_copy_btn.setFixedSize(34, 24)
+        plc_copy_btn.setStyleSheet("padding: 0px; font-size: 13px;")
+        plc_copy_btn.setToolTip("Copy PLC Exchange Log")
+        plc_copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self._plc_log.toPlainText()))
+        plc_hdr.addWidget(plc_copy_btn)
 
         self._plc_clear_btn = button("✕ Clear", "ToolButton")
         self._plc_clear_btn.setFixedHeight(22)
@@ -115,7 +121,7 @@ class LogsPage(QWidget):
         self._plc_log = QTextEdit()
         self._plc_log.setReadOnly(True)
         set_class(self._plc_log, "LogBox")
-        left_layout.addWidget(self._wrap_with_copy(self._plc_log, "Copy PLC Exchange Log"), stretch=1)
+        left_layout.addWidget(self._plc_log, stretch=1)
 
         dev_btn_row = QHBoxLayout()
         dev_btn_row.setSpacing(6)
@@ -126,6 +132,12 @@ class LogsPage(QWidget):
             b.setStyleSheet("padding: 4px 10px; color: #000000; border: 1px solid #1d2939;")
             dev_btn_row.addWidget(b)
         dev_btn_row.addStretch(1)
+        dev_copy_btn = button("📋", "ToolButton")
+        dev_copy_btn.setFixedSize(34, 24)
+        dev_copy_btn.setStyleSheet("padding: 0px; font-size: 13px;")
+        dev_copy_btn.setToolTip("Copy Device Exchange Log")
+        dev_copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self._laser_log.toPlainText()))
+        dev_btn_row.addWidget(dev_copy_btn)
 
         self._laser_clear_btn = button("✕ Clear", "ToolButton")
         self._laser_clear_btn.setFixedHeight(22)
@@ -156,7 +168,7 @@ class LogsPage(QWidget):
         self._laser_log = QTextEdit()
         self._laser_log.setReadOnly(True)
         set_class(self._laser_log, "LogBox")
-        left_layout.addWidget(self._wrap_with_copy(self._laser_log, "Copy Device Exchange Log"), stretch=1)
+        left_layout.addWidget(self._laser_log, stretch=1)
 
         splitter.addWidget(left)
 
