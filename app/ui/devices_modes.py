@@ -85,20 +85,24 @@ def _input(
 
 
 class DeviceErrorDialog(QDialog):
-    """Popup dialog showing recorded PLC, Contact Reader, and NFC Reader errors."""
+    """Popup dialog showing only PLC errors (R2000-R2015, R2100-R2115).
+
+    Errors are split into two sections with timestamps:
+      * ACTIVE  (RED)   — bit still ON, needs attention
+      * RESOLVED (GREEN) — bit went OFF, cleared
+    Errors stay visible until the PLC bit clears.
+    """
 
     def __init__(
         self,
-        plc_errors: list[str],
-        contact_errors: list[str] | None = None,
-        nfc_errors: list[str] | None = None,
+        plc_errors: dict[str, tuple[str, str]],  # name -> ("active"|"resolved", "HH:MM:SS")
         parent: QWidget | None = None,
         flip_cb: Callable[[], tuple[int, int]] | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("PLC Error")
-        self.resize(360, 260)
-        self._plc_errors = list(plc_errors)
+        self.resize(420, 300)
+        self._plc_errors = dict(plc_errors)
         self._on_right = False
         self._flip_cb = flip_cb
 
@@ -110,17 +114,22 @@ class DeviceErrorDialog(QDialog):
         header.setStyleSheet("color: #d92d20; font-size: 13px; font-weight: bold;")
         layout.addWidget(header)
 
+        hint = QLabel(
+            "Red = error active (bit ON)   ·   Green = resolved (bit OFF)"
+        )
+        set_class(hint, "Hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
         box_style = (
-            "font-family: Consolas; font-size: 12px; color: #475467;"
+            "font-family: Consolas; font-size: 12px;"
             "background: #f2f4f7; border: 1px solid #d0d5dd; border-radius: 4px; padding: 6px;"
         )
 
         self._text = QTextEdit()
         self._text.setReadOnly(True)
         self._text.setStyleSheet(box_style)
-        self._text.setPlainText(
-            "\n".join(self._plc_errors) if self._plc_errors else "No PLC errors recorded."
-        )
+        self._refresh_text()
         layout.addWidget(self._text, 1)
 
         btn_row = QHBoxLayout()
@@ -157,6 +166,51 @@ class DeviceErrorDialog(QDialog):
             else:
                 x = geo.left() + 28
             self.move(x, self.y())
+
+    def _refresh_text(self) -> None:
+        """Rebuild the error list with two sections: ACTIVE (red) then RESOLVED (green)."""
+        active = [
+            (name, ts) for name, (status, ts) in self._plc_errors.items()
+            if status == "active"
+        ]
+        resolved = [
+            (name, ts) for name, (status, ts) in self._plc_errors.items()
+            if status == "resolved"
+        ]
+
+        lines: list[str] = []
+
+        # ── ACTIVE ERRORS (red) ──────────────────────────────────────
+        lines.append('<span style="color:#b53a2f;"><b>● ACTIVE ERRORS</b></span>')
+        if active:
+            for name, ts in sorted(active):
+                lines.append(
+                    f'<span style="color:#475467;">[{ts}]</span>  '
+                    f'<span style="color:#b53a2f;"><b>ACTIVE</b></span>  '
+                    f'<span style="color:#1d2b3a;">{name}</span>'
+                )
+        else:
+            lines.append('<span style="color:#475467;">  (none)</span>')
+        lines.append("")
+
+        # ── RESOLVED ERRORS (green) ──────────────────────────────────
+        lines.append('<span style="color:#157a3c;"><b>● RESOLVED ERRORS</b></span>')
+        if resolved:
+            for name, ts in sorted(resolved):
+                lines.append(
+                    f'<span style="color:#475467;">[{ts}]</span>  '
+                    f'<span style="color:#157a3c;"><b>RESOLVED</b></span>  '
+                    f'<span style="color:#1d2b3a;">{name}</span>'
+                )
+        else:
+            lines.append('<span style="color:#475467;">  (none)</span>')
+
+        self._text.setHtml("<br>".join(lines))
+
+    def update_errors(self, plc_errors: dict[str, tuple[str, str]]) -> None:
+        """Replace the error dict and refresh the display (live update)."""
+        self._plc_errors = dict(plc_errors)
+        self._refresh_text()
 
     def _save(self) -> None:
         path, _ = QFileDialog.getSaveFileName(

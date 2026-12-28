@@ -11,6 +11,64 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.047] - 2026-12-28
+
+### Changed
+
+- **START/PAUSE reworked per new PLC handshake:**
+  - START pulses ``B03`` ON for 500 ms; clickable when initialized and not
+    running normally (R400 ON with B01 OFF). When paused (R400 ON with
+    B01 ON), START resumes the machine.
+  - PAUSE pulses ``B04`` ON for 500 ms; clickable only while running
+    (R400 ON). Yellow when B01 is ON (paused), light blue when B01 is
+    OFF. When B01 is ON, PAUSE is enabled but sends nothing.
+  - B01 (pause flag) is now polled every 400 ms alongside R400.
+
+## [0.9.046] - 2026-12-28
+
+### Changed
+
+- **PLC ERROR window auto-pops** when a new PLC error becomes active (no manual click needed).
+- **PLC ERROR window shows two sections** with timestamps: ACTIVE (red, bit ON) and RESOLVED (green, bit OFF), listed separately.
+- **Sliding arrow button color:** green when no active errors, red when any error is active.
+- Error window opens positioned next to the sliding arrow button and follows it when dragged.
+
+## [0.9.045] - 2026-12-28
+
+### Changed
+
+- **PLC ERROR window shows only PLC error bits** (R2000-R2015, R2100-R2115):
+  contact reader, NFC reader and other device errors no longer appear in
+  the PLC ERROR popup — they stay in the general LOGS page only.
+- **Error color coding:** active errors (bit ON) are shown in **RED**;
+  resolved errors (bit OFF) are shown in **GREEN**. Each error lists its
+  timestamp and stays visible until the PLC bit clears.
+- **Live updates:** opening the PLC ERROR window while errors are active
+  shows them immediately; error state changes (active → resolved) update
+  the dialog in real time while it stays open.
+
+## [0.9.044] - 2026-12-28
+
+### Changed
+
+- **Initialize button now handles the mid-initialization state (R301):**
+  the software polls both R300 (initialized) and R301 (initializing)
+  every 400 ms. R301 ON while R300 OFF → amber "INITIALIZING…" button,
+  disabled until R300 comes ON (green "INITIALIZED") or R301 drops back
+  to red "INITIALIZE" (clickable). Clicking while R301 is ON sends
+  nothing (double-init guard).
+
+## [0.9.043] - 2026-12-28
+
+### Changed
+
+- **Initialize button now driven by PLC bit R300:** the software polls R300
+  every 400 ms while connected. R300 ON → green "INITIALIZED" button,
+  **disabled** (not clickable). R300 OFF → red "INITIALIZE" button,
+  clickable. Clicking it pulses ``B02`` ON for 500 ms, then OFF, on a
+  worker thread (GUI never blocks). Initialized state is confirmed only by
+  the R300 poll — never optimistically on the click or write.
+
 ## [0.9.042] - 2026-12-27
 
 ### Fixed

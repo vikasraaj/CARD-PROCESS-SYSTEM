@@ -50,7 +50,9 @@ class Toolbar(QFrame):
         super().__init__(parent)
         self._machine_state = MACHINE_IDLE
         self._initialized = False
+        self._initializing = False
         self._running = False
+        self._pause_flag = False
         set_class(self, "Toolbar")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 8)
@@ -117,35 +119,75 @@ class Toolbar(QFrame):
     def set_initialized(self, initialized: bool) -> None:
         """Reflect the PLC initialized bit R300 on the INITIALIZE button.
 
-        INITIALIZED + green while R300 is ON; INITIALIZE + red while it
-        is OFF (including after an emergency/power drop of R300).
+        INITIALIZED + green while R300 is ON.
         """
         self._initialized = initialized
         self._refresh_initialize_button()
         self._refresh_run_buttons()
 
-    def set_running(self, running: bool) -> None:
-        """Reflect the PLC running bit R400 on START/PAUSE clickability.
+    def set_initializing(self, initializing: bool) -> None:
+        """Reflect the PLC initializing bit R301 on the INITIALIZE button.
 
-        START is clickable only when initialized and not running (in
-        READY/PAUSED); PAUSE is clickable only while running.
+        INITIALIZING… + amber while R301 is ON (R300 still OFF); never
+        clickable until R300 comes ON (green) or R301 drops (red).
         """
+        self._initializing = initializing
+        self._refresh_initialize_button()
+
+    def set_running(self, running: bool) -> None:
+        """Reflect the PLC running bit R400 on START/PAUSE clickability."""
         self._running = running
         self._refresh_run_buttons()
 
+    def set_pause_flag(self, pause_flag: bool) -> None:
+        """Reflect the PLC pause-flag bit B01 on the PAUSE button color.
+
+        PAUSE is yellow when B01 is ON (paused), light blue when B01 is OFF.
+        """
+        self._pause_flag = pause_flag
+        self._refresh_run_buttons()
+
     def _refresh_run_buttons(self) -> None:
-        self._buttons["start"].setEnabled(
+        # START: enabled when initialized and not running normally
+        # (R400 ON with B01 OFF).  When paused (R400 ON with B01 ON),
+        # START resumes the machine — allowed even though machine_state
+        # is MACHINE_RUNNING while R400 is still ON.
+        start_enabled = (
             self._initialized
-            and not self._running
-            and self._machine_state in (MACHINE_READY, MACHINE_PAUSED)
+            and (not self._running or self._pause_flag)
+            and (self._machine_state in (MACHINE_READY, MACHINE_PAUSED) or self._pause_flag)
         )
+        self._buttons["start"].setEnabled(start_enabled)
+
+        # PAUSE: enabled when running (R400 ON).
+        # Color: yellow (warning) when B01 ON, light blue (info) when OFF.
         self._buttons["pause"].setEnabled(self._running)
+        if self._running:
+            set_flag(
+                self._buttons["pause"],
+                "tone",
+                "warning" if self._pause_flag else "info",
+            )
+        else:
+            set_flag(self._buttons["pause"], "tone", "info")
 
     def _refresh_initialize_button(self) -> None:
         btn = self._buttons["initialize"]
-        btn.setText("INITIALIZED" if self._initialized else "INITIALIZE")
-        set_flag(btn, "tone", "start" if self._initialized else "danger")
-        # Green INITIALIZED stays visible/enabled in every machine state;
-        # clicks while initialized simply send nothing (see MainWindow).
+        state_allows = "initialize" in _ENABLED.get(self._machine_state, set())
         if self._initialized:
-            btn.setEnabled(True)
+            # R300 ON -> green INITIALIZED, never clickable.
+            btn.setText("INITIALIZED")
+            set_flag(btn, "tone", "start")
+            btn.setEnabled(False)
+        elif self._initializing:
+            # R301 ON (R300 OFF) -> amber INITIALIZING…, never clickable
+            # until R300 comes ON or R301 drops.
+            btn.setText("INITIALIZING…")
+            set_flag(btn, "tone", "warning")
+            btn.setEnabled(False)
+        else:
+            # Neither -> red INITIALIZE, clickable when the machine state
+            # allows it (IDLE / READY / FINISHED per the enable matrix).
+            btn.setText("INITIALIZE")
+            set_flag(btn, "tone", "danger")
+            btn.setEnabled(state_allows)
