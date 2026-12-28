@@ -278,7 +278,9 @@ class MainWindow(QMainWindow):
         self._logs_page = LogsPage()
         self._stack.addWidget(_scrollable(self._logs_page))
 
-        self._errors: list[str] = []
+        # PLC errors only: name -> ("active"|"resolved", "HH:MM:SS").
+        # Populated solely by the PLC error poller (R2000-R2015, R2100-R2115).
+        self._plc_errors: dict[str, tuple[str, str]] = {}
         self._contact_errors: list[str] = []
         self._nfc_errors: list[str] = []
         for dev in self._devices:
@@ -388,13 +390,24 @@ class MainWindow(QMainWindow):
         self._auto_connector.start()
 
     def _on_plc_error_raised(self, name: str, device: str) -> None:
+        ts = datetime.now().strftime("%H:%M:%S")
+        self._plc_errors[name] = ("active", ts)
         self._logs.add("ERROR", name)
-        self._record_error(name)
         self._logs_page.add_plc_exchange(name, "ERROR")
+        self._update_error_dialog()
 
     def _on_plc_error_cleared(self, name: str, device: str) -> None:
+        ts = datetime.now().strftime("%H:%M:%S")
+        self._plc_errors[name] = ("resolved", ts)
         self._logs.add("OK", f"{name} cleared")
         self._logs_page.add_plc_exchange(name, "OK")
+        self._update_error_dialog()
+
+    def _update_error_dialog(self) -> None:
+        """Push live PLC error changes to the open error dialog, if any."""
+        dlg = getattr(self, "_error_dlg", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.update_errors(self._plc_errors)
 
     def _on_exchange_row(self, ts, device, command, response, status) -> None:
         """Mirror device-testing exchanges into the LOGS page panels."""
@@ -549,10 +562,12 @@ class MainWindow(QMainWindow):
             self._record_error(f"{name}: {detail}")
 
     def _on_device_logged(self, level: str, message: str) -> None:
-        if level.upper() == "ERROR":
-            self._record_error(message)
+        # Device logs go to the general LOGS page only; they are not PLC
+        # errors and must not appear in the PLC ERROR window.
+        pass
 
     def _record_error(self, message: str) -> None:
+        """Record a device-level (contact/NFC) error — never a PLC error bit."""
         stamp = datetime.now().strftime("%H:%M:%S")
         entry = f"[{stamp}] {message}"
         upper = message.upper()
@@ -562,11 +577,8 @@ class MainWindow(QMainWindow):
         elif "NFC" in upper:
             if not self._nfc_errors or not self._nfc_errors[-1].endswith(message):
                 self._nfc_errors.append(entry)
-        else:
-            if not self._errors or not self._errors[-1].endswith(message):
-                self._errors.append(entry)
-        total = len(self._errors) + len(self._contact_errors) + len(self._nfc_errors)
-        self._err_btn.setToolTip(f"View PLC errors ({total})")
+        total = len(self._plc_errors) + len(self._contact_errors) + len(self._nfc_errors)
+        self._err_btn.setToolTip(f"View PLC errors ({len(self._plc_errors)})")
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -635,9 +647,7 @@ class MainWindow(QMainWindow):
             self._error_dlg.activateWindow()
             return
         dlg = DeviceErrorDialog(
-            self._errors,
-            self._contact_errors,
-            self._nfc_errors,
+            self._plc_errors,
             self,
             flip_cb=lambda: self._flip_arrow_and_dialog(360, 260),
         )
