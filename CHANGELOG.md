@@ -11,6 +11,16 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.053] - 2026-12-29
+
+### Changed
+
+- **Production engine no longer reads busy bits:** ``R1200-R1208`` are no
+  longer polled or used by the production engine and are available for
+  other purposes.  Ready bits (R1500-R1503) alone trigger each subsystem.
+  The inter-device busy interlock is removed; each device fires on its own
+  ready-bit rising edge.
+
 ## [0.9.052] - 2026-12-29
 
 ### Changed

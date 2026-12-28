@@ -35,13 +35,8 @@ LASER:
   Result:    transfer_status OK   -> laser_good  = ON
              transfer_status NOT_OK -> laser_bad  = ON (only)
 
-INTER-DEVICE DEPENDENCY
------------------------
-When two devices are active in one mode (CONTACT + LASER, NFC + LASER), each
-device checks the other's busy bit before starting, so they are never busy at
-once. Devices are independent for starting work but dependent on each other's
-busy state when co-active.  Both devices see the same card number at their
-respective stations.
+Busy bits (R1200-R1208) are NOT used by the production engine.  They are
+available for other purposes.  Ready bits alone trigger each subsystem.
 """
 
 from __future__ import annotations
@@ -60,9 +55,7 @@ from .devices import (
 )
 from .plc_transport import (
     DEVICE_BAD,
-    DEVICE_BUSY,
     DEVICE_GOOD,
-    DEVICE_READY,
     active_devices,
 )
 from .plc_trace import CardTraceability, STATION_ATR, STATION_LASER, STATION_NFC
@@ -80,14 +73,6 @@ READY_NFC = 1      # R1501
 READY_LASER = 2    # R1502
 READY_LASER_TRIGGER = 3  # R1503
 
-#: Busy-bit device addresses (R1200-R1208 bank, 9 consecutive bits).
-BUSY_BASE_DEVICE = "R1200"
-BUSY_COUNT = 9
-#: Busy-bit index within the bank.
-BUSY_ATR = 3       # R1203
-BUSY_NFC = 5       # R1205
-BUSY_LASER = 6     # R1206
-
 #: Device -> belt station position where it processes cards.
 DEVICE_STATION_POSITION = {
     "atr": STATION_ATR,
@@ -103,14 +88,16 @@ class ProductionEngine(QObject):
     """Polls device ready bits every 5 ms in RUNNING mode and runs the
     active subsystem(s).  Each subsystem result is recorded against the card
     number currently at the device's station position.  GUI thread is never
-    blocked: all PLC I/O runs on worker threads."""
+    blocked: all PLC I/O runs on worker threads.
+
+    Busy bits (R1200-R1208) are not read or used by this engine.
+    """
 
     cycle_done = pyqtSignal(str, bool)          # device name, True=good / False=bad
     card_traced = pyqtSignal(str, int, bool)    # device, card_number, True=good / False=bad
     failed = pyqtSignal(str)                    # human-readable error message
 
-    _poll_done = pyqtSignal(object)      # (ready_bits, busy_bits) | error text
-    _write_done = pyqtSignal(object)     # error text | None
+    _poll_done = pyqtSignal(object)      # (ready_bits) | error text
 
     def __init__(
         self,
@@ -130,7 +117,6 @@ class ProductionEngine(QObject):
         self._state = state
         self._card_trace = card_trace
         self._poll_busy = False
-        self._write_busy = False
         self._last_error = ""
         # Last known ready state per device (rising-edge detection).
         self._last_ready: dict[str, bool] = {"atr": False, "nfc": False, "laser": False}
@@ -160,23 +146,17 @@ class ProductionEngine(QObject):
     def _read_bits(self) -> None:
         try:
             ready = self._plc.read_bits(READY_BASE_DEVICE, READY_COUNT)
-            busy = self._plc.read_bits(BUSY_BASE_DEVICE, BUSY_COUNT)
         except Exception as exc:
             self._poll_done.emit(str(exc))
             return
-        self._poll_done.emit(
-            ([bool(b) for b in ready], [bool(b) for b in busy])
-        )
+        self._poll_done.emit([bool(b) for b in ready])
 
     def _on_poll_done(self, payload: object) -> None:
         self._poll_busy = False
         if isinstance(payload, str):
-            if payload != self._last_error:
-                self._last_error = payload
-                self.failed.emit(f"Production poll failed: {payload}")
+            self.failed.emit(f"Production poll failed: {payload}")
             return
-        self._last_error = ""
-        ready_bits, busy_bits = payload
+        ready_bits = payload
 
         ready = {
             "atr": ready_bits[READY_ATR],
@@ -184,11 +164,6 @@ class ProductionEngine(QObject):
             "laser": ready_bits[READY_LASER],
         }
         laser_trigger_ready = ready_bits[READY_LASER_TRIGGER]
-        busy = {
-            "atr": busy_bits[BUSY_ATR],
-            "nfc": busy_bits[BUSY_NFC],
-            "laser": busy_bits[BUSY_LASER],
-        }
 
         active = active_devices(self._state.mode)
 
@@ -203,33 +178,17 @@ class ProductionEngine(QObject):
                 continue
             self._last_ready[name] = current
 
-            # Device already busy -> skip (wait for it to clear).
-            if busy.get(name, False):
-                continue
-
-            # Inter-device busy dependency: when two devices are active in
-            # one mode, check the other's busy bit first.
-            if self._other_busy(name, busy, active):
-                continue
-
-            self._run_subsystem(name)
-
-    def _other_busy(self, name: str, busy: dict[str, bool], active: dict[str, bool]) -> bool:
-        """Return True if any *other* active device is busy (dependency check)."""
-        for other in ("atr", "nfc", "laser"):
-            if other == name:
-                continue
-            if active.get(other, False) and busy.get(other, False):
-                return True
-        return False
+            self._run_subsystem(name, laser_trigger_ready)
 
     # ── Subsystem runners ────────────────────────────────────────────────
-    def _run_subsystem(self, name: str) -> None:
+    def _run_subsystem(self, name: str, laser_trigger_ready: bool) -> None:
         if name == "atr":
             self._run_atr()
         elif name == "nfc":
             self._run_nfc()
         elif name == "laser":
+            if not laser_trigger_ready:
+                return
             self._run_laser()
 
     def _card_number_for_device(self, device: str) -> int | None:
