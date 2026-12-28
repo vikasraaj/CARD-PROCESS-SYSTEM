@@ -119,7 +119,6 @@ class ProductionEngine(QObject):
         self._last_ready: dict[str, bool] = {"atr": False, "nfc": False, "laser": False}
 
         self._poll_done.connect(self._on_poll_done)
-        self._write_done.connect(self._on_write_done)
         plc.status_changed.connect(self._on_plc_status)
         state.machine_state_changed.connect(self._on_machine_state)
 
