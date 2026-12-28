@@ -349,6 +349,12 @@ class MainWindow(QMainWindow):
                 "INITIALIZED", "ON" if on else "OFF"
             )
         )
+        self._initialize.initializing_changed.connect(self._toolbar.set_initializing)
+        self._initialize.initializing_changed.connect(
+            lambda on: self._logs_page.add_plc_exchange(
+                "INITIALIZING", "ON" if on else "OFF"
+            )
+        )
         self._initialize.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )

@@ -32,6 +32,9 @@ PALETTE: dict[str, str] = {
     "connected_soft": "#e6f4ea",
     "waiting":        "#5b6b7c",
     "waiting_soft":   "#eef1f5",
+    "warning":        "#d99a00",
+    "warning_strong": "#b87d00",
+    "warning_soft":   "#fff4e0",
     "error":          "#b53a2f",
     "error_strong":   "#8f2a22",
     "error_soft":     "#fbe8e6",
@@ -204,6 +207,21 @@ QPushButton[class="ToolButton"][tone="danger"] {
 
 QPushButton[class="ToolButton"][tone="danger"]:hover {
     background: $error_soft;
+}
+
+QPushButton[class="ToolButton"][tone="warning"] {
+    background: $warning;
+    border-color: $warning;
+    color: $panel;
+}
+
+QPushButton[class="ToolButton"][tone="warning"]:hover {
+    background: $warning_strong;
+    border-color: $warning_strong;
+}
+
+QPushButton[class="ToolButton"][tone="warning"]:pressed {
+    background: $warning_strong;
 }
 
 QPushButton[class="ToolButton"][tone]:disabled {
