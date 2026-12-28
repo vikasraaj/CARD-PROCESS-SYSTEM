@@ -145,7 +145,8 @@ class Toolbar(QFrame):
         btn = self._buttons["initialize"]
         btn.setText("INITIALIZED" if self._initialized else "INITIALIZE")
         set_flag(btn, "tone", "start" if self._initialized else "danger")
-        # Green INITIALIZED stays visible/enabled in every machine state;
-        # clicks while initialized simply send nothing (see MainWindow).
-        if self._initialized:
-            btn.setEnabled(True)
+        # R300 ON -> machine initialized: green INITIALIZED, never clickable.
+        # R300 OFF -> red INITIALIZE, clickable only when the machine state
+        # allows it (IDLE / READY / FINISHED per the enable matrix).
+        state_allows = "initialize" in _ENABLED.get(self._machine_state, set())
+        btn.setEnabled((not self._initialized) and state_allows)

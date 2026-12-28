@@ -1,20 +1,27 @@
-"""PLC initialize handshake: send B02, confirm with R300.
+"""PLC initialize handshake: pulse B02, confirm with R300.
 
-Clicking INITIALIZE sends the start bit ``B02`` to the PLC (once, on a
-worker thread).  The machine is *initialized* only when the PLC bit
-``R300`` comes ON, which is polled every 400 ms while the PLC is
-connected; the toolbar button turns green "INITIALIZED" on that bit
-alone — never optimistically on the click or the write succeeding.
+The software polls the PLC bit ``R300`` every 400 ms while connected to
+track whether the machine is initialized.
 
-While ``R300`` is ON, further INITIALIZE clicks send nothing.  ``R300``
-can drop back OFF at any time (emergency stop, power cut); the next poll
-then returns the button to the red "INITIALIZE" state so the operator
-can initialize again.  Nothing latches the initialized state in the UI.
+- ``R300`` ON  -> toolbar button shows green "INITIALIZED" and is
+  **disabled** (not clickable).
+- ``R300`` OFF -> toolbar button shows red "INITIALIZE" and is clickable.
+
+Clicking INITIALIZE while not initialized pulses ``B02`` ON for
+500 ms, then OFF, on a worker thread (the GUI never blocks).  The machine
+is marked initialized only when the poll sees ``R300`` come ON — never
+optimistically on the click or the write succeeding.
+
+``R300`` can drop back OFF at any time (emergency stop, power cut); the
+next poll returns the button to the red "INITIALIZE" state so the
+operator can initialize again.  Nothing latches the initialized state in
+the UI.
 """
 
 from __future__ import annotations
 
 import threading
+import time
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
@@ -27,6 +34,8 @@ INITIALIZED_DEVICE = "R300"
 
 #: How often the initialized bit is polled (milliseconds).
 POLL_INTERVAL_MS = 400
+#: How long the B02 initialize start bit is held ON (milliseconds).
+INITIALIZE_PULSE_MS = 500
 
 
 class PlcInitializeController(QObject):
@@ -81,8 +90,16 @@ class PlcInitializeController(QObject):
         return True
 
     def _write(self) -> None:
+        """Pulse B02 ON for INITIALIZE_PULSE_MS then OFF.
+
+        Runs on a worker thread, so the 500 ms hold never blocks the GUI.
+        R300 is the source of truth for initialized state; the pulse alone
+        never marks the machine initialized.
+        """
         try:
             self._plc.write_device(INITIALIZE_SEND_DEVICE, True)
+            time.sleep(INITIALIZE_PULSE_MS / 1000.0)
+            self._plc.write_device(INITIALIZE_SEND_DEVICE, False)
         except Exception as exc:
             self._write_done.emit(str(exc))
         else:

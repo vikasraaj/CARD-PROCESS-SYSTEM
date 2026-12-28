@@ -11,6 +11,17 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.043] - 2026-12-28
+
+### Changed
+
+- **Initialize button now driven by PLC bit R300:** the software polls R300
+  every 400 ms while connected. R300 ON → green "INITIALIZED" button,
+  **disabled** (not clickable). R300 OFF → red "INITIALIZE" button,
+  clickable. Clicking it pulses ``B02`` ON for 500 ms, then OFF, on a
+  worker thread (GUI never blocks). Initialized state is confirmed only by
+  the R300 poll — never optimistically on the click or write.
+
 ## [0.9.042] - 2026-12-27
 
 ### Fixed
