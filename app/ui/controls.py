@@ -84,6 +84,7 @@ class ControlsPage(QWidget):
         self._ezd_file = ""
         self._test_data = ""
         self._rerun_path = ""
+        self._pre_rerun_snapshot: tuple[str, list[str]] | None = None
         self._manual_active = False
         self._manual_selection: list[int] = []
         self._last_completed = 0
@@ -135,8 +136,8 @@ class ControlsPage(QWidget):
         """Number of card data rows (a header line is not counted)."""
         return max(0, len(self._data_lines) - self._header_rows)
 
-    def data_row_cells(self, card_number: int) -> list[str] | None:
-        """Return the data-file row cells for 1-based *card_number*.
+    def _data_line_index(self, card_number: int) -> int | None:
+        """Index into ``_data_lines`` for 1-based *card_number*, or None.
 
         When manual card selection is active, card #1 maps to the first
         selected row and so on; otherwise card #N maps directly to data
@@ -158,7 +159,40 @@ class ControlsPage(QWidget):
             line_number = number + self._header_rows
         if line_number < 1 or line_number > len(self._data_lines):
             return None
-        return _split_row(self._data_lines[line_number - 1])
+        return line_number - 1
+
+    def data_row_cells(self, card_number: int) -> list[str] | None:
+        """Return the data-file row cells for 1-based *card_number* (see
+        ``_data_line_index`` for the card-number mapping)."""
+        index = self._data_line_index(card_number)
+        if index is None:
+            return None
+        return _split_row(self._data_lines[index])
+
+    def data_row_line(self, card_number: int) -> str | None:
+        """Return the raw data-file line for *card_number*, exactly as
+        loaded (used to build a runnable rejection file)."""
+        index = self._data_line_index(card_number)
+        if index is None:
+            return None
+        return self._data_lines[index]
+
+    def data_header_line(self) -> str:
+        """Header line to put on a generated data/rejection file, or "".
+
+        The data file's own header when it has one, otherwise the format
+        file's header when a format file is loaded, otherwise "" (the
+        generated file is then headerless, like the original).
+        """
+        if self._header_rows and self._data_lines:
+            return self._data_lines[0]
+        if self._format_path:
+            try:
+                fmt_lines = [l for l in _read_lines(self._format_path) if l.strip()]
+            except OSError:
+                return ""
+            return fmt_lines[0] if fmt_lines else ""
+        return ""
 
     def pnumber_for(self, card_number: int) -> str:
         """Return the job file's PNUMBER (sent to the laser) for *card_number*.
@@ -313,9 +347,10 @@ class ControlsPage(QWidget):
         self._rerun_chk.setMinimumHeight(36)
         self._rerun_chk.setCursor(Qt.CursorShape.PointingHandCursor)
         self._rerun_chk.setToolTip(
-            "Run only the cards listed in a rejection file this system "
-            "produced. Their results are written back into the original "
-            "output file, each in its own row."
+            "Load a rejection file (saved by this system for BAD or "
+            "unprocessed cards) as the data file: numbering restarts at "
+            "card #1 for its rows, in file order. Unticking restores the "
+            "previously loaded data file."
         )
         self._rerun_chk.toggled.connect(self._on_rerun_toggled)
         self._rerun_field = self._field("Tick to load a rejection file")
@@ -505,14 +540,28 @@ class ControlsPage(QWidget):
                         return
             except OSError:
                 pass
+        self._activate_data_file(path, lines)
+
+    def _activate_data_file(
+        self, path: str, lines: list[str], *, persist: bool = True
+    ) -> None:
+        """Make *lines* (from *path*) the active data file and notify.
+
+        Shared by LOAD DATA FILE and by loading a rejection file for a
+        re-run, so a rejection file runs exactly like a normal data file.
+        A rejection file is not persisted as the data file (``persist``
+        False): restarting the app restores the original job, not the
+        rejection file.
+        """
         same_file = (
             os.path.abspath(path) == os.path.abspath(self._data_path)
             if self._data_path
             else False
         )
         self._data_path = path
-        self._save_persisted_paths()
-        self._data_lines = lines
+        if persist:
+            self._save_persisted_paths()
+        self._data_lines = list(lines)
         self._refresh_header_layout()
         self.data_file_changed.emit(path)
         self._data_field.setText(
@@ -535,7 +584,8 @@ class ControlsPage(QWidget):
         self._start_line_field.setText(self._start_line_text(self._last_completed))
         self._refresh_laser_info()
         self.log_message.emit(
-            "OK", f"Data file loaded: {os.path.basename(path)} ({len(lines)} cards)"
+            "OK",
+            f"Data file loaded: {os.path.basename(path)} ({self.data_row_count()} cards)",
         )
 
     def _available_columns(self) -> int:
@@ -584,25 +634,69 @@ class ControlsPage(QWidget):
     # ── Re-run rejected cards ─────────────────────────────────────────────
     def _on_rerun_toggled(self, checked: bool) -> None:
         self._rerun_btn.setEnabled(checked)
-        if not checked:
-            self._rerun_path = ""
-            self._rerun_field.setText("Tick to load a rejection file")
-            self._rerun_field.setToolTip("")
+        if checked:
+            return
+        active_rerun = self._rerun_path
+        self._rerun_path = ""
+        self._rerun_field.setText("Tick to load a rejection file")
+        self._rerun_field.setToolTip("")
+        # Restore the data file that was active before the rejection file.
+        snapshot = self._pre_rerun_snapshot
+        self._pre_rerun_snapshot = None
+        if (
+            snapshot
+            and active_rerun
+            and self._data_path
+            and os.path.abspath(self._data_path) == os.path.abspath(active_rerun)
+        ):
+            self._activate_data_file(snapshot[0], snapshot[1])
+            self.log_message.emit(
+                "INFO",
+                f"Re-run off - restored data file: {os.path.basename(snapshot[0])}",
+            )
 
     def _load_rejection_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
             "Select the rejection file to re-run",
             self._output_dir or str(Path.home()),
-            "Rejection files (*_rejection.in *.in);;Text files (*.txt);;All files (*)",
+            "Rejection files (*_reject.in *_rejection.in *.in);;Text files (*.txt);;All files (*)",
         )
         if not path:
             return
+        try:
+            lines = [line for line in _read_lines(path) if line.strip()]
+        except OSError as exc:
+            self.log_message.emit("ERROR", f"Cannot read rejection file: {exc}")
+            QMessageBox.warning(self, "Load Rejection File", f"Cannot read rejection file:\n{exc}")
+            return
+        if not lines:
+            msg = "The rejection file is empty - no rejected cards to re-run."
+            self.log_message.emit("ERROR", msg)
+            QMessageBox.warning(self, "Empty Rejection File", msg)
+            return
+        # Validate against the current format/header layout before swapping
+        # jobs: a rejection file must be a runnable data file.
+        old_lines = self._data_lines
+        self._data_lines = lines
+        self._refresh_header_layout()
+        count = self.data_row_count()
+        if count < 1:
+            self._data_lines = old_lines
+            self._refresh_header_layout()
+            msg = "The rejection file has no card rows - nothing to re-run."
+            self.log_message.emit("ERROR", msg)
+            QMessageBox.warning(self, "Empty Rejection File", msg)
+            return
+        if self._pre_rerun_snapshot is None and self._data_path:
+            self._pre_rerun_snapshot = (self._data_path, list(old_lines))
         self._rerun_path = path
         self._rerun_field.setText(os.path.basename(path))
         self._rerun_field.setToolTip(path)
+        self._activate_data_file(path, lines, persist=False)
         self.log_message.emit(
-            "OK", f"Rejection file loaded: {os.path.basename(path)}"
+            "OK",
+            f"Rejection file loaded to re-run: {os.path.basename(path)} ({count} cards)",
         )
 
     # ── APDU script ───────────────────────────────────────────────────────

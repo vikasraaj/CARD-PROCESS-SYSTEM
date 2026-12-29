@@ -11,6 +11,27 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.072] - 2026-12-30
+
+### Added
+
+- **Proper rejection file:** cards that a device reports BAD for, and cards
+  that entered production but produced no live output row (NOT PROCESSED),
+  are collected during the run. Save Reject, Save All and auto-save on
+  close write `<job>_reject.in` containing the **original data-file rows**
+  for those cards (with the job header when the original file had one), in
+  card-number order. Save Reject with nothing rejected says so and writes
+  no file. (The old reject file scraped log lines, so it could not be run.)
+
+### Fixed
+
+- **RE-RUN REJECTED CARDS now runs the file:** ticking it and choosing a
+  rejection file loads that file as the data file — numbering restarts at
+  card #1 over its rows — using the same path as LOAD DATA FILE. Empty or
+  header-only rejection files are refused. Unticking restores the
+  previously loaded data file. Before, the chosen file was stored and
+  never used.
+
 ## [0.9.071] - 2026-12-30
 
 ### Fixed

@@ -54,6 +54,7 @@ class LogsPage(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._cards_total = 0
+        self._rejection_lines_getter = None
         self._build()
 
     # ── Build ─────────────────────────────────────────────────────────────
@@ -477,21 +478,48 @@ class LogsPage(QWidget):
             fh.write("\n".join(lines) + "\n")
         self._logs_saved = True
 
+    def set_rejection_lines_getter(self, getter) -> None:
+        """Set the callable returning runnable rejection-file lines.
+
+        The main window supplies the original data rows of BAD and
+        unprocessed cards (see app/rejection.py).
+        """
+        self._rejection_lines_getter = getter
+
+    def _rejection_lines(self) -> list[str]:
+        if self._rejection_lines_getter is None:
+            return []
+        try:
+            return list(self._rejection_lines_getter() or [])
+        except Exception:
+            return []
+
+    @staticmethod
+    def _write_lines(path: str, lines: list[str]) -> None:
+        with open(path, "w", encoding="utf-8") as fh:
+            if lines:
+                fh.write("\n".join(lines) + "\n")
+
     def _save_reject(self) -> None:
         import os
+        reject_lines = self._rejection_lines()
+        if not reject_lines:
+            QMessageBox.information(
+                self,
+                "Save Reject File",
+                "No rejected or unprocessed cards to save.\n\n"
+                "A card goes into the rejection file when a device reports "
+                "BAD for it, or when it entered production but produced no "
+                "live output row.",
+            )
+            return
         default_path = os.path.join(self._get_output_dir(), f"{self._job_base}_reject.in")
         path, _ = QFileDialog.getSaveFileName(
             self, "Save Reject File", default_path, "IN Files (*.in);;All Files (*)"
         )
         if not path:
             return
-        reject_lines = [
-            line
-            for line in (self._plc_log.toPlainText().splitlines() + self._laser_log.toPlainText().splitlines())
-            if any(k in line.upper() for k in ("ERR", "FAIL", "REJECT", "BAD"))
-        ]
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(reject_lines) + "\n")
+        self._write_lines(path, reject_lines)
         self._logs_saved = True
 
     def set_output_folder_getter(self, getter) -> None:
@@ -515,19 +543,19 @@ class LogsPage(QWidget):
             fh.write("SlNo,CardSlNo,ChipNo\n" + "\n".join(",".join(r[1:]) for r in self.output_rows) + "\n")
         with open(csv_path, "w", encoding="utf-8") as fh:
             fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
-        reject_lines = [
-            line
-            for line in (self._plc_log.toPlainText().splitlines() + self._laser_log.toPlainText().splitlines())
-            if any(k in line.upper() for k in ("ERR", "FAIL", "REJECT", "BAD"))
-        ]
-        with open(rej_path, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(reject_lines) + "\n")
+        self._write_lines(rej_path, self._rejection_lines())
         self._logs_saved = True
         QMessageBox.information(self, "Save All", f"All files saved to:\n{target_dir}")
 
     def auto_save_all(self, folder: str, base_name: str) -> None:
-        """Auto-save live output and logs on close/crash."""
-        if not (self._plc_log.toPlainText().strip() or self._laser_log.toPlainText().strip() or self.output_rows):
+        """Auto-save live output, logs and the rejection file on close/crash."""
+        reject_lines = self._rejection_lines()
+        if not (
+            self._plc_log.toPlainText().strip()
+            or self._laser_log.toPlainText().strip()
+            or self.output_rows
+            or reject_lines
+        ):
             return
         import os
 
@@ -546,6 +574,10 @@ class LogsPage(QWidget):
             )
         with open(csv_path, "w", encoding="utf-8") as fh:
             fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
+        if reject_lines:
+            self._write_lines(
+                os.path.join(target_dir, f"{safe_base}_reject.in"), reject_lines
+            )
         self._logs_saved = True
 
     def clear_output(self) -> None:

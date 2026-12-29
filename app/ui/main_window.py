@@ -40,6 +40,7 @@ from ..plc_errors import PlcErrorPoller
 from ..plc_trace import CardTraceability
 from ..plc_transport import EMPTY_MACHINE_DEVICE
 from ..production import ProductionEngine
+from ..rejection import build_rejection_lines, compute_rejected_cards
 from ..run_control import PlcRunController
 from ..speed_measure import PlcSpeedMeasure
 from ..state import (
@@ -222,6 +223,10 @@ class MainWindow(QMainWindow):
         self._admin_logged_in = False
         self._dev_logged_in = False
         self._output_cards_seen: set[int] = set()
+        # Rejection tracking (see app/rejection.py): cards a device reported
+        # BAD for, and every card that entered production.
+        self._bad_card_reasons: dict[int, str] = {}
+        self._attempted_cards: set[int] = set()
         self._plc = PlcController(self)
         self._laser = LaserController(self)
         self._nfc = NfcReader(self)
@@ -433,6 +438,11 @@ class MainWindow(QMainWindow):
         self._traceability.card_completed.connect(
             lambda card_number, _good: self._controls_page.set_last_completed(card_number)
         )
+        self._traceability.card_entered.connect(
+            lambda card_number: self._attempted_cards.add(int(card_number))
+        )
+        self._traceability.card_completed.connect(self._on_card_completed_rejection)
+        self._logs_page.set_rejection_lines_getter(self._rejection_lines)
         self._traceability.last_card_at_feeder.connect(self._write_empty_machine)
         self._toolbar.empty_requested.connect(self._empty_machine)
         self._testing_page._row.connect(self._on_exchange_row)
@@ -490,6 +500,11 @@ class MainWindow(QMainWindow):
         self, device: str, card_number: int, good: bool, chip_no: str
     ) -> None:
         status = "GOOD" if good else "BAD"
+        self._attempted_cards.add(int(card_number))
+        if not good:
+            self._bad_card_reasons.setdefault(
+                int(card_number), f"{device.upper()} BAD"
+            )
         self._logs.add(
             "OK" if good else "ERROR",
             f"Production {device}: card #{card_number} {'good' if good else 'bad'}",
@@ -509,6 +524,35 @@ class MainWindow(QMainWindow):
             self._logs_page.add_laser_transaction("OUT", f"Card #{card_number} -> {status}")
             if mode == "LASER MODE ONLY":
                 self._record_laser_output_row(card_number)
+
+    def _on_card_completed_rejection(self, card_number: int, good: bool) -> None:
+        """Track outfeeder completion for the rejection file."""
+        self._attempted_cards.add(int(card_number))
+        if not good:
+            self._bad_card_reasons.setdefault(int(card_number), "BAD AT OUTFEEDER")
+
+    def _rejected_cards(self) -> dict[int, str]:
+        """{card_number: reason} for the rejection file at save time.
+
+        BAD cards (any device), plus cards that entered production but
+        produced no live output row (NOT PROCESSED).  See app/rejection.py.
+        """
+        return compute_rejected_cards(
+            self._bad_card_reasons, self._attempted_cards, self._output_cards_seen
+        )
+
+    def _rejection_lines(self) -> list[str]:
+        """Runnable rejection-file lines: the original data rows of the
+        rejected cards, in card-number order, with the job header if any."""
+        rejected = self._rejected_cards()
+        if not rejected:
+            return []
+        rows: dict[int, str] = {}
+        for number in sorted(rejected):
+            line = self._controls_page.data_row_line(number)
+            if line is not None:
+                rows[number] = line
+        return build_rejection_lines(rows, self._controls_page.data_header_line())
 
     def _record_output_row(self, card_number: int, chip_no: str) -> None:
         """Add one LIVE OUTPUT DATA row for a produced card.
@@ -558,6 +602,14 @@ class MainWindow(QMainWindow):
         self._output_cards_seen = {
             card for card in self._output_cards_seen if card <= int(last_completed)
         }
+        self._attempted_cards = {
+            card for card in self._attempted_cards if card <= int(last_completed)
+        }
+        self._bad_card_reasons = {
+            card: reason
+            for card, reason in self._bad_card_reasons.items()
+            if card <= int(last_completed)
+        }
         self._traceability.reset_tracking(next_card)
         self._logs.add(
             "INFO", f"Card numbering reset - feeder starts from card #{next_card}."
@@ -574,6 +626,8 @@ class MainWindow(QMainWindow):
         self._logs_page.set_cards_total(count)
         self._logs_page.clear_output()
         self._output_cards_seen.clear()
+        self._attempted_cards.clear()
+        self._bad_card_reasons.clear()
         self._logs.add(
             "INFO", f"Data file loaded: {count} card(s) total."
         )

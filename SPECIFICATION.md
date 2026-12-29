@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.071 · Platform: Windows · Status: first window implemented
+Version: 0.9.072 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -507,7 +507,10 @@ PLC addresses.
 Job/file settings copied from the Card Perso System CONTROL window
 (red-box panel), implemented in `app/ui/controls.py`: LOAD FORMAT FILE
 and LOAD DATA FILE (with table previews), RE-RUN REJECTED CARDS
-(checkbox arms the rejection-file chooser), LOAD APDU SCRIPT (validated
+(the checkbox arms the rejection-file chooser; choosing a rejection file
+loads it as the data file — numbering restarts at card #1 for its rows in
+file order — and unticking restores the previously loaded data file; the
+rejection file is not persisted as the job data file), LOAD APDU SCRIPT (validated
 with the existing `app/apdu.py` loader, text preview), OUTPUT FOLDER,
 LASER COLUMNS (demand vs available columns), CHIPNO DIGITS (start +
 length window sent to the laser), SELECT EZD + test-data field,
