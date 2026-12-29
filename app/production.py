@@ -216,7 +216,12 @@ class ProductionEngine(QObject):
         def task() -> None:
             card_number = self._card_number_for_device("nfc")
             try:
-                uid = self._nfc.inventory()
+                uid = ""
+                for _ in range(3):
+                    uid = self._nfc.inventory()
+                    if uid:
+                        break
+                    time.sleep(0.05)
                 self._last_nfc_uid = uid or ""
                 good = bool(uid)
             except Exception:

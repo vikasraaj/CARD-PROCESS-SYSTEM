@@ -483,7 +483,10 @@ class MainWindow(QMainWindow):
 
     def _on_production_card_traced(self, device: str, card_number: int, good: bool) -> None:
         status = "GOOD" if good else "BAD"
-        self._logs.add("OK", f"Production {device}: card #{card_number} {'good' if good else 'bad'}")
+        self._logs.add(
+            "OK" if good else "ERROR",
+            f"Production {device}: card #{card_number} {'good' if good else 'bad'}",
+        )
         dev_upper = device.upper()
         if "CONTACT" in dev_upper:
             self._logs_page.add_contact_log(f"Card #{card_number} -> {status}")
