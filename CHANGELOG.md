@@ -11,6 +11,16 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.061] - 2026-12-29
+
+### Changed
+
+- **LAST CARD COMPLETED stores only the last processed card number:**
+  good/bad status no longer changes or qualifies the field.  When any
+  card completes at the outfeeder its number is recorded as
+  `Last card completed: #N` regardless of good or bad, and the log shows
+  `Last card processed: #N`.
+
 ## [0.9.060] - 2026-12-29
 
 ### Fixed

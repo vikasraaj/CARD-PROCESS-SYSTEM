@@ -768,21 +768,21 @@ class ControlsPage(QWidget):
             return f"Last card completed: #{line}  (all {total} cards done)"
         return f"Last card completed: #{line}  (feeder starts from #{line + 1})"
 
-    def set_last_completed(self, line: int, good: bool = True) -> None:
-        """Update the completed-card position (run progress / manual set).
+    def set_last_completed(self, line: int, good: bool | None = None) -> None:
+        """Update the last processed card number (run progress / manual set).
 
-        Called automatically when a card completes at the outfeeder
-        (station 10) and also by the operator via the "LAST CARD COMPLETED"
-        button.
+        The number is shown regardless of whether that card was good or
+        bad — LAST CARD COMPLETED contains only the last processed card
+        number.  The optional *good* argument is accepted for signal
+        compatibility and ignored.
         """
         self._last_completed = max(0, int(line))
-        status = "GOOD" if good else "BAD"
         self._start_line_field.setText(
-            f"Last card completed: #{self._last_completed}  ({status})"
+            f"Last card completed: #{self._last_completed}"
         )
         self.log_message.emit(
             "INFO",
-            f"Last card completed: #{self._last_completed} ({status})",
+            f"Last card processed: #{self._last_completed}",
         )
 
     def _set_start_line(self) -> None:
@@ -795,9 +795,9 @@ class ControlsPage(QWidget):
         value, ok = QInputDialog.getInt(
             self,
             "Set Last Card Completed",
-            f"Enter the last card number that was successfully completed.\n\n"
+            f"Enter the last processed card number (good or bad).\n\n"
             f"  0 = No card done yet - feeder will start from card #1\n"
-            f"  N = Card #N was last done - feeder will start from card #(N+1)\n\n"
+            f"  N = Card #N was last processed - feeder will start from card #(N+1)\n\n"
             f"Job file has {total} cards.  Range: 1 - {total}.",
             min(max(1, self._last_completed), total),
             1,
