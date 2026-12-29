@@ -83,6 +83,11 @@ DEVICE_STATION_POSITION = {
 #: How long a result bit is held ON (seconds) before being pulsed OFF.
 RESULT_PULSE_S = 0.1
 
+#: NFC scan bad-result window (seconds).  A BAD result bit is only asserted
+#: after this full window has elapsed, even when the reader call blocks
+#: until timeout or returns a failure early.
+NFC_SCAN_TIMEOUT_S = 3.0
+
 
 class ProductionEngine(QObject):
     """Polls device ready bits every 5 ms in RUNNING mode and runs the
@@ -120,6 +125,8 @@ class ProductionEngine(QObject):
         self._last_error = ""
         # Last known ready state per device (rising-edge detection).
         self._last_ready: dict[str, bool] = {"atr": False, "nfc": False, "laser": False}
+        # Serialise result-bit write/pulse sequences between worker threads.
+        self._result_lock = threading.Lock()
 
         self._poll_done.connect(self._on_poll_done)
         plc.status_changed.connect(self._on_plc_status)
@@ -215,12 +222,21 @@ class ProductionEngine(QObject):
 
         def task() -> None:
             card_number = self._card_number_for_device("nfc")
+            deadline = time.monotonic() + NFC_SCAN_TIMEOUT_S
+            uid = ""
             try:
-                uid = self._nfc.inventory()
-                self._last_nfc_uid = uid or ""
+                remaining = max(0.05, deadline - time.monotonic())
+                uid = self._nfc.inventory(timeout=remaining) or ""
                 good = bool(uid)
             except Exception:
                 good = False
+            self._last_nfc_uid = uid
+            if not good:
+                # Never assert BAD before the full NFC scan window elapsed
+                # (covers both a blocking timeout and an early reader error).
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    time.sleep(remaining)
             self._set_result("nfc", card_number, good)
 
         threading.Thread(target=task, daemon=True).start()
@@ -248,19 +264,20 @@ class ProductionEngine(QObject):
         """
         good_device = DEVICE_GOOD[device]
         bad_device = DEVICE_BAD[device]
-        try:
-            if good:
-                self._plc.write_device(good_device, True)
-            else:
-                self._plc.write_device(bad_device, True)
-            time.sleep(RESULT_PULSE_S)
-            if good:
-                self._plc.write_device(good_device, False)
-            else:
-                self._plc.write_device(bad_device, False)
-        except Exception as exc:
-            self.failed.emit(f"Result write failed ({device}): {exc}")
-            return
+        with self._result_lock:
+            try:
+                if good:
+                    self._plc.write_device(good_device, True)
+                else:
+                    self._plc.write_device(bad_device, True)
+                time.sleep(RESULT_PULSE_S)
+                if good:
+                    self._plc.write_device(good_device, False)
+                else:
+                    self._plc.write_device(bad_device, False)
+            except Exception as exc:
+                self.failed.emit(f"Result write failed ({device}): {exc}")
+                return
         # Record result for traceability (skip when no card at station).
         if card_number is not None:
             self._card_trace.record_result(device, card_number, good)

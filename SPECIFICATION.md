@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.063 · Platform: Windows · Status: first window implemented
+Version: 0.9.064 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -506,6 +506,11 @@ is added to LIVE OUTPUT DATA as `#` (row number), `SINo` = belt sequence
 number, `CardSINo` = the data row's `CARDNO`, and `ChipNo` = the scanned
 NFC UID.  Loading a new data file clears the live output rows and sets
 the counter total to the number of card data rows.
+
+NFC scan timing: an NFC BAD result bit (`R1510`) is asserted only after
+the full 3 s scan window has elapsed, whether the reader call blocked
+until timeout or returned an error early; a successful UID scan reports
+GOOD immediately.  Result-bit pulses are serialised between workers.
 
 ### 5.8 Placeholder pages
 

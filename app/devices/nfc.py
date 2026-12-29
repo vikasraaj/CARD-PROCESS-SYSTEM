@@ -283,15 +283,19 @@ class NfcReader(Device):
         resp = self.send_command(0x04, 0x28, 0x00, 0x00)
         return bool(resp)
 
-    def inventory(self) -> str | None:
-        """Scan for a card and return its UID as hex, or None if no card."""
+    def inventory(self, timeout: float | None = None) -> str | None:
+        """Scan for a card and return its UID as hex, or None if no card.
+
+        *timeout* bounds the command wait in seconds (None uses the
+        client's default socket timeout).
+        """
         with self._lock:
             client = self._client
         if client is None:
             self._io_error = "NFC reader is not connected"
             return None
         try:
-            uid = client.iso14443a_inventory()
+            uid = client.iso14443a_inventory(timeout=timeout)
         except Exception as exc:
             self._io_fail(exc)
             return None

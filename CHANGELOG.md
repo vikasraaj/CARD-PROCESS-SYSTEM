@@ -11,6 +11,18 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.064] - 2026-12-29
+
+### Changed
+
+- **NFC BAD result waits for the 3-second scan window:** a BAD NFC result
+  bit (`R1510`) is not asserted until the full 3 s scan timeout has
+  elapsed, whether the reader call blocked until timeout or returned an
+  error early.  A successful UID scan still reports GOOD immediately.
+  The inventory command now accepts a per-call timeout bounded to the
+  remaining scan window, and result-bit pulses are serialised so
+  concurrent worker threads cannot overlap good/bad writes.
+
 ## [0.9.063] - 2026-12-29
 
 ### Added
