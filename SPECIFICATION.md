@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.067 · Platform: Windows · Status: first window implemented
+Version: 0.9.068 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -527,24 +527,27 @@ number, `CardSINo` = the data row's `CARDNO`, and `ChipNo` = the scanned
 NFC UID.  Loading a new data file clears the live output rows and sets
 the counter total to the number of card data rows.
 
-In **CONTACT MODE ONLY** the same LIVE OUTPUT DATA process applies at the
-ATR station (04): when the contact reader finishes the loaded APDU script
-for a card, the belt sequence number selects the data row (`CardSINo` =
-the row's `CARDNO`) and `ChipNo` is the chip number the card returned: the
-response data of the first `Q` (GET DATA) step that returns data. Printable
-ASCII is shown as text (padding `00`/`FF` removed); other data is shown as
-hex. The script stops at the first failing step (a failed `RST` is
-tolerated); a failed script sets ATR BAD and records no chip number. With
-no APDU script loaded, the station checks the ATR only and logs a warning
-once.
+In **CONTACT MODE ONLY** and **CONTACT + LASER MODE** the same LIVE OUTPUT
+DATA process applies at the ATR station (04): when the contact reader
+finishes the loaded APDU script for a card, the belt sequence number selects
+the data row (`CardSINo` = the row's `CARDNO`) and `ChipNo` is the chip number
+the card returned, as ASCII text: the response data of the first `Q` (GET
+DATA) step that returns data, with `00`/`FF` padding removed and non-printable
+bytes dropped. The script stops at the first failing step (a failed `RST` is
+tolerated); a failed script sets ATR BAD and records no chip number. With no
+APDU script loaded, the station checks the ATR only and logs a warning once.
 
-In **LASER MODE ONLY** (and CONTACT + LASER / NFC + LASER) the data file
-supplies `PNUMBER` and `CARDNO` (the chip number). When the laser is ready
-and the laser trigger (`R1503`) is ON (a rising edge of both together), CPS
-sends the `PNUMBER` of the card at station 08 to the laser as plain text.
-The laser result is GOOD only when the send succeeds; it is BAD (and nothing
-is sent) when the card has no data row or the laser is not connected.
-LIVE OUTPUT DATA is not populated in laser-only modes.
+In **NFC MODE ONLY** and **NFC + LASER MODE** the NFC UID is the `ChipNo`
+(the NFC row rule above).
+
+In **LASER MODE ONLY**, **CONTACT + LASER MODE** and **NFC + LASER MODE** the
+data file supplies `PNUMBER` and `CARDNO`. The laser receives the **PNUMBER**
+(never the card number or the chip number) of the card at station 08, sent as
+plain text. It is sent when the laser is ready and the laser trigger (`R1503`)
+is ON (a rising edge of both together). The laser result is GOOD only when the
+send succeeds; it is BAD, and nothing is sent, when the card has no data row or
+the laser is not connected. LIVE OUTPUT DATA is not populated in LASER MODE
+ONLY, which has no chip-reading device.
 
 Card numbers and job data are read on the poll that sees the ready edge, so
 each result is recorded against the card that triggered the device even if

@@ -489,15 +489,16 @@ class MainWindow(QMainWindow):
             "OK" if good else "ERROR",
             f"Production {device}: card #{card_number} {'good' if good else 'bad'}",
         )
+        mode = self._state.mode
         if device == "atr":
             chip_part = f" · CHIP {chip_no}" if chip_no else ""
             self._logs_page.add_contact_log(f"Card #{card_number}{chip_part} -> {status}")
-            if self._state.mode == "CONTACT MODE ONLY":
+            if mode in ("CONTACT MODE ONLY", "CONTACT + LASER MODE"):
                 self._record_output_row(card_number, chip_no)
         elif device == "nfc":
             uid_part = f" · UID {chip_no}" if chip_no else ""
             self._logs_page.add_nfc_log(f"Card #{card_number}{uid_part} -> {status}")
-            if self._state.mode == "NFC MODE ONLY":
+            if mode in ("NFC MODE ONLY", "NFC + LASER MODE"):
                 self._record_output_row(card_number, chip_no)
         elif device == "laser":
             self._logs_page.add_laser_transaction("OUT", f"Card #{card_number} -> {status}")

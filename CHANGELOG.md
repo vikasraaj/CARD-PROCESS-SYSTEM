@@ -11,6 +11,20 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.068] - 2026-12-29
+
+### Changed
+
+- **ATR chip number is ASCII text:** `ChipNo` from the APDU script's GET DATA
+  response is always shown as ASCII text (`00`/`FF` padding removed,
+  non-printable bytes dropped). The hex fallback is removed.
+- **LIVE OUTPUT DATA in combined modes:** CONTACT + LASER MODE now records
+  rows from the ATR chip number, and NFC + LASER MODE from the NFC UID, the
+  same as their single-device modes.
+- **Laser data confirmed:** the laser always receives the card's PNUMBER as
+  plain text, in LASER MODE ONLY and in both combined modes. The card number
+  and the chip number are never sent to the laser.
+
 ## [0.9.067] - 2026-12-29
 
 ### Added

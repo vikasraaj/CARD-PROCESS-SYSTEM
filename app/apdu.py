@@ -287,20 +287,17 @@ class StepResult:
 
 
 def decode_chip_no(data: list[int]) -> str:
-    """Turn the data returned by a query into the chip number text.
+    """Turn the data returned by a query into the chip number as ASCII text.
 
-    Printable ASCII (ignoring 00/FF padding at the end) is returned as text,
-    e.g. ``N10050041R``.  Anything else is returned as upper-case hex of the
-    full response so no byte is silently dropped.
+    00/FF padding is removed from the end, and every byte that is not a
+    printable ASCII character is dropped, so ``4E 31 00 FF`` gives ``N1``.
     """
     if not data:
         return ""
     trimmed = list(data)
     while trimmed and trimmed[-1] in (0x00, 0xFF):
         trimmed.pop()
-    if trimmed and all(0x20 <= byte <= 0x7E for byte in trimmed):
-        return bytes(trimmed).decode("ascii").strip()
-    return "".join(f"{byte:02X}" for byte in data)
+    return "".join(chr(byte) for byte in trimmed if 0x20 <= byte <= 0x7E).strip()
 
 
 @dataclass

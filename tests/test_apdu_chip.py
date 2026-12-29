@@ -42,8 +42,11 @@ class DecodeChipNoTests(unittest.TestCase):
     def test_ff_padding_is_removed(self) -> None:
         self.assertEqual(decode_chip_no(_ascii("ABC") + [0xFF]), "ABC")
 
-    def test_binary_is_hex_and_nothing_is_dropped(self) -> None:
-        self.assertEqual(decode_chip_no([0x04, 0xA1, 0x00]), "04A100")
+    def test_non_printable_bytes_are_dropped_and_text_kept(self) -> None:
+        self.assertEqual(decode_chip_no([0x4E, 0x31, 0x00, 0xFF, 0x41]), "N1A")
+
+    def test_binary_only_gives_empty_text(self) -> None:
+        self.assertEqual(decode_chip_no([0x04, 0xA1, 0x00]), "")
 
     def test_empty_response(self) -> None:
         self.assertEqual(decode_chip_no([]), "")
