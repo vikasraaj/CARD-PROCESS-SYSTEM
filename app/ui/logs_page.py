@@ -327,7 +327,10 @@ class LogsPage(QWidget):
         else:
             color = "#000000"
         safe = entry.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        return f'<span style="color:{color}; font-weight:600;">{safe}</span>'
+        return (
+            f'<span style="color:{color}; font-family: Consolas, monospace; '
+            f'font-size: 12px; font-weight: 600;">{safe}</span>'
+        )
 
     def _prepend_device_log(self, logs: list[str], view_key: str, entry: str) -> None:
         logs.insert(0, entry)
@@ -436,28 +439,34 @@ class LogsPage(QWidget):
     def logs_saved(self) -> bool:
         return self._logs_saved
 
+    def _get_output_dir(self) -> str:
+        import os
+        base_dir = ""
+        if getattr(self, "_output_folder_getter", None) is not None:
+            base_dir = (self._output_folder_getter() or "").strip()
+        if not base_dir:
+            base_dir = os.path.join(os.path.expanduser("~"), "CardProcessSystem_Output")
+        os.makedirs(base_dir, exist_ok=True)
+        return base_dir
+
     def _save_logs(self) -> None:
+        import os
+        default_path = os.path.join(self._get_output_dir(), f"{self._job_base}_logs.txt")
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save Logs", f"{self._job_base}_logs.txt", "Text Files (*.txt);;All Files (*)"
+            self, "Save Logs", default_path, "Text Files (*.txt);;All Files (*)"
         )
         if not path:
             return
-        content = (
-            "=== LIVE OUTPUT DATA ===\n"
-            + "\n".join(",".join(r) for r in self.output_rows)
-            + "\n\n=== PLC EXCHANGE LOG ===\n"
-            + self._plc_log.toPlainText()
-            + "\n\n=== LASER EXCHANGE LOG ===\n"
-            + self._laser_log.toPlainText()
-            + "\n"
-        )
+        content = "SlNo,CardSlNo,ChipNo\n" + "\n".join(",".join(r[1:]) for r in self.output_rows) + "\n"
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(content)
         self._logs_saved = True
 
     def _save_output(self) -> None:
+        import os
+        default_path = os.path.join(self._get_output_dir(), f"{self._job_base}_output.csv")
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save Output", f"{self._job_base}_output.csv", "CSV Files (*.csv);;All Files (*)"
+            self, "Save Output", default_path, "CSV Files (*.csv);;All Files (*)"
         )
         if not path:
             return
@@ -469,47 +478,47 @@ class LogsPage(QWidget):
         self._logs_saved = True
 
     def _save_reject(self) -> None:
+        import os
+        default_path = os.path.join(self._get_output_dir(), f"{self._job_base}_reject.in")
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save Reject File", f"{self._job_base}_reject.in", "IN Files (*.in);;All Files (*)"
+            self, "Save Reject File", default_path, "IN Files (*.in);;All Files (*)"
         )
         if not path:
             return
         reject_lines = [
             line
             for line in (self._plc_log.toPlainText().splitlines() + self._laser_log.toPlainText().splitlines())
-            if "ERR" in line.upper() or "FAIL" in line.upper() or "REJECT" in line.upper()
+            if any(k in line.upper() for k in ("ERR", "FAIL", "REJECT", "BAD"))
         ]
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("\n".join(reject_lines) + "\n")
         self._logs_saved = True
 
+    def set_output_folder_getter(self, getter) -> None:
+        self._output_folder_getter = getter
+
     def _save_all(self) -> None:
         import os
 
-        target_dir = os.path.join(
-            os.path.expanduser("~"), "CardProcessSystem_Output", self._job_base
-        )
+        base_dir = ""
+        if getattr(self, "_output_folder_getter", None) is not None:
+            base_dir = (self._output_folder_getter() or "").strip()
+        if not base_dir:
+            base_dir = os.path.join(os.path.expanduser("~"), "CardProcessSystem_Output")
+        target_dir = os.path.join(base_dir, self._job_base)
         os.makedirs(target_dir, exist_ok=True)
         log_path = os.path.join(target_dir, f"{self._job_base}_logs.txt")
         csv_path = os.path.join(target_dir, f"{self._job_base}_output.csv")
         rej_path = os.path.join(target_dir, f"{self._job_base}_reject.in")
 
         with open(log_path, "w", encoding="utf-8") as fh:
-            fh.write(
-                "=== LIVE OUTPUT DATA ===\n"
-                + "\n".join(",".join(r) for r in self.output_rows)
-                + "\n\n=== PLC EXCHANGE LOG ===\n"
-                + self._plc_log.toPlainText()
-                + "\n\n=== LASER EXCHANGE LOG ===\n"
-                + self._laser_log.toPlainText()
-                + "\n"
-            )
+            fh.write("SlNo,CardSlNo,ChipNo\n" + "\n".join(",".join(r[1:]) for r in self.output_rows) + "\n")
         with open(csv_path, "w", encoding="utf-8") as fh:
             fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
         reject_lines = [
             line
             for line in (self._plc_log.toPlainText().splitlines() + self._laser_log.toPlainText().splitlines())
-            if "ERR" in line.upper() or "FAIL" in line.upper() or "REJECT" in line.upper()
+            if any(k in line.upper() for k in ("ERR", "FAIL", "REJECT", "BAD"))
         ]
         with open(rej_path, "w", encoding="utf-8") as fh:
             fh.write("\n".join(reject_lines) + "\n")

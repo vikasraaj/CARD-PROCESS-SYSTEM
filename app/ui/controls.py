@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QSettings, pyqtSignal
 from PyQt6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -89,6 +89,34 @@ class ControlsPage(QWidget):
         self._last_completed = 0
         self._total_cards = 0
         self._build()
+        self._restore_persisted_paths()
+
+    def _save_persisted_paths(self) -> None:
+        settings = QSettings("Techware", "CardProcessSystem")
+        settings.setValue("controls/format_path", self._format_path)
+        settings.setValue("controls/data_path", self._data_path)
+        settings.setValue("controls/output_dir", self._output_dir)
+        settings.sync()
+
+    def _restore_persisted_paths(self) -> None:
+        settings = QSettings("Techware", "CardProcessSystem")
+        fmt = str(settings.value("controls/format_path", "") or "")
+        data = str(settings.value("controls/data_path", "") or "")
+        out = str(settings.value("controls/output_dir", "") or "")
+        if out and os.path.isdir(out):
+            self._output_dir = out
+            self._output_field.setText(out)
+        if fmt and os.path.isfile(fmt):
+            self._format_path = fmt
+            self._format_field.setText(fmt)
+            self._format_columns = [l.strip() for l in _read_lines(fmt) if l.strip()]
+            self._format_preview_btn.setEnabled(True)
+            self._data_btn.setEnabled(True)
+        if data and os.path.isfile(data):
+            self._data_path = data
+            self._data_field.setText(data)
+            self._data_lines = [l for l in _read_lines(data) if l.strip()]
+            self._data_preview_btn.setEnabled(True)
 
     # ── Public settings (for the future production engine) ────────────────
     @property
@@ -432,6 +460,7 @@ class ControlsPage(QWidget):
             QMessageBox.warning(self, "Invalid Format File", msg)
             return
         self._format_path = path
+        self._save_persisted_paths()
         self._data_btn.setEnabled(True)
         self._format_field.setText(os.path.basename(path))
         self._format_field.setToolTip(path)
@@ -482,6 +511,7 @@ class ControlsPage(QWidget):
             else False
         )
         self._data_path = path
+        self._save_persisted_paths()
         self._data_lines = lines
         self._refresh_header_layout()
         self.data_file_changed.emit(path)
@@ -605,6 +635,7 @@ class ControlsPage(QWidget):
         if not path:
             return
         self._output_dir = path
+        self._save_persisted_paths()
         self._output_field.setText(path)
         self._output_field.setToolTip(path)
         self.log_message.emit("INFO", f"Output folder set to: {path}")

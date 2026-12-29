@@ -404,6 +404,9 @@ class MainWindow(QMainWindow):
 
         for device in self._devices:
             device.logged.connect(self._logs.add)
+        self._logs_page.set_output_folder_getter(
+            lambda: self._controls_page.output_dir
+        )
         self._devices_page.log_message.connect(self._logs.add)
         self._devices_page.nfc_auto_inventory_changed.connect(
             self._testing_page.append_nfc_log
@@ -424,6 +427,8 @@ class MainWindow(QMainWindow):
             lambda: self._controls_page.set_last_completed(0)
         )
         self._controls_page.data_file_changed.connect(self._on_data_file_loaded)
+        if self._controls_page.data_file:
+            self._on_data_file_loaded()
         self._controls_page.manual_selection_changed.connect(self._logs_page.set_manual_row_numbers)
         self._traceability.card_completed.connect(
             lambda card_number, _good: self._controls_page.set_last_completed(card_number)
