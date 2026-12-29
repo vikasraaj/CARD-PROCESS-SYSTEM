@@ -11,6 +11,43 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.062] - 2026-12-29
+
+### Fixed
+
+- **Card numbers injected at DOUBLE CARD on a GOOD card:** card numbering
+  is now driven by the DOUBLE CARD station good bit (`R1001`) instead of
+  the feeder pulse (`R1000`), which could be missed between polls and
+  leave stations showing a card with `—`.  When a card at DOUBLE CARD is
+  GOOD, the next sequence number is injected at station 02 and shifts
+  one station at a time with the belt.  Cards that are not good at DOUBLE
+  CARD do not disturb the process numbering sequence.  Injection is
+  evaluated after the belt shift settles so the bit belongs to the card
+  at DOUBLE CARD.
+
+## [0.9.061] - 2026-12-29
+
+### Changed
+
+- **LAST CARD COMPLETED stores only the last processed card number:**
+  good/bad status no longer changes or qualifies the field.  When any
+  card completes at the outfeeder its number is recorded as
+  `Last card completed: #N` regardless of good or bad, and the log shows
+  `Last card processed: #N`.
+
+## [0.9.060] - 2026-12-29
+
+### Fixed
+
+- **No card left without a number in PLC CONTROL:** a physical card could
+  reach a station with `—` shown when the feeder sensor did not pulse low
+  between consecutive cards or when a new feeder edge arrived while
+  position 1 was still occupied.  Card entry is now detected from the
+  feeder rising edge **or** an occupied feeder after position 1 becomes
+  empty, and new-card events are queued until position 1 is free instead
+  of overwriting an existing card number.  Every card on stations 01-10
+  now always carries its number.
+
 ## [0.9.059] - 2026-12-29
 
 ### Fixed
