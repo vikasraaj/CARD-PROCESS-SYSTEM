@@ -428,6 +428,8 @@ class MainWindow(QMainWindow):
             lambda: self._controls_page.set_last_completed(0)
         )
         self._controls_page.data_file_changed.connect(self._on_data_file_loaded)
+        if self._controls_page.data_file:
+            self._on_data_file_loaded()
         self._controls_page.manual_selection_changed.connect(self._logs_page.set_manual_row_numbers)
         self._traceability.card_completed.connect(
             lambda card_number, _good: self._controls_page.set_last_completed(card_number)

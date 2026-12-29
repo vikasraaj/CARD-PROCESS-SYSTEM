@@ -432,15 +432,7 @@ class LogsPage(QWidget):
         )
         if not path:
             return
-        content = (
-            "=== LIVE OUTPUT DATA ===\n"
-            + "\n".join(",".join(r) for r in self.output_rows)
-            + "\n\n=== PLC EXCHANGE LOG ===\n"
-            + self._plc_log.toPlainText()
-            + "\n\n=== LASER EXCHANGE LOG ===\n"
-            + self._laser_log.toPlainText()
-            + "\n"
-        )
+        content = "SlNo,CardSlNo,ChipNo\n" + "\n".join(",".join(r[1:]) for r in self.output_rows) + "\n"
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(content)
         self._logs_saved = True
@@ -495,15 +487,7 @@ class LogsPage(QWidget):
         rej_path = os.path.join(target_dir, f"{self._job_base}_reject.in")
 
         with open(log_path, "w", encoding="utf-8") as fh:
-            fh.write(
-                "=== LIVE OUTPUT DATA ===\n"
-                + "\n".join(",".join(r) for r in self.output_rows)
-                + "\n\n=== PLC EXCHANGE LOG ===\n"
-                + self._plc_log.toPlainText()
-                + "\n\n=== LASER EXCHANGE LOG ===\n"
-                + self._laser_log.toPlainText()
-                + "\n"
-            )
+            fh.write("SlNo,CardSlNo,ChipNo\n" + "\n".join(",".join(r[1:]) for r in self.output_rows) + "\n")
         with open(csv_path, "w", encoding="utf-8") as fh:
             fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
         reject_lines = [
