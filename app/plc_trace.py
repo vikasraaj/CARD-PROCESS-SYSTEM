@@ -117,6 +117,8 @@ class CardTraceability(QObject):
         self._last_position_df: float | None = None
         #: last feeder sensor state (rising-edge detection)
         self._last_feeder_present = False
+        #: card-entry events waiting for feeder position 1 to become free
+        self._pending_entries = 0
         #: (device, card_number) pairs already recorded
         self._processed: set[tuple[str, int]] = set()
         #: (device, card_number) -> good/bad result
@@ -188,6 +190,7 @@ class CardTraceability(QObject):
             self._card_numbers.clear()
             self._processed.clear()
             self._last_feeder_present = False
+            self._pending_entries = 0
         self.positions_changed.emit()
 
     def set_total_cards(self, count: int) -> None:
@@ -247,25 +250,60 @@ class CardTraceability(QObject):
                 self._last_position_df -= steps * STATION_STEP_MM
                 self._shift_cards_backward(steps)
 
-        # 2) Feeder card present rising edge -> new card at position 1.
-        if feeder_present and not self._last_feeder_present:
-            self._enter_new_card()
-        self._last_feeder_present = feeder_present
+        # 2) Feeder card present: queue new card entry events without ever
+        #    overwriting a card already tracked at position 1.
+        self._process_feeder(feeder_present)
 
     # ── Card lifecycle (all called from GUI thread via _on_poll_done) ─────
+    def _process_feeder(self, feeder_present: bool) -> None:
+        """Assign numbers to cards arriving at the feeder (position 1).
+
+        A new card event is either a rising edge of the feeder sensor or
+        the feeder sensor still being ON after position 1 became empty
+        (consecutive cards with no low gap).  If position 1 is still
+        occupied, the event is queued and placed as soon as it is free, so
+        a card number can never be overwritten or lost (which used to
+        leave a physical card on the belt with no number shown).
+        """
+        rising = feeder_present and not self._last_feeder_present
+        self._last_feeder_present = feeder_present
+        with self._lock:
+            if rising:
+                self._pending_entries += 1
+            # Sensor ON with an empty feeder station means an unnumbered
+            # card is present (e.g. sensor never went low between cards).
+            if (
+                feeder_present
+                and self._card_numbers.get(1) is None
+                and self._pending_entries == 0
+            ):
+                self._pending_entries += 1
+
+        while True:
+            entered: int | None = None
+            with self._lock:
+                if (
+                    self._pending_entries <= 0
+                    or self._card_numbers.get(1) is not None
+                ):
+                    break
+                self._pending_entries -= 1
+                self._next_card_number += 1
+                entered = self._next_card_number
+                self._card_numbers[1] = entered
+                total = self._total_cards
+            self.card_entered.emit(entered)
+            self.positions_changed.emit()
+            # Last card reached the feeder -> auto-empty the machine
+            # (R415 ON) so the feeder is freed for the next batch.
+            if total > 0 and entered == total:
+                self.last_card_at_feeder.emit(entered)
+
     def _enter_new_card(self) -> None:
         """A new card arrives at the feeder (position 1)."""
         with self._lock:
-            self._next_card_number += 1
-            number = self._next_card_number
-            self._card_numbers[1] = number
-            total = self._total_cards
-        self.card_entered.emit(number)
-        self.positions_changed.emit()
-        # Last card reached the feeder -> auto-empty the machine (R415 ON)
-        # so the feeder is freed for the next batch to load again.
-        if total > 0 and number == total:
-            self.last_card_at_feeder.emit(number)
+            self._pending_entries += 1
+        self._process_feeder(self._last_feeder_present)
 
     def _shift_cards_forward(self, steps: int) -> None:
         """Shift all card numbers forward one station at a time."""
@@ -379,6 +417,7 @@ class CardTraceability(QObject):
             with self._lock:
                 self._last_position_df = None
                 self._last_feeder_present = False
+                self._pending_entries = 0
                 # Belt positions are unknown after a disconnect, so clear
                 # them.  The card number counter is KEPT so that when the
                 # PLC reconnects the job continues from where it left off

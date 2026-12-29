@@ -11,6 +11,19 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.060] - 2026-12-29
+
+### Fixed
+
+- **No card left without a number in PLC CONTROL:** a physical card could
+  reach a station with `—` shown when the feeder sensor did not pulse low
+  between consecutive cards or when a new feeder edge arrived while
+  position 1 was still occupied.  Card entry is now detected from the
+  feeder rising edge **or** an occupied feeder after position 1 becomes
+  empty, and new-card events are queued until position 1 is free instead
+  of overwriting an existing card number.  Every card on stations 01-10
+  now always carries its number.
+
 ## [0.9.059] - 2026-12-29
 
 ### Fixed
