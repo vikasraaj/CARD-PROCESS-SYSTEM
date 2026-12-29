@@ -11,6 +11,15 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.069] - 2026-12-29
+
+### Added
+
+- **LIVE OUTPUT DATA in LASER MODE ONLY:** each card marked by the laser
+  adds a row built from the loaded data file: `SINo` = belt sequence number,
+  `CardSINo` = the row's `PNUMBER`, `ChipNo` = the row's `CARDNO`. One row per
+  card number; loading a new data file clears the rows.
+
 ## [0.9.068] - 2026-12-29
 
 ### Changed

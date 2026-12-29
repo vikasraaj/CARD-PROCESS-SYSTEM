@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.068 · Platform: Windows · Status: first window implemented
+Version: 0.9.069 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -546,8 +546,13 @@ data file supplies `PNUMBER` and `CARDNO`. The laser receives the **PNUMBER**
 plain text. It is sent when the laser is ready and the laser trigger (`R1503`)
 is ON (a rising edge of both together). The laser result is GOOD only when the
 send succeeds; it is BAD, and nothing is sent, when the card has no data row or
-the laser is not connected. LIVE OUTPUT DATA is not populated in LASER MODE
-ONLY, which has no chip-reading device.
+the laser is not connected.
+
+In **LASER MODE ONLY** LIVE OUTPUT DATA is filled from the loaded data file
+only, when the laser cycle for a card completes at station 08: `#` = row
+number, `SINo` = belt sequence number, `CardSINo` = the data row's
+`PNUMBER`, and `ChipNo` = the data row's `CARDNO`. The row is added once per
+card number, and loading a new data file clears the rows.
 
 Card numbers and job data are read on the poll that sees the ready edge, so
 each result is recorded against the card that triggered the device even if

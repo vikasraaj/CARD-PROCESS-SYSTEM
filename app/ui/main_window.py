@@ -502,6 +502,8 @@ class MainWindow(QMainWindow):
                 self._record_output_row(card_number, chip_no)
         elif device == "laser":
             self._logs_page.add_laser_transaction("OUT", f"Card #{card_number} -> {status}")
+            if mode == "LASER MODE ONLY":
+                self._record_laser_output_row(card_number)
 
     def _record_output_row(self, card_number: int, chip_no: str) -> None:
         """Add one LIVE OUTPUT DATA row for a produced card.
@@ -515,6 +517,20 @@ class MainWindow(QMainWindow):
             return
         card_sino = self._controls_page.card_no_for(card_number)
         self._logs_page.add_output_row(card_number, card_sino, chip_no or "")
+        self._output_cards_seen.add(card_number)
+
+    def _record_laser_output_row(self, card_number: int) -> None:
+        """Add one LIVE OUTPUT DATA row for a laser-marked card (LASER MODE ONLY).
+
+        Both values come from the loaded data file row for this card: the
+        PNUMBER (the data sent to the laser) is written as CardSINo and the
+        file's CARDNO as ChipNo.  A card number is never added twice.
+        """
+        if card_number in self._output_cards_seen:
+            return
+        pnumber = self._controls_page.pnumber_for(card_number)
+        card_no = self._controls_page.card_no_for(card_number)
+        self._logs_page.add_output_row(card_number, pnumber, card_no)
         self._output_cards_seen.add(card_number)
 
     def _on_exchange_row(self, ts, device, command, response, status) -> None:
