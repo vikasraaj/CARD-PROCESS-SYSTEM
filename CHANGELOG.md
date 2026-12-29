@@ -11,6 +11,20 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.063] - 2026-12-29
+
+### Added
+
+- **LIVE OUTPUT DATA in NFC MODE ONLY:** after an NFC scan completes at
+  station 07, the card's belt sequence number selects the matching data
+  file row and adds a live output row: `SINo` = belt sequence number,
+  `CardSINo` = the row's `CARDNO`, `ChipNo` = scanned NFC UID.  Job files
+  with a `PNUMBER CARDNO` header (or no header) are supported and the
+  `CARDNO` column is resolved from the format/data header.  Loading a
+  new data file clears the live output rows and sets `Cards: done / total`
+  to the number of card data rows.  Duplicate output rows for the same
+  card number are ignored.
+
 ## [0.9.062] - 2026-12-29
 
 ### Fixed

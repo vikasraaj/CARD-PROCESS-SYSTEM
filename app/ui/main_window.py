@@ -221,6 +221,7 @@ class MainWindow(QMainWindow):
         self._admin_password = "Admin@12345"
         self._admin_logged_in = False
         self._dev_logged_in = False
+        self._output_cards_seen: set[int] = set()
         self._plc = PlcController(self)
         self._laser = LaserController(self)
         self._nfc = NfcReader(self)
@@ -491,8 +492,23 @@ class MainWindow(QMainWindow):
             uid = getattr(self._production, "_last_nfc_uid", "")
             uid_part = f" · UID {uid}" if uid else ""
             self._logs_page.add_nfc_log(f"Card #{card_number}{uid_part} -> {status}")
+            if self._state.mode == "NFC MODE ONLY":
+                self._record_nfc_output_row(card_number, uid)
         elif "LASER" in dev_upper:
             self._logs_page.add_laser_transaction("OUT", f"Card #{card_number} -> {status}")
+
+    def _record_nfc_output_row(self, card_number: int, uid: str) -> None:
+        """Add one LIVE OUTPUT DATA row for a card scanned in NFC ONLY mode.
+
+        The belt sequence number (card_number) selects the corresponding
+        job data-file row; its CARDNO column is written as CardSINo and
+        the scanned NFC UID as ChipNo.  A CardSINo is never added twice.
+        """
+        if card_number in self._output_cards_seen:
+            return
+        card_sino = self._controls_page.card_no_for(card_number)
+        self._logs_page.add_output_row(card_number, card_sino, uid or "")
+        self._output_cards_seen.add(card_number)
 
     def _on_exchange_row(self, ts, device, command, response, status) -> None:
         """Mirror device-testing exchanges into the LOGS page panels."""
@@ -516,22 +532,19 @@ class MainWindow(QMainWindow):
         )
 
     def _on_data_file_loaded(self) -> None:
-        """Count lines in the loaded data file and set total card count."""
+        """Set the total card count and reset live output for the new job."""
         path = self._controls_page.data_file
         if not path:
             return
-        try:
-            count = 0
-            with open(path, "r", encoding="utf-8", errors="replace") as fh:
-                for _ in fh:
-                    count += 1
-            self._controls_page.set_total_cards(count)
-            self._traceability.set_total_cards(count)
-            self._logs.add(
-                "INFO", f"Data file loaded: {count} card(s) total."
-            )
-        except OSError as exc:
-            self._logs.add("ERROR", f"Could not count data file lines: {exc}")
+        count = self._controls_page.data_row_count()
+        self._controls_page.set_total_cards(count)
+        self._traceability.set_total_cards(count)
+        self._logs_page.set_cards_total(count)
+        self._logs_page.clear_output()
+        self._output_cards_seen.clear()
+        self._logs.add(
+            "INFO", f"Data file loaded: {count} card(s) total."
+        )
 
     def _empty_machine(self) -> None:
         """Operator pressed EMPTY button — turn on R415 to eject all cards from belt."""

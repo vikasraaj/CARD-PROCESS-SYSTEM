@@ -72,6 +72,8 @@ class ControlsPage(QWidget):
         self._format_path = ""
         self._data_path = ""
         self._data_lines: list[str] = []
+        self._header_rows = 0
+        self._cardno_col = 1
         self._apdu_script: APDUScript | None = None
         self._apdu_path = ""
         self._output_dir = str(Path.home())
@@ -99,6 +101,78 @@ class ControlsPage(QWidget):
     @property
     def data_lines(self) -> list[str]:
         return list(self._data_lines)
+
+    def data_row_count(self) -> int:
+        """Number of card data rows (a header line is not counted)."""
+        return max(0, len(self._data_lines) - self._header_rows)
+
+    def data_row_cells(self, card_number: int) -> list[str] | None:
+        """Return the data-file row cells for 1-based *card_number*.
+
+        When manual card selection is active, card #1 maps to the first
+        selected row and so on; otherwise card #N maps directly to data
+        row N.  An optional header line is skipped.
+        """
+        try:
+            number = int(card_number)
+        except (TypeError, ValueError):
+            return None
+        if number < 1:
+            return None
+        if self._manual_active and self._manual_selection:
+            if number > len(self._manual_selection):
+                return None
+            line_number = self._manual_selection[number - 1]
+        else:
+            if number > self.data_row_count():
+                return None
+            line_number = number + self._header_rows
+        if line_number < 1 or line_number > len(self._data_lines):
+            return None
+        return _split_row(self._data_lines[line_number - 1])
+
+    def card_no_for(self, card_number: int) -> str:
+        """Return the job file's CARDNO for 1-based *card_number*.
+
+        The CARDNO column comes from the format file header when loaded,
+        or from a header row in the data file; otherwise the second
+        column (PNUMBER, CARDNO) is used.  Returns ``""`` when unavailable.
+        """
+        cells = self.data_row_cells(card_number)
+        if not cells:
+            return ""
+        if 0 <= self._cardno_col < len(cells):
+            return cells[self._cardno_col]
+        return ""
+
+    def _refresh_header_layout(self) -> None:
+        """Detect a data-file header row and the CARDNO column index."""
+        fmt_cols: list[str] = []
+        if self._format_path:
+            try:
+                fmt_lines = [l for l in _read_lines(self._format_path) if l.strip()]
+                if fmt_lines:
+                    fmt_cols = _split_row(fmt_lines[0])
+            except OSError:
+                fmt_cols = []
+        first = _split_row(self._data_lines[0]) if self._data_lines else []
+        header_words = {"PNUMBER", "CARDNO", "CARD_NO", "CARD NO"}
+        header_detected = False
+        if first:
+            upper_first = [cell.strip().upper() for cell in first]
+            upper_fmt = [cell.strip().upper() for cell in fmt_cols]
+            if upper_fmt and upper_first[: len(upper_fmt)] == upper_fmt:
+                header_detected = True
+            elif any(cell in header_words for cell in upper_first):
+                header_detected = True
+        self._header_rows = 1 if header_detected else 0
+        header_cells = first if header_detected else (fmt_cols or first)
+        upper_cols = [cell.strip().upper() for cell in header_cells]
+        self._cardno_col = 1 if len(header_cells) > 1 else 0
+        for index, name in enumerate(upper_cols):
+            if name in ("CARDNO", "CARD_NO", "CARD NO") or "CARDNO" in name:
+                self._cardno_col = index
+                break
 
     @property
     def apdu_script(self) -> APDUScript | None:
@@ -345,6 +419,7 @@ class ControlsPage(QWidget):
         self._format_field.setText(os.path.basename(path))
         self._format_field.setToolTip(path)
         self._format_preview_btn.setEnabled(True)
+        self._refresh_header_layout()
         self.log_message.emit("OK", f"Format file loaded: {os.path.basename(path)}")
         self._refresh_laser_info()
 
@@ -385,9 +460,12 @@ class ControlsPage(QWidget):
             else False
         )
         self._data_path = path
-        self.data_file_changed.emit(path)
         self._data_lines = lines
-        self._data_field.setText(f"{os.path.basename(path)} ({len(lines)} rows)")
+        self._refresh_header_layout()
+        self.data_file_changed.emit(path)
+        self._data_field.setText(
+            f"{os.path.basename(path)} ({self.data_row_count()} rows)"
+        )
         self._data_field.setToolTip(path)
         self._data_preview_btn.setEnabled(True)
         self._laser_btn.setEnabled(True)
