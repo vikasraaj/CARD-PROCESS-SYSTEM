@@ -973,6 +973,31 @@ class TestingPage(QWidget):
     # ══════════════════════════════════════════════════════════════════════
     # Log table (GUI thread only)
     # ══════════════════════════════════════════════════════════════════════
+    def append_nfc_log(self, message: str, status: str = "INFO") -> None:
+        """Append a status/event line to the NFC EXCHANGE LOG box."""
+        if not hasattr(self, "_nfc_auto_timer"):
+            self._nfc_auto_15693 = False
+            self._nfc_auto_14443 = False
+            self._nfc_auto_timer = QTimer(self)
+            self._nfc_auto_timer.setInterval(1000)
+            self._nfc_auto_timer.timeout.connect(self._test_nfc)
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        color = "#15803d" if status == "OK" else "#b91c1c" if status == "ERROR" else "#1d4ed8"
+        self._prepend_log(self._nfc_log, f"[{ts}] {message}", color)
+        if "ISO 15693 Auto-Inventory ENABLED" in message:
+            self._nfc_auto_15693 = True
+        elif "ISO 15693 Auto-Inventory DISABLED" in message:
+            self._nfc_auto_15693 = False
+        if "ISO 14443A Auto-Inventory ENABLED" in message:
+            self._nfc_auto_14443 = True
+        elif "ISO 14443A Auto-Inventory DISABLED" in message:
+            self._nfc_auto_14443 = False
+        if self._nfc_auto_15693 or self._nfc_auto_14443:
+            if not self._nfc_auto_timer.isActive():
+                self._nfc_auto_timer.start()
+        else:
+            self._nfc_auto_timer.stop()
+
     def _prepend_log(self, text_edit: QTextEdit, text: str, color: str) -> None:
         cursor = text_edit.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.Start)

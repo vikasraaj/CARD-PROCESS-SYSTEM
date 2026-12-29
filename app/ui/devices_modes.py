@@ -242,7 +242,7 @@ class DeviceCard(Card):
         self._connect_cb = connect_cb
         self._footer = footer
         self._icon_path = icon_path
-        self.setMinimumHeight(150)
+        self.setMinimumHeight(220)
         self._build(fields)
         device.status_changed.connect(self._on_status)
         self._on_status(device.NAME, device.status, device.detail)
@@ -266,7 +266,7 @@ class DeviceCard(Card):
 
         divider = QFrame()
         divider.setFrameShape(QFrame.Shape.HLine)
-        divider.setStyleSheet("color: #dbe3ee; background: #dbe3ee; max-height: 1px;")
+        divider.setStyleSheet("color: #ffffff; background: #ffffff; max-height: 1px;")
         layout.addWidget(divider)
 
         body_row = QHBoxLayout()
@@ -297,19 +297,27 @@ class DeviceCard(Card):
         field_row.addStretch(1)
         for caption, widget in fields:
             self.inputs[caption] = widget
+            if isinstance(widget, QLineEdit):
+                widget.setStyleSheet(
+                    "background-color: #ffffff; color: #000000; font-weight: bold; border: 1.5px solid #000000; border-radius: 6px;"
+                )
             field_row.addWidget(FieldColumn(caption, widget))
         field_row.addStretch(1)
         right_col.addLayout(field_row)
 
         self._detail = DetailLabel()
+        self._detail.setStyleSheet("color: #000000; font-weight: bold;")
         right_col.addWidget(self._detail)
 
         self._connect_btn = button("CONNECT", "ConnectButton")
         self._connect_btn.setCheckable(True)
         self._connect_btn.clicked.connect(self._toggle)
         btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
         btn_row.addStretch(1)
         btn_row.addWidget(self._connect_btn)
+        if self._footer is not None:
+            btn_row.addWidget(self._footer)
         btn_row.addStretch(1)
         right_col.addLayout(btn_row)
         right_col.addStretch(1)
@@ -318,12 +326,6 @@ class DeviceCard(Card):
         if self._icon_path is not None:
             body_row.addSpacing(104)
         layout.addLayout(body_row, stretch=1)
-
-        if self._footer is not None:
-            footer_row = QHBoxLayout()
-            footer_row.addStretch(1)
-            footer_row.addWidget(self._footer)
-            layout.addLayout(footer_row)
 
     # ── Behaviour ─────────────────────────────────────────────────────────
     def _toggle(self) -> None:
@@ -351,8 +353,9 @@ class DeviceCard(Card):
         self.setStyleSheet(
             f'QFrame[class="DeviceCard"] {{ background: {bg}; border: 2px solid {border}; border-radius: 10px; }}'
             'QFrame[class="DeviceCard"] QLabel { color: #000000; font-weight: bold; }'
-            'QFrame[class="DeviceCard"] QLineEdit[class="DeviceInput"] { background: #ffffff; color: #000000; font-weight: bold; border: 1px solid #94a3b8; border-radius: 6px; }'
-            'QFrame[class="DeviceCard"] QLineEdit[class="DeviceInput"][readOnly="true"] { background: #f8fafc; color: #000000; border: 1px solid #cbd5e1; }'
+            'QFrame[class="DeviceCard"] QLabel[class="DetailLabel"] { color: #000000; font-weight: bold; }'
+            'QFrame[class="DeviceCard"] QLineEdit[class="DeviceInput"] { background: #ffffff; color: #000000; font-weight: bold; border: 1.5px solid #000000; border-radius: 6px; }'
+            'QFrame[class="DeviceCard"] QLineEdit[class="DeviceInput"][readOnly="true"] { background: #f8fafc; color: #000000; border: 1.5px solid #000000; }'
             'QFrame[class="DeviceCard"] QPushButton { background: #2563eb; color: #ffffff; border: 1px solid #1d4ed8; border-radius: 6px; font-weight: bold; padding: 6px 14px; }'
             'QFrame[class="DeviceCard"] QPushButton:hover { background: #1d4ed8; }'
             f'QFrame[class="DeviceCard"] QPushButton[class="ConnectButton"] {{ background: {conn_bg}; border-color: {conn_hover}; }}'
@@ -364,6 +367,7 @@ class DevicesModesPage(QWidget):
     """The first window: four device cards + the working-mode selector."""
 
     log_message = pyqtSignal(str, str)  # level, message
+    nfc_auto_inventory_changed = pyqtSignal(str)  # message for Testing NFC EXCHANGE LOG
     _readers_ready = pyqtSignal(list)   # PC/SC reader names, from a worker
     _atr_params_ready = pyqtSignal(dict)  # ATR settings dict, from a worker
     _atr_apply_done = pyqtSignal(dict)    # apply errors {field: message}
@@ -403,18 +407,7 @@ class DevicesModesPage(QWidget):
 
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self) -> None:
-        # Scrollable so the page never clips on a short panel (1366x768 is the
-        # smallest screen this runs on); scrollbars appear only when needed.
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        container = QWidget()
-        scroll.setWidget(container)
-        outer.addWidget(scroll)
-
-        layout = QVBoxLayout(container)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
         layout.setSpacing(8)
 
@@ -422,11 +415,15 @@ class DevicesModesPage(QWidget):
         layout.addWidget(SectionLabel("DEVICES"))
 
         grid = QGridLayout()
-        grid.setSpacing(8)
+        grid.setSpacing(12)
+        grid.setRowStretch(0, 1)
+        grid.setRowStretch(1, 1)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
 
         port_validator = QIntValidator(1, 65535, self)
 
-        plc_ip = _input(PLC_DEFAULT_IP)
+        plc_ip = _input(PLC_DEFAULT_IP, read_only=True)
         plc_ip.setMinimumWidth(170)
         plc_ip.setToolTip("Keyence KV PLC · Host Link over TCP (port 8501)")
         plc_card = DeviceCard(
@@ -453,7 +450,6 @@ class DevicesModesPage(QWidget):
 
         self._reader_field = _input("Auto-detecting reader...", read_only=True)
         self._reader_field.setMinimumWidth(240)
-        self._reader_field.setToolTip("PC/SC contact reader attached to this PC")
         self._parameter_btn = button("PARAMETER", "ToolButton")
         self._parameter_btn.setMinimumWidth(150)
         self._parameter_btn.setMinimumHeight(36)
@@ -1061,6 +1057,16 @@ class DevicesModesPage(QWidget):
         auto_row = QHBoxLayout()
         self._nfc_auto_15693 = QCheckBox("ISO 15693 Auto-Inventory")
         self._nfc_auto_14443 = QCheckBox("ISO 14443A Auto-Inventory")
+        self._nfc_auto_15693.toggled.connect(
+            lambda checked: self.nfc_auto_inventory_changed.emit(
+                f"ISO 15693 Auto-Inventory {'ENABLED' if checked else 'DISABLED'}"
+            )
+        )
+        self._nfc_auto_14443.toggled.connect(
+            lambda checked: self.nfc_auto_inventory_changed.emit(
+                f"ISO 14443A Auto-Inventory {'ENABLED' if checked else 'DISABLED'}"
+            )
+        )
         auto_row.addWidget(self._nfc_auto_15693)
         auto_row.addWidget(self._nfc_auto_14443)
         auto_row.addStretch(1)

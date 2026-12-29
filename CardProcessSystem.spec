@@ -21,6 +21,7 @@ a = Analysis(
     datas=[
         ("assets/techware_logo.jpg", "assets"),
         ("assets/app_icon.ico", "assets"),
+        ("assets/devices/*.png", "assets/devices"),
     ],
     hiddenimports=[
         "PyQt6.QtWidgets",
@@ -79,7 +80,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="CardProcessSystem_v0.9.042",
+    name="CardProcessSystem_v0.9.056",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

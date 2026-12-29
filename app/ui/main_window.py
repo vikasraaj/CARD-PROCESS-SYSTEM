@@ -409,6 +409,9 @@ class MainWindow(QMainWindow):
         for device in self._devices:
             device.logged.connect(self._logs.add)
         self._devices_page.log_message.connect(self._logs.add)
+        self._devices_page.nfc_auto_inventory_changed.connect(
+            self._testing_page.append_nfc_log
+        )
         self._testing_page.log_message.connect(self._logs.add)
         self._plc_io_page.log_message.connect(self._logs.add)
         self._plc_manual_page.log_message.connect(self._logs.add)
@@ -487,6 +490,10 @@ class MainWindow(QMainWindow):
             self._logs_page.add_laser_transaction(
                 "OUT", f"{command} {response}".strip(), ts
             )
+        elif device == "CONTACT READER":
+            self._logs_page.add_contact_log(f"{command} -> {response} ({status})", ts)
+        elif device == "NFC READER":
+            self._logs_page.add_nfc_log(f"{command} -> {response} ({status})", ts)
 
     def _on_data_file_loaded(self) -> None:
         """Count lines in the loaded data file and set total card count."""

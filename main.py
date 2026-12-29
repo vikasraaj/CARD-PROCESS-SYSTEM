@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QFont, QIcon
 from PyQt6.QtWidgets import QApplication
 
 from app.resources import resource_path
@@ -118,6 +118,7 @@ def main() -> int:
         return _run_watch(sys.argv[1:])
 
     app = QApplication(sys.argv)
+    app.setFont(QFont("Segoe UI", 10))
     app.setApplicationName("Card Process System")
     # Title-bar / taskbar logo for every window (main window and splash).
     app.setWindowIcon(QIcon(resource_path(*ICON_FILE)))

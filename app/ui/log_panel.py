@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QTextEdit,
     QVBoxLayout,
@@ -74,6 +75,12 @@ class LogPanel(QWidget):
         view_btn.setStyleSheet(link_style)
         view_btn.clicked.connect(self._view_logs)
         hdr.addWidget(view_btn)
+
+        clear_btn = QPushButton("🗑 Clear")
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_btn.setStyleSheet(link_style)
+        clear_btn.clicked.connect(self._confirm_clear_logs)
+        hdr.addWidget(clear_btn)
 
         layout.addLayout(hdr)
 
@@ -152,6 +159,11 @@ class LogPanel(QWidget):
         save_btn.clicked.connect(self._save_logs)
         btn_row.addWidget(save_btn)
 
+        clear_btn = QPushButton("🗑 Clear")
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_btn.clicked.connect(self._confirm_clear_logs)
+        btn_row.addWidget(clear_btn)
+
         close_btn = QPushButton("Close")
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         close_btn.clicked.connect(dlg.accept)
@@ -178,5 +190,18 @@ class LogPanel(QWidget):
         if getattr(self, "_view_dlg", None) is not None and self._view_dlg.isVisible():
             self._append_view_line(item.text())
 
+    def _confirm_clear_logs(self) -> None:
+        reply = QMessageBox.question(
+            self,
+            "Clear Logs",
+            "Are you sure you want to clear all logs?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self.clear()
+
     def clear(self) -> None:
         self._list.clear()
+        if getattr(self, "_view_txt", None) is not None:
+            self._view_txt.clear()
