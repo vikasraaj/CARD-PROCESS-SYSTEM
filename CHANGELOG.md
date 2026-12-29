@@ -11,6 +11,40 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.058] - 2026-12-29
+
+### Fixed
+
+- **Card numbering off-by-one:** loading a data file now sets the card
+  counter to `number - 1`, so the first physical card entering the feeder
+  is card **#1** (previously the first card became #2 and row 1 of the
+  data file was skipped).
+- **Card results preserved after completion:** station-10 completion now
+  reads device results with `.get()` instead of `.pop()`, so per-card
+  results remain queryable after the card leaves the belt (needed for
+  output file generation).
+- **PLC disconnect keeps card counter:** reconnecting no longer resets
+  the card numbering to 0; only belt positions are cleared because they
+  are unknown after a disconnect.
+- **Duplicate R415 removed:** automatic EMPTY (R415) now fires only once
+  when the last card reaches the feeder; the redundant station-10
+  completion trigger was removed. The PLC turns R415 off automatically.
+- **Production results without a card:** subsystem results and
+  `card_traced` signals are skipped when no card is at the station,
+  avoiding `None`/`0` card numbers in results and logs.
+- **Last-card check exact match:** `is_last_card()` now uses `==`
+  instead of `>=`.
+
+## [0.9.057] - 2026-12-29
+
+### Added
+
+- **Automatic EMPTY (R415) when last card reaches feeder:** when the last
+  card number from the loaded data file arrives at the feeder (position 1,
+  R1000 rising edge), CPS immediately turns on R415 to empty the machine.
+  This frees the feeder for the next batch to load again.  The EMPTY
+  button on the toolbar also triggers R415 manually at any time.
+
 ## [0.9.056] - 2026-12-29
 
 ### Changed

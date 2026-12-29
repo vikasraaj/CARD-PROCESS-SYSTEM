@@ -426,7 +426,7 @@ class MainWindow(QMainWindow):
         self._traceability.card_completed.connect(
             lambda card_number, good: self._controls_page.set_last_completed(card_number, good)
         )
-        self._traceability.card_completed.connect(self._on_card_completed)
+        self._traceability.last_card_at_feeder.connect(self._write_empty_machine)
         self._toolbar.empty_requested.connect(self._empty_machine)
         self._testing_page._row.connect(self._on_exchange_row)
 
@@ -499,19 +499,12 @@ class MainWindow(QMainWindow):
                 for _ in fh:
                     count += 1
             self._controls_page.set_total_cards(count)
+            self._traceability.set_total_cards(count)
             self._logs.add(
                 "INFO", f"Data file loaded: {count} card(s) total."
             )
         except OSError as exc:
             self._logs.add("ERROR", f"Could not count data file lines: {exc}")
-
-    def _on_card_completed(self, card_number: int, good: bool) -> None:
-        """When the last card in the data file completes, turn on R415 to empty the machine."""
-        if self._controls_page.is_last_card(card_number):
-            self._logs.add(
-                "INFO", f"Last card #{card_number} completed — emptying machine (R415 ON)."
-            )
-            self._write_empty_machine()
 
     def _empty_machine(self) -> None:
         """Operator pressed EMPTY button — turn on R415 to eject all cards from belt."""
