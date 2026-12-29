@@ -539,9 +539,13 @@ class LogsPage(QWidget):
             fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
         self._logs_saved = True
 
+    def clear_output(self) -> None:
+        """Clear only the live output table (counter total kept)."""
+        self._data_table.setRowCount(0)
+        self._update_counter()
+
     def clear_all(self) -> None:
         """Clear both exchange logs and the output table (counter total kept)."""
         self._plc_log.clear()
         self._laser_log.clear()
-        self._data_table.setRowCount(0)
-        self._update_counter()
+        self.clear_output()

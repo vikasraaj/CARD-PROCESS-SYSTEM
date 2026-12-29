@@ -11,6 +11,32 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.064] - 2026-12-29
+
+### Changed
+
+- **NFC BAD result waits for the 3-second scan window:** a BAD NFC result
+  bit (`R1510`) is not asserted until the full 3 s scan timeout has
+  elapsed, whether the reader call blocked until timeout or returned an
+  error early.  A successful UID scan still reports GOOD immediately.
+  The inventory command now accepts a per-call timeout bounded to the
+  remaining scan window, and result-bit pulses are serialised so
+  concurrent worker threads cannot overlap good/bad writes.
+
+## [0.9.063] - 2026-12-29
+
+### Added
+
+- **LIVE OUTPUT DATA in NFC MODE ONLY:** after an NFC scan completes at
+  station 07, the card's belt sequence number selects the matching data
+  file row and adds a live output row: `SINo` = belt sequence number,
+  `CardSINo` = the row's `CARDNO`, `ChipNo` = scanned NFC UID.  Job files
+  with a `PNUMBER CARDNO` header (or no header) are supported and the
+  `CARDNO` column is resolved from the format/data header.  Loading a
+  new data file clears the live output rows and sets `Cards: done / total`
+  to the number of card data rows.  Duplicate output rows for the same
+  card number are ignored.
+
 ## [0.9.062] - 2026-12-29
 
 ### Fixed

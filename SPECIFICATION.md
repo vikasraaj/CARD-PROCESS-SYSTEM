@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.062 · Platform: Windows · Status: first window implemented
+Version: 0.9.064 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -498,8 +498,19 @@ EXCHANGE LOG; right column LIVE OUTPUT DATA (# / SINo / CardSINo /
 ChipNo) with a `Cards: done / total` counter. Rows are fed via the
 page's `add_plc_exchange` / `add_plc_input` / `add_laser_transaction` /
 `add_output_row` APIs; the main window routes PLC error edges,
-initialize/run transitions and device-testing exchanges into it. The
-future production engine will feed produced cards via `add_output_row`.
+initialize/run transitions and device-testing exchanges into it. In
+**NFC MODE ONLY**, when the NFC reader completes a card at station 07 the
+card's belt sequence number selects the matching row of the loaded data
+file (`PNUMBER CARDNO`, with a header row handled when present): the row
+is added to LIVE OUTPUT DATA as `#` (row number), `SINo` = belt sequence
+number, `CardSINo` = the data row's `CARDNO`, and `ChipNo` = the scanned
+NFC UID.  Loading a new data file clears the live output rows and sets
+the counter total to the number of card data rows.
+
+NFC scan timing: an NFC BAD result bit (`R1510`) is asserted only after
+the full 3 s scan window has elapsed, whether the reader call blocked
+until timeout or returned an error early; a successful UID scan reports
+GOOD immediately.  Result-bit pulses are serialised between workers.
 
 ### 5.8 Placeholder pages
 

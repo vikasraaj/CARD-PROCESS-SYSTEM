@@ -692,9 +692,19 @@ class RRHFOEM04Client:
     def iso14443a_halt(self) -> None:
         self.send_command(CommandCode.ISO14443A_HALT)
 
-    def iso14443a_inventory(self) -> Optional[bytes]:
+    def iso14443a_inventory(
+        self,
+        *,
+        timeout: Optional[float] = None,
+        retries: Optional[int] = None,
+    ) -> Optional[bytes]:
         """Return UID bytes of a present ISO 14443A card, or None if no card is present."""
-        resp = self.send_command(CommandCode.ISO14443A_INVENTORY, check_error=False)
+        resp = self.send_command(
+            CommandCode.ISO14443A_INVENTORY,
+            check_error=False,
+            timeout=timeout,
+            retries=retries,
+        )
         if not resp.ok:
             return None
         if len(resp.data) < 1:
