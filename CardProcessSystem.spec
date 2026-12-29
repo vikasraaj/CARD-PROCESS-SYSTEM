@@ -80,7 +80,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="CardProcessSystem_v0.9.059",
+    name="CardProcessSystem_v0.9.062",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

@@ -225,8 +225,20 @@ class ProductionEngine(QObject):
             deadline = time.monotonic() + NFC_SCAN_TIMEOUT_S
             uid = ""
             try:
-                remaining = max(0.05, deadline - time.monotonic())
-                uid = self._nfc.inventory(timeout=remaining) or ""
+                # Retry until a UID is read or the full scan window ends.
+                # Each inventory attempt is bounded by the time remaining,
+                # so a blocking timeout cannot extend beyond the window.
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    uid = self._nfc.inventory(timeout=remaining) or ""
+                    if uid:
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    time.sleep(min(0.05, remaining))
                 good = bool(uid)
             except Exception:
                 good = False
