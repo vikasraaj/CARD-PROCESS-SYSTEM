@@ -6,6 +6,7 @@ import threading
 
 from PyQt6.QtCore import QObject
 
+from ..apdu import APDUScript, APDUScriptRunner, ScriptOutcome
 from .base import (
     STATUS_CONNECTED,
     STATUS_DISCONNECTED,
@@ -30,6 +31,9 @@ class ContactReader(Device):
         self._reader_name = ""
         self._connection = None
         self._lock = threading.Lock()
+        # One production APDU run at a time on the card (ATR cards arrive
+        # faster than a long script can finish).
+        self._card_lock = threading.Lock()
         # Bumped on every connect/disconnect so a slow connect thread can
         # never publish (resurrect) a connection after DISCONNECT.
         self._generation = 0
@@ -203,6 +207,23 @@ class ContactReader(Device):
             return None
         self._io_error = ""
         return atr
+
+    def run_script(self, script: APDUScript) -> ScriptOutcome:
+        """Run the APDU *script* on the seated card (production ATR station).
+
+        Serialised with ``_card_lock``.  Reconnects once when no connection
+        is open.  Never raises: a failure is reported in the outcome.
+        """
+        with self._card_lock:
+            connection = self.connection
+            if connection is None and self.get_atr() is not None:
+                connection = self.connection
+            if connection is None:
+                return ScriptOutcome(ok=False, error="no card in the contact reader")
+            try:
+                return APDUScriptRunner().run_for_chip(connection, script)
+            except Exception as exc:
+                return ScriptOutcome(ok=False, error=f"script error: {exc}")
 
     def get_protocol(self) -> int | None:
         """Active protocol of the open card connection (T0=1, T1=2, …)."""

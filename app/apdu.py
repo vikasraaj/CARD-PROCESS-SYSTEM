@@ -286,11 +286,64 @@ class StepResult:
         return f"{self.sw1:02X} {self.sw2:02X}"
 
 
+def decode_chip_no(data: list[int]) -> str:
+    """Turn the data returned by a query into the chip number text.
+
+    Printable ASCII (ignoring 00/FF padding at the end) is returned as text,
+    e.g. ``N10050041R``.  Anything else is returned as upper-case hex of the
+    full response so no byte is silently dropped.
+    """
+    if not data:
+        return ""
+    trimmed = list(data)
+    while trimmed and trimmed[-1] in (0x00, 0xFF):
+        trimmed.pop()
+    if trimmed and all(0x20 <= byte <= 0x7E for byte in trimmed):
+        return bytes(trimmed).decode("ascii").strip()
+    return "".join(f"{byte:02X}" for byte in data)
+
+
+@dataclass
+class ScriptOutcome:
+    """Result of running an APDU script for one card in production."""
+
+    ok: bool
+    chip_no: str = ""
+    failed_step: str = ""
+    error: str = ""
+
+
 class APDUScriptRunner:
     """Executes a parsed APDUScript against an open card connection."""
 
     def __init__(self) -> None:
         self._apdu = APDUManager()
+
+    def run_for_chip(self, conn, script: APDUScript) -> ScriptOutcome:
+        """Run *script* for production and return the card's chip number.
+
+        The chip number is the response data of the first ``Q`` (GET DATA)
+        step that returns data.  The run stops at the first failing step
+        (``RST`` failures are tolerated, as in the manual test), so a card
+        is never sent further commands after an error.
+        """
+        chip_no = ""
+        for result in self.iter_steps(conn, script):
+            if not result.apdu_hex:
+                continue  # P validation lines carry no command
+            kind = result.label.split(" ", 1)[0]
+            if not result.ok:
+                if kind == "RST":
+                    continue
+                return ScriptOutcome(
+                    ok=False,
+                    chip_no=chip_no,
+                    failed_step=result.label,
+                    error=result.note or f"SW {result.status_word}",
+                )
+            if kind == "Q" and not chip_no and result.response_hex:
+                chip_no = decode_chip_no(APDUManager.from_hex(result.response_hex))
+        return ScriptOutcome(ok=True, chip_no=chip_no)
 
     def iter_steps(self, conn, script: APDUScript):
         """Yield a StepResult per script step (P steps are validation only)."""

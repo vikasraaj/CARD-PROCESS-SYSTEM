@@ -11,6 +11,38 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.067] - 2026-12-29
+
+### Added
+
+- **CONTACT MODE ONLY live output:** the ATR station now fills LIVE OUTPUT
+  DATA like NFC MODE ONLY. `SINo` = belt sequence number, `CardSINo` = the
+  loaded data row's `CARDNO`, `ChipNo` = the chip number the card returns
+  for the APDU script's first `Q` (GET DATA) step.
+- **ATR runs the loaded APDU script:** production ATR was only checking
+  that an ATR existed. It now runs the whole script on the card (serialised
+  on the card), stops at the first failing step (failed `RST` tolerated),
+  and reports GOOD only when the script passes. Without a script the station
+  checks the ATR only and warns once.
+- **Laser sends PNUMBER:** when the laser and the laser trigger are ready
+  together, CPS sends the card's `PNUMBER` from the loaded data file to the
+  laser. Nothing is sent, and the card is BAD, when the card has no data row.
+
+### Fixed
+
+- **Laser was always marked GOOD:** the engine sent the placeholder `TEST`
+  and treated the `(ok, detail)` tuple from the laser as truthy. The result
+  now follows the real send outcome, and the laser sends the job PNUMBER.
+- **ATR production results not logged to the contact log:** the device name
+  `atr` did not match the contact-log routing. It is now routed correctly.
+- **Card number read late:** the card number and job data were read on the
+  worker thread, after the belt could have moved. They are now read on the
+  poll that sees the ready edge.
+- **Laser cycle missed when trigger came after ready:** the laser now starts
+  on the rising edge of ready AND trigger together.
+- **NFC/chip value race:** the NFC UID was read from a shared attribute by
+  the GUI thread. The chip number now travels with the result signal.
+
 ## [0.9.066] - 2026-12-29
 
 ### Fixed

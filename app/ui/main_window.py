@@ -233,12 +233,11 @@ class MainWindow(QMainWindow):
         self._run_control = PlcRunController(self._plc, self._initialize, self)
         self._speed_measure = PlcSpeedMeasure(self._plc, self._run_control, self._state, self)
         self._traceability = CardTraceability(self._plc, self._state, self)
+        self._build()
         self._production = ProductionEngine(
             self._plc, self._contact, self._nfc, self._laser, self._state,
-            self._traceability, self
+            self._traceability, self._controls_page, self
         )
-
-        self._build()
         self._wire()
         self._logs.add("INFO", "Application started.")
 
@@ -482,35 +481,39 @@ class MainWindow(QMainWindow):
         if dlg is not None and dlg.isVisible():
             dlg.update_errors(self._plc_errors)
 
-    def _on_production_card_traced(self, device: str, card_number: int, good: bool) -> None:
+    def _on_production_card_traced(
+        self, device: str, card_number: int, good: bool, chip_no: str
+    ) -> None:
         status = "GOOD" if good else "BAD"
         self._logs.add(
             "OK" if good else "ERROR",
             f"Production {device}: card #{card_number} {'good' if good else 'bad'}",
         )
-        dev_upper = device.upper()
-        if "CONTACT" in dev_upper:
-            self._logs_page.add_contact_log(f"Card #{card_number} -> {status}")
-        elif "NFC" in dev_upper:
-            uid = getattr(self._production, "_last_nfc_uid", "")
-            uid_part = f" · UID {uid}" if uid else ""
+        if device == "atr":
+            chip_part = f" · CHIP {chip_no}" if chip_no else ""
+            self._logs_page.add_contact_log(f"Card #{card_number}{chip_part} -> {status}")
+            if self._state.mode == "CONTACT MODE ONLY":
+                self._record_output_row(card_number, chip_no)
+        elif device == "nfc":
+            uid_part = f" · UID {chip_no}" if chip_no else ""
             self._logs_page.add_nfc_log(f"Card #{card_number}{uid_part} -> {status}")
             if self._state.mode == "NFC MODE ONLY":
-                self._record_nfc_output_row(card_number, uid)
-        elif "LASER" in dev_upper:
+                self._record_output_row(card_number, chip_no)
+        elif device == "laser":
             self._logs_page.add_laser_transaction("OUT", f"Card #{card_number} -> {status}")
 
-    def _record_nfc_output_row(self, card_number: int, uid: str) -> None:
-        """Add one LIVE OUTPUT DATA row for a card scanned in NFC ONLY mode.
+    def _record_output_row(self, card_number: int, chip_no: str) -> None:
+        """Add one LIVE OUTPUT DATA row for a produced card.
 
         The belt sequence number (card_number) selects the corresponding
-        job data-file row; its CARDNO column is written as CardSINo and
-        the scanned NFC UID as ChipNo.  A CardSINo is never added twice.
+        job data-file row; its CARDNO column is written as CardSINo and the
+        chip number read from the card (ATR script query or NFC UID) as
+        ChipNo.  A card number is never added twice for one job.
         """
         if card_number in self._output_cards_seen:
             return
         card_sino = self._controls_page.card_no_for(card_number)
-        self._logs_page.add_output_row(card_number, card_sino, uid or "")
+        self._logs_page.add_output_row(card_number, card_sino, chip_no or "")
         self._output_cards_seen.add(card_number)
 
     def _on_exchange_row(self, ts, device, command, response, status) -> None:

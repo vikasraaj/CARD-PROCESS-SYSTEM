@@ -74,6 +74,7 @@ class ControlsPage(QWidget):
         self._data_lines: list[str] = []
         self._header_rows = 0
         self._cardno_col = 1
+        self._pnumber_col = 0
         self._apdu_script: APDUScript | None = None
         self._apdu_path = ""
         self._output_dir = str(Path.home())
@@ -131,6 +132,17 @@ class ControlsPage(QWidget):
             return None
         return _split_row(self._data_lines[line_number - 1])
 
+    def pnumber_for(self, card_number: int) -> str:
+        """Return the job file's PNUMBER (sent to the laser) for *card_number*.
+
+        ``""`` when the card has no data row.  The PNUMBER column is taken
+        from the header; without one, the first column is used.
+        """
+        cells = self.data_row_cells(card_number)
+        if not cells or not 0 <= self._pnumber_col < len(cells):
+            return ""
+        return cells[self._pnumber_col].strip()
+
     def card_no_for(self, card_number: int) -> str:
         """Return the job file's CARDNO for 1-based *card_number*.
 
@@ -169,9 +181,13 @@ class ControlsPage(QWidget):
         header_cells = first if header_detected else (fmt_cols or first)
         upper_cols = [cell.strip().upper() for cell in header_cells]
         self._cardno_col = 1 if len(header_cells) > 1 else 0
+        self._pnumber_col = 0
         for index, name in enumerate(upper_cols):
             if name in ("CARDNO", "CARD_NO", "CARD NO") or "CARDNO" in name:
                 self._cardno_col = index
+        for index, name in enumerate(upper_cols):
+            if name == "PNUMBER":
+                self._pnumber_col = index
                 break
 
     @property

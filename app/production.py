@@ -16,24 +16,29 @@ GLOBAL RULES
 SUBSYSTEMS
 ----------
 ATR (contact reader):
-  Condition: mode allows ATR  AND atr_ready  == ON  (polled every 5 ms)
-  Action:    run APDU script on card at station 04
-  Result:    status OK   -> atr_good  = ON
-             status NOT_OK -> atr_bad  = ON (only)
+  Condition: mode allows ATR  AND atr_ready  == ON  (rising edge)
+  Action:    run the loaded APDU script on the card at station 04; its
+             first GET DATA (Q) response is the chip number
+  Result:    script OK     -> atr_good = ON, chip number recorded
+             script failed -> atr_bad  = ON (only)
 
 NFC:
-  Condition: mode allows NFC  AND nfc_ready  == ON  (polled every 5 ms)
+  Condition: mode allows NFC  AND nfc_ready  == ON  (rising edge)
   Action:    scan card at station 07
   Result:    status OK   -> nfc_good  = ON
              status NOT_OK -> nfc_bad  = ON (only)
 
 LASER:
   Condition: mode allows LASER AND laser_ready == ON AND laser_trigger_ready == ON
-             (polled every 5 ms)
-  Action:    wait for laser column request, then send requested column data
-             at station 08
-  Result:    transfer_status OK   -> laser_good  = ON
-             transfer_status NOT_OK -> laser_bad  = ON (only)
+             (rising edge of the two together)
+  Action:    send the card's PNUMBER from the loaded data file to the laser
+             for the card at station 08
+  Result:    sent OK        -> laser_good = ON
+             not sent       -> laser_bad  = ON (only)
+
+Card numbers and job data are captured on the poll that sees the ready
+edge, so a worker thread always reports against the card that triggered
+it even if the belt moves on while the device is working.
 
 Busy bits (R1200-R1208) are NOT used by the production engine.  They are
 available for other purposes.  Ready bits alone trigger each subsystem.
@@ -46,6 +51,9 @@ import time
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
+from typing import Protocol
+
+from .apdu import APDUScript
 from .devices import (
     STATUS_CONNECTED,
     ContactReader,
@@ -61,6 +69,15 @@ from .plc_transport import (
 )
 from .plc_trace import CardTraceability, STATION_ATR, STATION_LASER, STATION_NFC
 from .state import MACHINE_RUNNING, AppState
+
+
+class JobSource(Protocol):
+    """The loaded job the production engine reads (implemented by CONTROLS)."""
+
+    @property
+    def apdu_script(self) -> APDUScript | None: ...
+
+    def pnumber_for(self, card_number: int) -> str: ...
 
 #: Production poll interval (milliseconds): 5 ms as specified.
 POLL_INTERVAL_MS = 5
@@ -101,7 +118,8 @@ class ProductionEngine(QObject):
     """
 
     cycle_done = pyqtSignal(str, bool)          # device name, True=good / False=bad
-    card_traced = pyqtSignal(str, int, bool)    # device, card_number, True=good / False=bad
+    #: device, card_number, True=good / False=bad, chip number ("" if none)
+    card_traced = pyqtSignal(str, int, bool, str)
     failed = pyqtSignal(str)                    # human-readable error message
 
     _poll_done = pyqtSignal(object)      # (ready_bits) | error text
@@ -114,6 +132,7 @@ class ProductionEngine(QObject):
         laser: LaserController,
         state: AppState,
         card_trace: CardTraceability,
+        job: JobSource,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -123,8 +142,10 @@ class ProductionEngine(QObject):
         self._laser = laser
         self._state = state
         self._card_trace = card_trace
+        self._job = job
         self._poll_busy = False
         self._last_error = ""
+        self._warned_no_script = False
         # Last known ready state per device (rising-edge detection).
         self._last_ready: dict[str, bool] = {"atr": False, "nfc": False, "laser": False}
         # Serialise result-bit write/pulse sequences between worker threads.
@@ -170,9 +191,9 @@ class ProductionEngine(QObject):
         ready = {
             "atr": ready_bits[READY_ATR],
             "nfc": ready_bits[READY_NFC],
-            "laser": ready_bits[READY_LASER],
+            # Laser cycle starts when laser ready and trigger ready are both ON.
+            "laser": ready_bits[READY_LASER] and ready_bits[READY_LASER_TRIGGER],
         }
-        laser_trigger_ready = ready_bits[READY_LASER_TRIGGER]
 
         active = active_devices(self._state.mode)
 
@@ -181,49 +202,63 @@ class ProductionEngine(QObject):
                 continue
             current = bool(ready.get(name, False))
             last = self._last_ready.get(name, False)
-            # Rising edge only: fire once per ready OFF->ON transition.
-            if not (current and not last):
-                self._last_ready[name] = current
-                continue
             self._last_ready[name] = current
-
-            self._run_subsystem(name, laser_trigger_ready)
+            # Rising edge only: fire once per ready OFF->ON transition.
+            if current and not last:
+                self._run_subsystem(name)
 
     # ── Subsystem runners ────────────────────────────────────────────────
-    def _run_subsystem(self, name: str, laser_trigger_ready: bool) -> None:
+    def _run_subsystem(self, name: str) -> None:
+        """Start one device cycle.  Card number and job data are read here,
+        on the GUI thread, at the moment the ready edge is seen."""
+        card_number = self._card_number_for_device(name)
         if name == "atr":
-            self._run_atr()
+            self._run_atr(card_number, self._job.apdu_script)
         elif name == "nfc":
-            self._run_nfc()
+            self._run_nfc(card_number)
         elif name == "laser":
-            if not laser_trigger_ready:
-                return
-            self._run_laser()
+            pnumber = self._job.pnumber_for(card_number) if card_number else ""
+            self._run_laser(card_number, pnumber)
 
     def _card_number_for_device(self, device: str) -> int | None:
         """Return the card number currently at *device*'s station position."""
         position = DEVICE_STATION_POSITION[device]
         return self._card_trace.card_number_at(position)
 
-    def _run_atr(self) -> None:
-        """Run APDU script on the contact card at station 04."""
+    def _run_atr(self, card_number: int | None, script: APDUScript | None) -> None:
+        """Run the loaded APDU script on the contact card at station 04."""
 
         def task() -> None:
-            card_number = self._card_number_for_device("atr")
-            try:
-                atr = self._contact.get_atr()
-                good = bool(atr)
-            except Exception:
-                good = False
-            self._set_result("atr", card_number, good)
+            chip_no = ""
+            if script is None:
+                if not self._warned_no_script:
+                    self._warned_no_script = True
+                    self.failed.emit(
+                        "No APDU script loaded: ATR station checks the ATR only "
+                        "and records no chip number."
+                    )
+                try:
+                    good = bool(self._contact.get_atr())
+                except Exception:
+                    good = False
+            else:
+                outcome = self._contact.run_script(script)
+                good = outcome.ok
+                chip_no = outcome.chip_no
+                if not good:
+                    where = f" at {outcome.failed_step}" if outcome.failed_step else ""
+                    self.failed.emit(
+                        f"ATR script failed for card #{card_number}{where}: "
+                        f"{outcome.error or 'no response'}"
+                    )
+            self._set_result("atr", card_number, good, chip_no)
 
         threading.Thread(target=task, daemon=True).start()
 
-    def _run_nfc(self) -> None:
+    def _run_nfc(self, card_number: int | None) -> None:
         """Scan for an NFC card at station 07."""
 
         def task() -> None:
-            card_number = self._card_number_for_device("nfc")
             deadline = time.monotonic() + NFC_SCAN_TIMEOUT_S
             uid = ""
             try:
@@ -244,37 +279,48 @@ class ProductionEngine(QObject):
                 good = bool(uid)
             except Exception:
                 good = False
-            self._last_nfc_uid = uid
             if not good:
                 # Never assert BAD before the full NFC scan window elapsed
                 # (covers both a blocking timeout and an early reader error).
                 remaining = deadline - time.monotonic()
                 if remaining > 0:
                     time.sleep(remaining)
-            self._set_result("nfc", card_number, good)
+            self._set_result("nfc", card_number, good, uid)
 
         threading.Thread(target=task, daemon=True).start()
 
-    def _run_laser(self) -> None:
-        """Wait for laser column request, then send requested column data
-        at station 08."""
+    def _run_laser(self, card_number: int | None, pnumber: str) -> None:
+        """Send the card's PNUMBER to the laser at station 08 when the
+        laser trigger is ready."""
 
         def task() -> None:
-            card_number = self._card_number_for_device("laser")
-            try:
-                ok = self._laser.send("TEST")
+            good = False
+            if card_number is None:
+                self.failed.emit("Laser not sent: no card at the laser station.")
+            elif not pnumber:
+                self.failed.emit(
+                    f"Laser not sent: card #{card_number} has no PNUMBER in the data file."
+                )
+            else:
+                try:
+                    ok, detail = self._laser.send(pnumber)
+                except Exception as exc:
+                    ok, detail = False, str(exc)
                 good = bool(ok)
-            except Exception:
-                good = False
-            self._set_result("laser", card_number, good)
+                if not good:
+                    self.failed.emit(f"Laser send failed for card #{card_number}: {detail}")
+            self._set_result("laser", card_number, good, "")
 
         threading.Thread(target=task, daemon=True).start()
 
-    def _set_result(self, device: str, card_number: int | None, good: bool) -> None:
+    def _set_result(
+        self, device: str, card_number: int | None, good: bool, chip_no: str = ""
+    ) -> None:
         """Pulse the good or bad result bit ON briefly, then OFF.
 
         Good and bad are never ON at the same time.  The result is recorded
-        against *card_number* for traceability.
+        against *card_number* for traceability, together with the chip number
+        read for that card (if any).
         """
         good_device = DEVICE_GOOD[device]
         bad_device = DEVICE_BAD[device]
@@ -297,7 +343,7 @@ class ProductionEngine(QObject):
             self._card_trace.record_result(device, card_number, good)
         self.cycle_done.emit(device, good)
         if card_number is not None:
-            self.card_traced.emit(device, card_number, good)
+            self.card_traced.emit(device, card_number, good, chip_no)
 
     # ── Machine state / PLC status ───────────────────────────────────────
     def _on_machine_state(self, state: str) -> None:
