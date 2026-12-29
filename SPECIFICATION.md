@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.065 · Platform: Windows · Status: first window implemented
+Version: 0.9.066 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -683,10 +683,15 @@ All defaults live in the source (no config file yet):
 
 ```powershell
 build.bat        # -> dist\CardProcessSystem.exe
+                 #    + dist\CardProcessSystem_v<APP_VERSION>.exe
 ```
 
 The EXE is a single file (Python, PyQt6, pyscard, extended ATR library,
-Keyence client and assets bundled). Deploy by copying it to the target PC.
+Keyence client and assets bundled). The PyInstaller spec always writes the
+stable name `dist\CardProcessSystem.exe`; `build.bat` copies it to the
+versioned name from `APP_VERSION` as well, so older versioned EXEs in
+`dist` remain untouched and must not be confused with the current build.
+Deploy by copying the newly built file to the target PC.
 
 Self-check after a build:
 

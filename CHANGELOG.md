@@ -11,6 +11,21 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.066] - 2026-12-29
+
+### Fixed
+
+- **Build output now always produces the current EXE:** the PyInstaller
+  spec had a hard-coded `CardProcessSystem_v0.9.062` output name instead of
+  the documented `dist\CardProcessSystem.exe`, so rebuilds were overwritten
+  as an older-looking filename and smoke tests/launches could still hit
+  stale versioned EXEs.  The spec now always builds `dist\CardProcessSystem.exe`
+  and `build.bat` also writes a current versioned copy
+  `dist\CardProcessSystem_v<APP_VERSION>.exe` (for v0.9.066:
+  `CardProcessSystem_v0.9.066.exe`).  Wait-time linkage remains ATR
+  `DM50.D`, NFC/ATS `DM52.D`, laser timeout `DM54.D`; changing the laser
+  field writes `DM54.D` directly and polling reads the same register.
+
 ## [0.9.065] - 2026-12-29
 
 ### Changed
