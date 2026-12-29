@@ -257,7 +257,7 @@ class MainWindow(QMainWindow):
     def _build(self) -> None:
         central = QWidget()
         central.setObjectName("CentralWidget")
-        central.setStyleSheet("#CentralWidget { border: 2px solid #155eef; }")
+        central.setStyleSheet("#CentralWidget { background-color: #eef6ff; border: 2px solid #155eef; }")
         self.setCentralWidget(central)
 
         root = QVBoxLayout(central)

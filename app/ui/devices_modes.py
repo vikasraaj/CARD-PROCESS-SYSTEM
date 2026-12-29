@@ -348,7 +348,7 @@ class DeviceCard(Card):
         if status == STATUS_CONNECTED:
             bg, border = "#b0cef7", "#1d4ed8"
         else:
-            bg, border = "#f9b4b4", "#b91c1c"
+            bg, border = "#fee2e2", "#dc2626"
         conn_bg, conn_hover = ("#dc2626", "#b91c1c") if active else ("#2563eb", "#1d4ed8")
         self.setStyleSheet(
             f'QFrame[class="DeviceCard"] {{ background: {bg}; border: 2px solid {border}; border-radius: 10px; }}'

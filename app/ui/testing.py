@@ -118,6 +118,19 @@ class TestingPage(QWidget):
     # Build
     # ══════════════════════════════════════════════════════════════════════
     def _build(self) -> None:
+        self.setStyleSheet(
+            "QWidget, QScrollArea { background: #eef6ff; }"
+            "QFrame[class=\"Card\"] { background: #e0f2fe; border: 2px solid #38bdf8; border-radius: 10px; }"
+            "QLabel { color: #000000; font-weight: bold; background: transparent; }"
+            "QLabel[class=\"SectionLabel\"], QLabel[class=\"PanelTitle\"] { color: #000000; font-weight: 800; background: transparent; }"
+            "QCheckBox { color: #000000; font-weight: bold; background: transparent; }"
+            "QLineEdit { background: #ffffff; color: #000000; border: 1.5px solid #3b82f6; border-radius: 6px; padding: 4px 8px; font-weight: 600; }"
+            "QTextEdit { background: #fef9c3; color: #000000; border: 2px solid #eab308; border-radius: 8px; padding: 6px; font-family: Consolas, monospace; font-size: 14px; font-weight: 600; }"
+            "QPushButton { background: #bae6fd; color: #0c4a6e; border: 1.5px solid #0284c7; border-radius: 6px; font-weight: bold; padding: 5px 12px; }"
+            "QPushButton[class=\"LogIconBtn\"] { background: #ffffff; color: #0c4a6e; border: 1.5px solid #0284c7; border-radius: 5px; padding: 0px; }"
+            "QPushButton:hover { background: #7dd3fc; }"
+            "QPushButton:disabled { background: #e9d5ff; color: #6b21a8; border-color: #c084fc; }"
+        )
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
@@ -272,6 +285,22 @@ class TestingPage(QWidget):
         clear_btn.clicked.connect(self._clear_contact_log)
         ctrl_row.addWidget(clear_btn)
         ctrl_row.addStretch(1)
+
+        c_save_btn = QPushButton("💾")
+        set_class(c_save_btn, "LogIconBtn")
+        c_save_btn.setFixedSize(32, 32)
+        c_save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        c_save_btn.setToolTip("Save logs")
+        c_save_btn.clicked.connect(lambda: self._save_log_text(self._contact_log, "contact_reader_logs.txt"))
+        ctrl_row.addWidget(c_save_btn)
+
+        c_copy_btn = QPushButton("📋")
+        set_class(c_copy_btn, "LogIconBtn")
+        c_copy_btn.setFixedSize(32, 32)
+        c_copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        c_copy_btn.setToolTip("Copy logs")
+        c_copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self._contact_log.toPlainText()))
+        ctrl_row.addWidget(c_copy_btn)
         col.addLayout(ctrl_row)
 
         contact_frame, self._contact_log = self._make_log_box(
@@ -314,6 +343,22 @@ class TestingPage(QWidget):
         nfc_log_hdr_layout.setContentsMargins(0, 0, 0, 0)
         nfc_log_hdr_layout.addWidget(SectionLabel("EXCHANGE LOG"))
         nfc_log_hdr_layout.addStretch(1)
+
+        n_save_btn = QPushButton("💾")
+        set_class(n_save_btn, "LogIconBtn")
+        n_save_btn.setFixedSize(32, 32)
+        n_save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        n_save_btn.setToolTip("Save logs")
+        n_save_btn.clicked.connect(lambda: self._save_log_text(self._nfc_log, "nfc_reader_logs.txt"))
+        nfc_log_hdr_layout.addWidget(n_save_btn)
+
+        n_copy_btn = QPushButton("📋")
+        set_class(n_copy_btn, "LogIconBtn")
+        n_copy_btn.setFixedSize(32, 32)
+        n_copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        n_copy_btn.setToolTip("Copy logs")
+        n_copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self._nfc_log.toPlainText()))
+        nfc_log_hdr_layout.addWidget(n_copy_btn)
         col.addWidget(nfc_log_hdr)
         nfc_frame, self._nfc_log = self._make_log_box(
             "nfc reader logs", "nfc_reader_logs.txt"
@@ -343,9 +388,11 @@ class TestingPage(QWidget):
         icon_row.setSpacing(4)
 
         save_btn = QPushButton("💾")
-        save_btn.setFixedSize(24, 24)
+        set_class(save_btn, "LogIconBtn")
+        save_btn.setFixedSize(26, 26)
         save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         save_btn.setToolTip("Save logs")
+        save_btn.hide()
         save_btn.setStyleSheet(
             "QPushButton { border: none; background: transparent; font-size: 13px; }"
             "QPushButton:hover { background: #eef2f6; border-radius: 4px; }"
@@ -354,9 +401,11 @@ class TestingPage(QWidget):
         icon_row.addWidget(save_btn)
 
         copy_btn = QPushButton("📋")
-        copy_btn.setFixedSize(24, 24)
+        set_class(copy_btn, "LogIconBtn")
+        copy_btn.setFixedSize(26, 26)
         copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         copy_btn.setToolTip("Copy logs")
+        copy_btn.hide()
         copy_btn.setStyleSheet(
             "QPushButton { border: none; background: transparent; font-size: 13px; }"
             "QPushButton:hover { background: #eef2f6; border-radius: 4px; }"
