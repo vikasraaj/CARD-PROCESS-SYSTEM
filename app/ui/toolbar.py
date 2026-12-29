@@ -85,7 +85,7 @@ class Toolbar(QFrame):
         self._speed_input = QSpinBox()
         set_class(self._speed_input, "SpeedInput")
         self._speed_input.setRange(0, 9999)
-        self._speed_input.setValue(1000)
+        self._speed_input.setValue(0)
         self._speed_input.setButtonSymbols(
             QAbstractSpinBox.ButtonSymbols.NoButtons
         )
@@ -96,7 +96,7 @@ class Toolbar(QFrame):
         speed_layout.addWidget(self._speed_input, stretch=1)
         layout.addWidget(speed_box, stretch=1)
 
-        self._admin_btn = button("ADMIN LOGIN", "ToolButton")
+        self._admin_btn = button("LOGIN", "ToolButton")
         self._admin_btn.setStyleSheet("color: #000000;")
         self._admin_btn.clicked.connect(self.admin_login_requested)
         layout.addWidget(self._admin_btn, stretch=1)
@@ -110,6 +110,8 @@ class Toolbar(QFrame):
 
     def apply_state(self, machine_state: str) -> None:
         self._machine_state = machine_state
+        if machine_state != "RUNNING":
+            self._speed_input.setValue(0)
         enabled = _ENABLED.get(machine_state, set())
         for key, btn in self._buttons.items():
             btn.setEnabled(key in enabled)

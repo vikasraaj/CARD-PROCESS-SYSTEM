@@ -775,6 +775,17 @@ QLabel[class="SplashTitle"] {
     color: $accent;
 }
 
+QLabel[class="SplashVersion"] {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: $accent;
+    background: $panel_alt;
+    border: 1px solid $border_soft;
+    border-radius: 10px;
+    padding: 3px 14px;
+}
+
 QLabel[class="SplashStatus"] {
     font-size: 12px;
     color: $text_muted;

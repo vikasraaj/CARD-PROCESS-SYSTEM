@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..resources import resource_path
+from ..state import APP_VERSION
 from ..theme import set_class
 
 LOGO_FILE = ("assets", "techware_logo.jpg")
@@ -64,6 +65,11 @@ class SplashScreen(QWidget):
         set_class(title, "SplashTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
+
+        version = QLabel(f"v{APP_VERSION}")
+        set_class(version, "SplashVersion")
+        version.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(version, alignment=Qt.AlignmentFlag.AlignCenter)
 
         layout.addStretch(1)
 
