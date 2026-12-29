@@ -488,7 +488,9 @@ class MainWindow(QMainWindow):
         if "CONTACT" in dev_upper:
             self._logs_page.add_contact_log(f"Card #{card_number} -> {status}")
         elif "NFC" in dev_upper:
-            self._logs_page.add_nfc_log(f"Card #{card_number} -> {status}")
+            uid = getattr(self._production, "_last_nfc_uid", "")
+            uid_part = f" · UID {uid}" if uid else ""
+            self._logs_page.add_nfc_log(f"Card #{card_number}{uid_part} -> {status}")
         elif "LASER" in dev_upper:
             self._logs_page.add_laser_transaction("OUT", f"Card #{card_number} -> {status}")
 

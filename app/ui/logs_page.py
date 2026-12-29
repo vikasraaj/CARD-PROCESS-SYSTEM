@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime
 
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QTextCursor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -315,34 +316,44 @@ class LogsPage(QWidget):
             "NFC": self._nfc_logs,
             "LASER": self._laser_logs,
         }.get(view, self._laser_logs)
-        self._laser_log.setPlainText("\n".join(logs))
+        self._laser_log.setHtml("<br>".join(self._format_log_html(e) for e in logs))
+
+    def _format_log_html(self, entry: str) -> str:
+        upper = entry.upper()
+        if "GOOD" in upper or "(OK)" in upper:
+            color = "#15803d"
+        elif "BAD" in upper or "ERROR" in upper or "FAIL" in upper:
+            color = "#dc2626"
+        else:
+            color = "#000000"
+        safe = entry.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        return f'<span style="color:{color}; font-weight:600;">{safe}</span>'
+
+    def _prepend_device_log(self, logs: list[str], view_key: str, entry: str) -> None:
+        logs.insert(0, entry)
+        if self._active_log_view == view_key:
+            cursor = self._laser_log.textCursor()
+            cursor.movePosition(QTextCursor.MoveOperation.Start)
+            cursor.insertHtml(self._format_log_html(entry) + "<br>")
 
     def add_contact_log(self, text: str, timestamp: str | None = None) -> None:
         stamp = timestamp or _now()
         entry = f"[{stamp}] {text}"
-        self._contact_logs.append(entry)
-        if self._active_log_view == "CONTACT":
-            self._laser_log.append(entry)
+        self._prepend_device_log(self._contact_logs, "CONTACT", entry)
 
     def add_nfc_log(self, text: str, timestamp: str | None = None) -> None:
         stamp = timestamp or _now()
         entry = f"[{stamp}] {text}"
-        self._nfc_logs.append(entry)
-        if self._active_log_view == "NFC":
-            self._laser_log.append(entry)
+        self._prepend_device_log(self._nfc_logs, "NFC", entry)
+
     def add_laser_transaction(
         self, direction: str, data: str, timestamp: str | None = None
     ) -> None:
-        """Append one laser transaction (IN = laser asked, OUT = we sent)."""
+        """Prepend one laser transaction (IN = laser asked, OUT = we sent)."""
         ts = timestamp or _now()
-        if direction.upper() == "IN":
-            prefix, color = "ASK", PALETTE["accent"]
-        else:
-            prefix, color = "OUT", PALETTE["connected"]
-        self._laser_log.append(
-            f'<span style="color:{PALETTE["text_muted"]};">[{ts}]</span>  '
-            f'<span style="color:{color};"><b>{prefix}</b>  {data}</span>'
-        )
+        prefix = "ASK" if direction.upper() == "IN" else "OUT"
+        entry = f"[{ts}] {prefix}  {data}"
+        self._prepend_device_log(self._laser_logs, "LASER", entry)
 
     # ── Live output data ──────────────────────────────────────────────────
     def set_cards_total(self, total: int) -> None:

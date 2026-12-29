@@ -217,6 +217,7 @@ class ProductionEngine(QObject):
             card_number = self._card_number_for_device("nfc")
             try:
                 uid = self._nfc.inventory()
+                self._last_nfc_uid = uid or ""
                 good = bool(uid)
             except Exception:
                 good = False

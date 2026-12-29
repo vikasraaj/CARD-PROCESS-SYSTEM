@@ -157,11 +157,7 @@ class Toolbar(QFrame):
         # (R400 ON with B01 OFF).  When paused (R400 ON with B01 ON),
         # START resumes the machine — allowed even though machine_state
         # is MACHINE_RUNNING while R400 is still ON.
-        start_enabled = (
-            self._initialized
-            and (not self._running or self._pause_flag)
-            and (self._machine_state in (MACHINE_READY, MACHINE_PAUSED) or self._pause_flag)
-        )
+        start_enabled = self._initialized and (not self._running or self._pause_flag)
         self._buttons["start"].setEnabled(start_enabled)
 
         # PAUSE: enabled when running (R400 ON).
