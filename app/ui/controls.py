@@ -64,6 +64,8 @@ class ControlsPage(QWidget):
     log_message = pyqtSignal(str, str)
     data_file_changed = pyqtSignal(str)  # level, message
     manual_selection_changed = pyqtSignal(list)
+    #: Emitted when the operator manually sets LAST CARD COMPLETED (#N).
+    last_card_set_manually = pyqtSignal(int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -760,11 +762,11 @@ class ControlsPage(QWidget):
     # ── Last card completed ───────────────────────────────────────────────
     def _start_line_text(self, line: int) -> str:
         if line <= 0:
-            return "Last card: 0  (PLC will start from card #1)"
+            return "Last card: 0  (feeder starts from card #1)"
         total = len(self._manual_selection) if self._manual_selection else len(self._data_lines)
         if total > 0 and line >= total:
             return f"Last card completed: #{line}  (all {total} cards done)"
-        return f"Last card completed: #{line}  (PLC starts from #{line + 1})"
+        return f"Last card completed: #{line}  (feeder starts from #{line + 1})"
 
     def set_last_completed(self, line: int, good: bool = True) -> None:
         """Update the completed-card position (run progress / manual set).
@@ -794,8 +796,8 @@ class ControlsPage(QWidget):
             self,
             "Set Last Card Completed",
             f"Enter the last card number that was successfully completed.\n\n"
-            f"  0 = No card done yet - PLC will start from card #1\n"
-            f"  N = Card #N was last done - PLC will start from card #(N+1)\n\n"
+            f"  0 = No card done yet - feeder will start from card #1\n"
+            f"  N = Card #N was last done - feeder will start from card #(N+1)\n\n"
             f"Job file has {total} cards.  Range: 1 - {total}.",
             min(max(1, self._last_completed), total),
             1,
@@ -809,7 +811,7 @@ class ControlsPage(QWidget):
             self,
             "Confirm Start Position",
             f"Set last completed card to #{value}?\n\n"
-            f"Production will start from card #{next_card}.\n\n"
+            f"Feeder numbering will start from card #{next_card}.\n\n"
             "This position is forced: it overrides what the output files "
             "say and is kept until you change it or load another job.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -818,10 +820,11 @@ class ControlsPage(QWidget):
         if confirm != QMessageBox.StandardButton.Yes:
             return
         self.set_last_completed(value)
+        self.last_card_set_manually.emit(value)
         self.log_message.emit(
             "INFO",
             f"Last card completed set to #{value} (manual) - "
-            f"PLC will start from card #{next_card}.",
+            f"feeder will start from card #{next_card}.",
         )
 
     # ── Previews ──────────────────────────────────────────────────────────

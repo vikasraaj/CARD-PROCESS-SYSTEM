@@ -11,6 +11,33 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.059] - 2026-12-29
+
+### Fixed
+
+- **Feeder numbering starts from the given last card:** manually setting
+  LAST CARD COMPLETED to `#N` now resets card traceability so the first
+  card fed becomes `#(N + 1)` and each subsequent card increments by one
+  (`N+2`, `N+3`, …).  Loading a data file still resets the sequence to #1.
+- **Card numbers shift one station at a time:** belt movement is processed
+  before a simultaneous feeder edge, existing cards shift first and the
+  new card is numbered at the feeder afterwards.  Belt steps now accumulate
+  from DM10.DF (80 mm each) instead of being lost when a single poll reads
+  less than one step.
+- **PLC-managed rejection:** CPS no longer moves BAD cards to the rejection
+  buffer; it only maintains the sequential card numbers on main belt
+  stations 01-10, while the PLC decides which card goes to rejection.
+- **Numbering works in any mode:** traceability polls continuously while
+  the PLC is connected rather than only in RUNNING state, independent of
+  the selected production mode.
+
+### Added
+
+- **Current card number on PLC CONTROL:** every main-belt station box now
+  shows the current card number below the station number (`#123`, or `—`
+  when empty).  Rejection-buffer stations 11-12 are PLC-managed and show
+  `—`.
+
 ## [0.9.058] - 2026-12-29
 
 ### Fixed

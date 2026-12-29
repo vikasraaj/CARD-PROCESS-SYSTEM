@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.058 · Platform: Windows · Status: first window implemented
+Version: 0.9.059 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -432,6 +432,16 @@ while the page is visible and the PLC is connected. If both bits are ON
 for a station, bad takes priority. On PLC disconnect or a failed read all
 stations return to idle; a read failure is logged once per distinct error.
 The last station flashes between light red and white at 450 ms intervals while its bad bit is ON.
+
+Each main-belt station box (01-10) also shows the current card number at
+that station below the station number (`#123`, or `—` when the station is
+empty).  Card numbers enter at INFEEDER starting from the configured first
+card and increment by one for each card fed; they shift one station at a
+time on each 80 mm belt step.  Loading a data file restarts numbering at
+#1; manually setting LAST CARD COMPLETED to #N restarts the feeder at
+#(N + 1).  Numbering runs in every production mode.  Rejection routing is
+managed by the PLC, so rejection-buffer stations 11-12 do not carry CPS
+card numbers and show `—`.
 
 Hovering a station shows `STATION nn · NAME` as a tooltip.
 
