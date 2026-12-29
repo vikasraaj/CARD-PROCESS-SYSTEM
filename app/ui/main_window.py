@@ -404,6 +404,9 @@ class MainWindow(QMainWindow):
 
         for device in self._devices:
             device.logged.connect(self._logs.add)
+        self._logs_page.set_output_folder_getter(
+            lambda: self._controls_page.output_dir
+        )
         self._devices_page.log_message.connect(self._logs.add)
         self._devices_page.nfc_auto_inventory_changed.connect(
             self._testing_page.append_nfc_log
