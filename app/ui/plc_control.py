@@ -211,7 +211,10 @@ class PlcControlPage(QWidget):
         self._enable_pending: list[tuple[str, bool]] = []
         self._enable_writer_lock = threading.Lock()
         self._enable_writer_alive = False
-        # Wait times (ms) for ATR, NFC, Laser — read from/written to DM50/DM51/DM52.
+        # Wait times (ms) for ATR, NFC, Laser — read from/written to
+        # DM50.D / DM52.D / DM54.D.  Values must stay above the NFC
+        # bad-result blocking window; unsafe readings are raised to the
+        # minimum and written back once.
         self._wait_fields: dict[str, QSpinBox] = {}
         self._wait_values: dict[str, int] = {}
         self._waits_known = False
@@ -219,6 +222,7 @@ class PlcControlPage(QWidget):
         self._wait_pending: list[tuple[str, int]] = []
         self._wait_writer_lock = threading.Lock()
         self._wait_writer_alive = False
+        self._wait_low_corrected: set[str] = set()
 
         self._bits_ready.connect(self._on_bits)
         self._write_done.connect(self._on_write_done)
@@ -327,7 +331,8 @@ class PlcControlPage(QWidget):
         enable_layout.addLayout(enable_row)
         root.addWidget(enable_panel)
 
-        # Wait times: ATR, NFC, Laser (1 ms unit, max 10 s = 10000).
+        # Wait times: ATR, NFC, Laser (1 ms unit, strictly above the 3 s
+        # NFC bad-result blocking window, max 10 s = 10000).
         wait_panel = Card("Panel")
         wait_layout = QVBoxLayout(wait_panel)
         wait_layout.setContentsMargins(12, 10, 12, 10)
@@ -435,13 +440,28 @@ class PlcControlPage(QWidget):
         if "waits" in data:
             self._waits_known = True
             for name, value in data["waits"].items():
-                ms = int(value)
+                raw_ms = int(value)
+                ms = max(WAIT_MIN_MS, min(WAIT_MAX_MS, raw_ms))
                 self._wait_values[name] = ms
+                if raw_ms >= WAIT_MIN_MS:
+                    self._wait_low_corrected.discard(name)
                 if name not in self._wait_dirty:
-                    field = self._wait_fields[name]
-                    field.blockSignals(True)
-                    field.setValue(ms)
-                    field.blockSignals(False)
+                    self._apply_wait_state(name, ms)
+                    if (
+                        raw_ms < WAIT_MIN_MS
+                        and name not in self._wait_low_corrected
+                    ):
+                        # Never leave a wait time below the NFC BAD-result
+                        # blocking window: raise it to the safe minimum and
+                        # write that minimum back to the PLC once.
+                        self._wait_low_corrected.add(name)
+                        self.log_message.emit(
+                            "WARN",
+                            f"{self._wait_label(name)} wait time was below "
+                            f"the safe minimum ({WAIT_MIN_MS} ms); set to "
+                            f"{WAIT_MIN_MS} ms.",
+                        )
+                        self._queue_wait(name, WAIT_MIN_MS)
             self._update_wait_enabled()
 
     # ── Enable toggles (COLOR SENSE / FLIPPER) ───────────────────────────
@@ -513,7 +533,7 @@ class PlcControlPage(QWidget):
         # Revert to the last state the PLC actually reported.
         self._apply_enable_state(device, self._enable_state.get(device, False))
 
-    # ── Wait times (ATR / NFC / Laser at DM50 / DM51 / DM52) ───────────────
+    # ── Wait times (ATR / NFC / Laser at DM50.D / DM52.D / DM54.D) ─────────
     def _wait_label(self, name: str) -> str:
         return name.upper()
 
@@ -529,6 +549,9 @@ class PlcControlPage(QWidget):
             field.setEnabled(enabled)
 
     def _on_wait_changed(self, name: str, ms: int) -> None:
+        if ms < WAIT_MIN_MS:
+            ms = WAIT_MIN_MS
+            self._apply_wait_state(name, ms)
         if self._plc.status != STATUS_CONNECTED or not self._waits_known:
             self._apply_wait_state(name, self._wait_values.get(name, ms))
             return
@@ -580,6 +603,7 @@ class PlcControlPage(QWidget):
             self.reset_stations()
             self._enables_known = False
             self._waits_known = False
+            self._wait_low_corrected.clear()
             for device in self._enable_buttons:
                 self._apply_enable_state(device, False)
             for name in self._wait_fields:

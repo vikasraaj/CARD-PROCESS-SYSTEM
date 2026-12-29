@@ -2,7 +2,9 @@
 
 Defines which devices (ATR/contact, NFC, laser) are active in each working
 mode, tracks device ready/busy/result bits from the PLC, and manages the
-per-device wait time (1 ms unit, max 10 s) stored at DM50/DM51/DM52.
+per-device wait time (1 ms unit, max 10 s) stored as 32-bit integers at
+DM50.D (ATR), DM52.D (ATS/NFC) and DM54.D (laser timeout).  Each device
+wait time must be strictly greater than the NFC bad-result blocking window.
 
 Device activation by mode:
 
@@ -67,14 +69,20 @@ DEVICE_BAD: dict[str, str] = {
 }
 
 # ── Wait times (1 ms unit, max 10 s = 10000 ms) ────────────────────────────
-#: Device → data address for the wait time (.U unsigned integer).
+#: Device → data address for the wait time (.D 32-bit integer; each address
+#: occupies two DM words, hence the two-word spacing).
 WAIT_DEVICE: dict[str, str] = {
-    "atr":   "DM50",
-    "nfc":   "DM51",
-    "laser": "DM52",
+    "atr":   "DM50.D",
+    "nfc":   "DM52.D",
+    "laser": "DM54.D",
 }
 
-WAIT_MIN_MS = 1
+#: NFC bad-result blocking window in milliseconds.  The production engine
+#: withholds an NFC BAD result bit for this full window, so every device wait
+#: time must be strictly greater than it or the PLC would time out first.
+NFC_BAD_BLOCKING_MS = 3000
+
+WAIT_MIN_MS = NFC_BAD_BLOCKING_MS + 1
 WAIT_MAX_MS = 10000
 WAIT_DEFAULT_MS = 5000
 

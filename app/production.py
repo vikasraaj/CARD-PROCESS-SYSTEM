@@ -56,6 +56,7 @@ from .devices import (
 from .plc_transport import (
     DEVICE_BAD,
     DEVICE_GOOD,
+    NFC_BAD_BLOCKING_MS,
     active_devices,
 )
 from .plc_trace import CardTraceability, STATION_ATR, STATION_LASER, STATION_NFC
@@ -85,8 +86,9 @@ RESULT_PULSE_S = 0.1
 
 #: NFC scan bad-result window (seconds).  A BAD result bit is only asserted
 #: after this full window has elapsed, even when the reader call blocks
-#: until timeout or returns a failure early.
-NFC_SCAN_TIMEOUT_S = 3.0
+#: until timeout or returns a failure early.  Derived from the shared
+#: blocking constant so the PLC wait-time minimum stays in sync.
+NFC_SCAN_TIMEOUT_S = NFC_BAD_BLOCKING_MS / 1000.0
 
 
 class ProductionEngine(QObject):

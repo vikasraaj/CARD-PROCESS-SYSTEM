@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.064 · Platform: Windows · Status: first window implemented
+Version: 0.9.065 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -472,6 +472,26 @@ Button text/state always follows the real PLC bits. The buttons are
 enabled only while the PLC is connected and enable bits have been read;
 on disconnect or a failed read they lock.
 
+Below the enables, a **DEVICE WAIT TIMES** panel edits the ATR wait,
+NFC (ATS) wait and laser timeout in milliseconds:
+
+| Field | PLC register | Format |
+|---|---|---|
+| ATR wait | `DM50.D` | 32-bit integer, 1 ms units |
+| NFC (ATS) wait | `DM52.D` | 32-bit integer, 1 ms units |
+| LASER timeout | `DM54.D` | 32-bit integer, 1 ms units |
+
+Each `.D` value occupies two consecutive DM words, so the registers are
+spaced two words apart. All three wait times must be **strictly greater
+than the 3-second NFC BAD-result blocking window**, because the PLC waits
+for the result bit within this time and the CPS withholds an NFC BAD
+result for the full 3 seconds. The editable range is therefore
+`3001..10000 ms`, with a default of `5000 ms`. Wait times are polled live
+from the PLC and written on a worker thread; values below the minimum are
+raised to the safe minimum in the UI and written back once, and failed
+writes revert to the last PLC-reported value and log without exposing raw
+PLC addresses.
+
 ### 5.6 CONTROLS
 
 Job/file settings copied from the Card Perso System CONTROL window
@@ -511,6 +531,9 @@ NFC scan timing: an NFC BAD result bit (`R1510`) is asserted only after
 the full 3 s scan window has elapsed, whether the reader call blocked
 until timeout or returned an error early; a successful UID scan reports
 GOOD immediately.  Result-bit pulses are serialised between workers.
+The device wait times in `DM50.D` (ATR), `DM52.D` (NFC/ATS) and `DM54.D`
+(laser) must remain strictly greater than this 3 s blocking window
+(`3001..10000 ms` in the UI, default `5000 ms`).
 
 ### 5.8 Placeholder pages
 

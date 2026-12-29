@@ -11,6 +11,24 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.065] - 2026-12-29
+
+### Changed
+
+- **Device wait-time registers:** ATR wait time is now stored at `DM50.D`
+  (was `DM50.U`), NFC/ATS wait time at `DM52.D`, and laser timeout at
+  `DM54.D`.  The `.D` values are 32-bit integers, each occupying two DM
+  words, so the two-word spacing avoids overlap.
+- **Wait times must exceed the NFC BAD-result blocking window:** all
+  three device wait times must be strictly greater than the 3-second NFC
+  blocking time, otherwise the PLC could time out before the delayed BAD
+  result bit is asserted.  The minimum is now `3001 ms`, the default
+  remains `5000 ms`, and the maximum remains `10000 ms`.  A wait value
+  read from the PLC below the minimum is raised to the safe minimum in
+  the UI and written back once (values are polled live and writes still
+  run on a worker thread).  The production engine derives its 3 s scan
+  window from the same shared blocking constant.
+
 ## [0.9.064] - 2026-12-29
 
 ### Changed
