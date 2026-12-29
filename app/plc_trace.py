@@ -86,6 +86,7 @@ class CardTraceability(QObject):
     card_shifted = pyqtSignal(int, int)  # new_position, card_number
     card_result = pyqtSignal(str, int, bool)  # device, card_number, good/bad
     card_completed = pyqtSignal(int, bool)    # card_number, good/bad at station 10
+    last_card_at_feeder = pyqtSignal(int)   # card number reached feeder (last card auto-empty)
     failed = pyqtSignal(str)             # human-readable error message
 
     _poll_done = pyqtSignal(object)  # (position_df: float, feeder: bool) | error text
@@ -106,6 +107,8 @@ class CardTraceability(QObject):
         self._card_numbers: dict[int, int] = {}
         #: running card number; increments on every new card at feeder
         self._next_card_number = 0
+        #: total number of cards in the loaded data file (0 = unknown)
+        self._total_cards = 0
         #: last belt position read from DM10.DF (for step detection)
         self._last_position_df: float | None = None
         #: last feeder sensor state (rising-edge detection)
@@ -163,9 +166,20 @@ class CardTraceability(QObject):
 
         Used when a data file is loaded: the first physical card that
         enters the feeder becomes card number ``number`` (normally 1).
+        The counter is set to ``number - 1`` so the first increment in
+        ``_enter_new_card`` yields ``number``.
         """
         with self._lock:
-            self._next_card_number = int(number)
+            self._next_card_number = int(number) - 1
+
+    def set_total_cards(self, count: int) -> None:
+        """Set the total number of cards in the loaded data file.
+
+        Used to detect when the last card reaches the feeder so the
+        EMPTY (R415) bit can be triggered automatically.
+        """
+        with self._lock:
+            self._total_cards = max(0, int(count))
 
     def current_card_number(self) -> int:
         """Return the last assigned card number."""
@@ -225,7 +239,12 @@ class CardTraceability(QObject):
             self._next_card_number += 1
             number = self._next_card_number
             self._card_numbers[1] = number
+            total = self._total_cards
         self.card_entered.emit(number)
+        # Last card reached the feeder -> auto-empty the machine (R415 ON)
+        # so the feeder is freed for the next batch to load again.
+        if total > 0 and number == total:
+            self.last_card_at_feeder.emit(number)
 
     def _shift_cards_forward(self, steps: int) -> None:
         """Shift all card numbers forward *steps* stations on belt advance.
@@ -243,13 +262,15 @@ class CardTraceability(QObject):
             # First pass: handle cards at position 10 (outfeeder).
             card_at_10 = self._card_numbers.pop(10, None)
             if card_at_10 is not None:
-                result = self._results.pop(
+                # Read results without deleting them so they remain
+                # queryable after the card completes (output file generation).
+                result = self._results.get(
                     ("laser", card_at_10), None
                 )  # laser is the last device at station 08
                 # If no laser result yet, check any device result for this card.
                 if result is None:
                     for dev in ("atr", "nfc", "laser"):
-                        r = self._results.pop((dev, card_at_10), None)
+                        r = self._results.get((dev, card_at_10), None)
                         if r is not None:
                             result = r
                             break
@@ -339,6 +360,9 @@ class CardTraceability(QObject):
             with self._lock:
                 self._last_position_df = None
                 self._last_feeder_present = False
+                # Belt positions are unknown after a disconnect, so clear
+                # them.  The card number counter is KEPT so that when the
+                # PLC reconnects the job continues from where it left off
+                # (the operator can still force-reset it if needed).
                 self._card_numbers.clear()
-                self._next_card_number = 0
                 self._processed.clear()

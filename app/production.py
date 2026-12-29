@@ -260,10 +260,12 @@ class ProductionEngine(QObject):
         except Exception as exc:
             self.failed.emit(f"Result write failed ({device}): {exc}")
             return
-        # Record result for traceability (even if card_number is None).
-        self._card_trace.record_result(device, card_number, good)
+        # Record result for traceability (skip when no card at station).
+        if card_number is not None:
+            self._card_trace.record_result(device, card_number, good)
         self.cycle_done.emit(device, good)
-        self.card_traced.emit(device, card_number or 0, good)
+        if card_number is not None:
+            self.card_traced.emit(device, card_number, good)
 
     # ── Machine state / PLC status ───────────────────────────────────────
     def _on_machine_state(self, state: str) -> None:

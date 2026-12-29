@@ -153,7 +153,7 @@ class ControlsPage(QWidget):
 
     def is_last_card(self, card_number: int) -> bool:
         """Return True if *card_number* is the last card in the data file."""
-        return self._total_cards > 0 and card_number >= self._total_cards
+        return self._total_cards > 0 and card_number == self._total_cards
 
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self) -> None:
