@@ -552,6 +552,13 @@ QLabel[class="StationIndex"] {
     color: $black;
 }
 
+QLabel[class="StationCard"] {
+    font-family: Consolas;
+    font-size: 12px;
+    font-weight: 800;
+    color: $black;
+}
+
 QFrame[class="StationSwatch"] {
     background: $panel;
     border: 2px solid $border_soft;

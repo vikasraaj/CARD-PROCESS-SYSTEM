@@ -286,7 +286,9 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(_scrollable(self._plc_io_page))
         self._plc_manual_page = PlcManualPage(self._plc)
         self._stack.addWidget(_scrollable(self._plc_manual_page))
-        self._plc_control_page = PlcControlPage(self._plc)
+        self._plc_control_page = PlcControlPage(
+            self._plc, traceability=self._traceability
+        )
         self._stack.addWidget(_scrollable(self._plc_control_page))
         self._controls_page = ControlsPage()
         self._stack.addWidget(_scrollable(self._controls_page))
@@ -413,7 +415,10 @@ class MainWindow(QMainWindow):
         self._controls_page.log_message.connect(self._logs.add)
         self._controls_page.data_file_changed.connect(self._logs_page.set_job_name)
         self._controls_page.data_file_changed.connect(
-            lambda: self._traceability.set_starting_card_number(1)
+            lambda *_args: self._traceability.reset_tracking(1)
+        )
+        self._controls_page.last_card_set_manually.connect(
+            self._on_manual_last_card_set
         )
         self._controls_page.data_file_changed.connect(
             lambda: self._controls_page.set_last_completed(0, good=True)
@@ -499,6 +504,14 @@ class MainWindow(QMainWindow):
             self._logs_page.add_contact_log(f"{command} -> {response} ({status})", ts)
         elif device == "NFC READER":
             self._logs_page.add_nfc_log(f"{command} -> {response} ({status})", ts)
+
+    def _on_manual_last_card_set(self, last_completed: int) -> None:
+        """Manual LAST CARD COMPLETED #N: feeder numbering starts at #(N+1)."""
+        next_card = max(1, int(last_completed) + 1)
+        self._traceability.reset_tracking(next_card)
+        self._logs.add(
+            "INFO", f"Card numbering reset - feeder starts from card #{next_card}."
+        )
 
     def _on_data_file_loaded(self) -> None:
         """Count lines in the loaded data file and set total card count."""

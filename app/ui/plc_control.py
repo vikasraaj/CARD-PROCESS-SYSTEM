@@ -42,6 +42,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..devices import STATUS_CONNECTED, PlcController
+from ..plc_trace import CardTraceability, STATION_POSITION_COUNT
 from ..plc_transport import (
     WAIT_DEVICE,
     WAIT_DEFAULT_MS,
@@ -140,6 +141,14 @@ class Station(QFrame):
         number.setToolTip(tooltip)
         layout.addWidget(number)
 
+        # Current card number at this station (PLC-managed rejection
+        # stations 11-12 are not numbered by the CPS).
+        self._card_label = QLabel("—")
+        set_class(self._card_label, "StationCard")
+        self._card_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._card_label.setToolTip("Current card number at this station")
+        layout.addWidget(self._card_label)
+
         self._flash_timer = QTimer(self)
         self._flash_timer.setInterval(FLASH_INTERVAL_MS)
         self._flash_timer.timeout.connect(self._toggle_flash)
@@ -149,6 +158,10 @@ class Station(QFrame):
     @property
     def name(self) -> str:
         return self._name
+
+    def set_card_number(self, number: int | None) -> None:
+        """Show the current card number at this station (``—`` if none)."""
+        self._card_label.setText(f"#{number}" if number is not None else "—")
 
     def set_state(self, state: str) -> None:
         flashing = (
@@ -179,9 +192,15 @@ class PlcControlPage(QWidget):
     _bits_ready = pyqtSignal(object)  # dict with good/bad/enables/waits | error text
     _write_done = pyqtSignal(str, bool, bool, str)  # device, value, ok, error
 
-    def __init__(self, plc: PlcController, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        plc: PlcController,
+        parent: QWidget | None = None,
+        traceability: CardTraceability | None = None,
+    ) -> None:
         super().__init__(parent)
         self._plc = plc
+        self._traceability = traceability
         self._stations: list[Station] = []
         self._busy = False
         self._last_error = ""
@@ -211,6 +230,11 @@ class PlcControlPage(QWidget):
         self._timer.start()
 
         self._build()
+        if self._traceability is not None:
+            self._traceability.positions_changed.connect(
+                self._refresh_card_numbers
+            )
+        self._refresh_card_numbers()
         self._on_plc_status(plc.NAME, plc.status, plc.detail)
 
     # ── Build ─────────────────────────────────────────────────────────────
@@ -222,9 +246,9 @@ class PlcControlPage(QWidget):
         root.addWidget(SectionLabel("PLC CONTROL"))
 
         hint = QLabel(
-            "INFEED (right) → REJECTION (left) · "
-            "light green = good · light blue = bad · "
-            "light red = rejection (last station flashes)"
+            "INFEED (right) → REJECTION (left) · station number above, "
+            "current card number below · light green = good · "
+            "light blue = bad · light red = rejection (last station flashes)"
         )
         set_class(hint, "Hint")
         hint.setWordWrap(True)
@@ -334,6 +358,15 @@ class PlcControlPage(QWidget):
         root.addWidget(wait_panel)
 
         root.addStretch(1)
+
+    def _refresh_card_numbers(self) -> None:
+        """Show the traceability card number in each station box."""
+        trace = self._traceability
+        for index, station in enumerate(self._stations):
+            number: int | None = None
+            if trace is not None and index < STATION_POSITION_COUNT:
+                number = trace.card_number_at(index + 1)
+            station.set_card_number(number)
 
     # ── Polling (live station good/bad bits from the PLC) ───────────────
     def _poll(self) -> None:
