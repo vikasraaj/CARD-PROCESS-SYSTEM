@@ -377,24 +377,25 @@ QFrame[class="ModesBox"] {
 }
 
 QPushButton[class="ModeButton"] {
-    background: $panel;
-    border: 2px solid $border_soft;
+    background: #dbeafe;
+    border: 2px solid #3b82f6;
+    border-radius: 6px;
     padding: 5px;
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 1px;
-    color: $text;
+    color: #1e3a8a;
 }
 
 QPushButton[class="ModeButton"]:hover {
-    background: $button_hover;
-    border-color: $accent;
+    background: #bfdbfe;
+    border-color: #2563eb;
 }
 
 QPushButton[class="ModeButton"]:checked {
-    background: $accent_soft;
-    border-color: $accent;
-    color: $accent;
+    background: #2563eb;
+    border-color: #1d4ed8;
+    color: #ffffff;
 }
 
 /* ── PLC IO page ───────────────────────────────────────────────────────── */

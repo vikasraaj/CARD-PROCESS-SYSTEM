@@ -68,10 +68,22 @@ class Toolbar(QFrame):
             ("final", "FINAL", self.final_requested, None),
             ("reset", "RESET", self.reset_requested, "danger"),
         ]
+        btn_colors = {
+            "initialize": ("#4f46e5", "#4338ca"),
+            "start": ("#16a34a", "#15803d"),
+            "pause": ("#d97706", "#b45309"),
+            "empty": ("#0891b2", "#0e7490"),
+            "final": ("#7c3aed", "#6d28d9"),
+            "reset": ("#dc2626", "#b91c1c"),
+        }
         for key, text, signal, tone in specs:
             btn = button(text, "ToolButton")
-            if tone is not None:
-                btn.setProperty("tone", tone)
+            bg, hover = btn_colors[key]
+            btn.setStyleSheet(
+                f"QPushButton {{ background: {bg}; color: #ffffff; border: 1.5px solid {hover}; border-radius: 10px; font-weight: bold; }}"
+                f"QPushButton:hover {{ background: {hover}; }}"
+                "QPushButton:disabled { background: #cbd5e1; color: #64748b; border-color: #94a3b8; }"
+            )
             btn.clicked.connect(signal)
             layout.addWidget(btn, stretch=1)
             self._buttons[key] = btn
@@ -79,12 +91,18 @@ class Toolbar(QFrame):
         # ── SPEED box ───────────────────────────────────────────────────
         speed_box = QFrame()
         set_class(speed_box, "SpeedBox")
+        speed_box.setStyleSheet(
+            'QFrame[class="SpeedBox"] { background: #fef3c7; border: 2px solid #d97706; border-radius: 10px; }'
+            'QFrame[class="SpeedBox"] QLabel { color: #92400e; font-weight: bold; background: transparent; border: none; }'
+            'QFrame[class="SpeedBox"] QSpinBox { background: #ffffff; color: #000000; font-weight: bold; border: 1.5px solid #d97706; border-radius: 6px; padding: 2px 6px; }'
+        )
         speed_layout = QHBoxLayout(speed_box)
         speed_layout.setContentsMargins(12, 4, 8, 4)
         speed_layout.setSpacing(8)
 
         speed_label = QLabel("SPEED :")
         self._speed_input = QSpinBox()
+        self._speed_input.setReadOnly(True)
         set_class(self._speed_input, "SpeedInput")
         self._speed_input.setRange(0, 9999)
         self._speed_input.setValue(0)
@@ -99,7 +117,10 @@ class Toolbar(QFrame):
         layout.addWidget(speed_box, stretch=1)
 
         self._admin_btn = button("LOGIN", "ToolButton")
-        self._admin_btn.setStyleSheet("color: #000000;")
+        self._admin_btn.setStyleSheet(
+            "QPushButton { background: #1e40af; color: #ffffff; border: 1.5px solid #1e3a8a; border-radius: 6px; font-weight: bold; }"
+            "QPushButton:hover { background: #1e3a8a; }"
+        )
         self._admin_btn.clicked.connect(self.admin_login_requested)
         layout.addWidget(self._admin_btn, stretch=1)
 
@@ -181,24 +202,24 @@ class Toolbar(QFrame):
             set_flag(btn, "tone", "start")
             if self._running:
                 btn.setStyleSheet(
-                    "background-color: #7c3aed; color: #ffffff; border: 1px solid #7c3aed; font-weight: bold;"
+                    "background-color: #7c3aed; color: #ffffff; border: 1.5px solid #6d28d9; border-radius: 10px; font-weight: bold;"
                 )
             else:
                 btn.setStyleSheet(
-                    "background-color: #1d4ed8; color: #ffffff; border: 1px solid #1d4ed8; font-weight: bold;"
+                    "background-color: #1d4ed8; color: #ffffff; border: 1.5px solid #1e40af; border-radius: 10px; font-weight: bold;"
                 )
             btn.setEnabled(False)
         elif self._initializing:
-            # R301 ON (R300 OFF) -> amber INITIALIZING…, never clickable
-            # until R300 comes ON or R301 drops.
             btn.setText("INITIALIZING…")
-            btn.setStyleSheet("")
-            set_flag(btn, "tone", "warning")
+            btn.setStyleSheet(
+                "background-color: #d97706; color: #ffffff; border: 1.5px solid #b45309; border-radius: 10px; font-weight: bold;"
+            )
             btn.setEnabled(False)
         else:
-            btn.setStyleSheet("")
-            # Neither -> red INITIALIZE, clickable when the machine state
-            # allows it (IDLE / READY / FINISHED per the enable matrix).
             btn.setText("INITIALIZE")
-            set_flag(btn, "tone", "danger")
+            btn.setStyleSheet(
+                "QPushButton { background: #4f46e5; color: #ffffff; border: 1.5px solid #4338ca; border-radius: 10px; font-weight: bold; }"
+                "QPushButton:hover { background: #4338ca; }"
+                "QPushButton:disabled { background: #cbd5e1; color: #64748b; border-color: #94a3b8; }"
+            )
             btn.setEnabled(state_allows)

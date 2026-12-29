@@ -20,9 +20,18 @@ class TabBar(QFrame):
         self._group.setExclusive(True)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(6)
 
+        tab_colors = [
+            ("#dbeafe", "#2563eb"),
+            ("#e0e7ff", "#4f46e5"),
+            ("#cffafe", "#0891b2"),
+            ("#fef3c7", "#d97706"),
+            ("#dcfce7", "#16a34a"),
+            ("#f3e8ff", "#7c3aed"),
+            ("#ffe4e6", "#e11d48"),
+        ]
         for index, title in enumerate(titles):
             # "&&": QPushButton treats a single "&" as a mnemonic marker.
             btn = QPushButton(title.replace("&", "&&"))
@@ -30,6 +39,11 @@ class TabBar(QFrame):
             btn.setCheckable(True)
             if index == len(titles) - 1:
                 set_flag(btn, "last", True)
+            soft, solid = tab_colors[index % len(tab_colors)]
+            btn.setStyleSheet(
+                f"QPushButton {{ background: {soft}; color: #000000; font-weight: bold; border: 1.5px solid {solid}; border-radius: 6px; padding: 8px 4px; }}"
+                f"QPushButton:checked {{ background: {solid}; color: #ffffff; }}"
+            )
             self._group.addButton(btn, index)
             layout.addWidget(btn, stretch=1)
 
