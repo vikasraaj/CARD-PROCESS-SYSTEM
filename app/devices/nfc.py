@@ -189,11 +189,18 @@ class NfcReader(Device):
             cancelled = generation != self._generation
         if cancelled or last_exc is None:
             return
-        self._set_status(STATUS_ERROR, str(last_exc))
+        err_text = str(last_exc)
+        if (
+            "refused" in err_text.lower()
+            or "10061" in err_text
+            or isinstance(last_exc, ConnectionRefusedError)
+        ):
+            err_text = "NFC reader already connected to another PC"
+        self._set_status(STATUS_ERROR, err_text)
         # Auto-retries must not flood the log: report a message once.
-        if str(last_exc) != self._last_error:
-            self._last_error = str(last_exc)
-            self._log("ERROR", f"Connection to {ip}:{port} failed: {last_exc}")
+        if err_text != self._last_error:
+            self._last_error = err_text
+            self._log("ERROR", f"Connection to {ip}:{port} failed: {err_text}")
 
     def disconnect(self) -> None:
         self.set_desired(False)
