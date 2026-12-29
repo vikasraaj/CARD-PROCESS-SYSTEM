@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.070 · Platform: Windows · Status: first window implemented
+Version: 0.9.071 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -307,6 +307,16 @@ Independent of production. Contents:
 - **QUICK TEST** — NFC SCAN, NFC BEEP, NFC INFO, CONTACT READERS, PLC READ.
 - **LASER PRINT TEST** — sends an operator value to the connected laser
   (manual only, never automatic).
+- **EZECAD CONTROL / SEND TO TEST DATA** — makes sure EZCAD is open
+  (launches `EzCad2.exe` with the selected `.ezd` if it is not; the window
+  is matched by its process name because EZCAD's title is the open file),
+  brings it to the front, presses **F1**, waits 1 s, presses **F2**, waits
+  **2 s**, then sends the LASER PRINT TEST value to the laser. If the laser
+  connection is not up, the value is typed into the EZCAD window instead.
+  No keys are sent when EZCAD cannot be opened or focused, and both laser
+  buttons are disabled while the sequence runs so it cannot be retriggered.
+  Default executable: `EzCad2.exe` under the TECHWARE installation folder
+  given for this machine; a browsed executable is remembered.
 - **ATR TEST SCRIPT** — LOAD SCRIPT picks an APDU script file, ATR TEST
   reads the card ATR and then executes the script, logging every command,
   response and status word.

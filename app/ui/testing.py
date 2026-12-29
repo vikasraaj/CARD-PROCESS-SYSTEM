@@ -44,6 +44,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .. import ezcad
 from ..apdu import APDUScript, APDUScriptRunner
 from ..devices import (
     STATUS_CONNECTED,
@@ -215,19 +216,30 @@ class TestingPage(QWidget):
         if not path or not os.path.isfile(path):
             self.log_message.emit("ERROR", "No valid .ezd file selected.")
             return
-        try:
-            os.startfile(path)
-            self.log_message.emit("INFO", f"Opened in EzCad: {path}")
-        except OSError:
+        settings = QSettings("Techware", "CardProcessSystem")
+        exe = ezcad.find_ezcad_exe(settings.value("last_ezcad_exe", ""))
+        if not exe:
+            # No known EZCAD executable: let Windows' .ezd association try,
+            # then ask the operator where EzCad2.exe is.
+            try:
+                os.startfile(path)
+                self.log_message.emit("INFO", f"Opened in EzCad: {path}")
+                return
+            except OSError:
+                pass
             exe, _ = QFileDialog.getOpenFileName(
                 self, "Select EzCad Executable", "", "Executable (*.exe);;All Files (*)"
             )
-            if exe:
-                try:
-                    subprocess.Popen([exe, path])
-                    self.log_message.emit("INFO", f"Opened in EzCad: {path}")
-                except OSError as exc:
-                    self.log_message.emit("ERROR", f"Failed to open EzCad: {exc}")
+            if not exe:
+                self.log_message.emit("ERROR", "EzCad executable was not selected.")
+                return
+        try:
+            # cwd must be the EZCAD folder: it loads its DLLs/config from there.
+            subprocess.Popen([exe, path], cwd=os.path.dirname(exe))
+            settings.setValue("last_ezcad_exe", exe)
+            self.log_message.emit("INFO", f"Opened in EzCad: {path}")
+        except OSError as exc:
+            self.log_message.emit("ERROR", f"Failed to open EzCad: {exc}")
 
     def _build_contact_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
@@ -846,95 +858,70 @@ class TestingPage(QWidget):
         self._busy = False
 
     def _send_test_data(self) -> None:
-        """Focus EZCAD, press F1 (1s), press F2 (1s), then send test data."""
+        """SEND TO TEST DATA: open/focus EZCAD, press F1, wait, press F2,
+        wait 2 s, then send the test value to the laser.
+
+        Runs on a worker thread (window waits and socket I/O must never
+        block the GUI); the buttons stay disabled until it finishes.
+        """
+        if self._laser_sending:
+            return
         value = self._laser_value.text().strip()
         if not value:
             self._set_laser_result("Enter a value to print first.", ok=False)
             return
+        ezd_path = self._ezd_field.text().strip()
+        self._laser_sending = True
+        self._send_data_btn.setEnabled(False)
+        self._laser_send.setEnabled(False)
+        self._set_laser_result(
+            "Opening EZCAD, sending F1 then F2, then the test data...", ok=True
+        )
 
-        def task() -> None:
-            self._trigger_ezcad_keys()
+        def ensure_window() -> int | None:
+            hwnd = ezcad.find_ezcad_window()
+            if hwnd:
+                return hwnd
+            exe = ezcad.find_ezcad_exe(
+                QSettings("Techware", "CardProcessSystem").value("last_ezcad_exe", "")
+            )
+            if not exe:
+                return None
+            args = [exe]
+            if ezd_path and os.path.isfile(ezd_path):
+                args.append(ezd_path)
+            try:
+                subprocess.Popen(args, cwd=os.path.dirname(exe))
+            except OSError:
+                return None
+            return ezcad.wait_for_ezcad_window()
+
+        def send_data(hwnd: int) -> tuple[bool, str]:
             laser = self._devices["LASER CONTROLLER"]
             if laser.status == STATUS_CONNECTED:
                 ok, detail = laser.send(value)
-                self._laser_result_ready.emit(ok, value, detail)
-            else:
-                ok = self._type_into_ezcad(value)
-                self._laser_result_ready.emit(
-                    ok, value, "Sent to EZCAD window" if ok else "EZCAD window not found"
+                return ok, detail
+            # Laser software connection is not up: type into EZCAD itself.
+            if not ezcad.focus_window(hwnd):
+                return False, "EZCAD window lost focus before typing."
+            if ezcad.type_text(value):
+                return True, "Sent to EZCAD window"
+            return False, "Could not type the test data into EZCAD."
+
+        def task() -> None:
+            try:
+                ok, detail = ezcad.perform_test_data_sequence(
+                    ensure_window=ensure_window,
+                    focus=ezcad.focus_window,
+                    press_key=lambda vk: ezcad.press_key(vk),
+                    sleep=time.sleep,
+                    send_data=send_data,
                 )
+            except Exception as exc:  # never leave the buttons disabled
+                ok, detail = False, f"EZCAD test data failed: {exc}"
+            self._laser_result_ready.emit(ok, value, detail)
 
         threading.Thread(target=task, daemon=True).start()
-
-    @staticmethod
-    def _trigger_ezcad_keys() -> bool:
-        """Focus EZCAD window, press F1 (wait 1s), then press F2 (wait 1s)."""
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            user32 = ctypes.windll.user32
-            found_hwnd = None
-
-            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-            def _enum_cb(hwnd, _lparam):
-                nonlocal found_hwnd
-                if user32.IsWindowVisible(hwnd):
-                    buf = ctypes.create_unicode_buffer(256)
-                    user32.GetWindowTextW(hwnd, buf, 256)
-                    if "ezcad" in buf.value.lower():
-                        found_hwnd = hwnd
-                        return False
-                return True
-
-            user32.EnumWindows(_enum_cb, 0)
-            if not found_hwnd:
-                return False
-            user32.SetForegroundWindow(found_hwnd)
-            # F1 (0x70) -> 1s -> F2 (0x71) -> 1s
-            user32.keybd_event(0x70, 0, 0, 0)
-            user32.keybd_event(0x70, 0, 2, 0)
-            time.sleep(1.0)
-            user32.keybd_event(0x71, 0, 0, 0)
-            user32.keybd_event(0x71, 0, 2, 0)
-            time.sleep(1.0)
-            return True
-        except Exception:
-            return False
-
-    @staticmethod
-    def _type_into_ezcad(text: str) -> bool:
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            user32 = ctypes.windll.user32
-            found_hwnd = None
-
-            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-            def _enum_cb(hwnd, _lparam):
-                nonlocal found_hwnd
-                if user32.IsWindowVisible(hwnd):
-                    buf = ctypes.create_unicode_buffer(256)
-                    user32.GetWindowTextW(hwnd, buf, 256)
-                    if "ezcad" in buf.value.lower():
-                        found_hwnd = hwnd
-                        return False
-                return True
-
-            user32.EnumWindows(_enum_cb, 0)
-            if not found_hwnd:
-                return False
-            user32.SetForegroundWindow(found_hwnd)
-            for ch in text:
-                vk = user32.VkKeyScanW(ord(ch)) & 0xFF
-                user32.keybd_event(vk, 0, 0, 0)
-                user32.keybd_event(vk, 0, 2, 0)
-            user32.keybd_event(0x0D, 0, 0, 0)
-            user32.keybd_event(0x0D, 0, 2, 0)
-            return True
-        except Exception:
-            return False
 
     # ── Laser print test (manual) ───────────────────────────────────────
     def _send_laser(self) -> None:
@@ -947,6 +934,7 @@ class TestingPage(QWidget):
             return
         self._laser_sending = True
         self._laser_send.setEnabled(False)
+        self._send_data_btn.setEnabled(False)
 
         def task() -> None:
             ok, detail = self._devices["LASER CONTROLLER"].send(value)
@@ -956,7 +944,9 @@ class TestingPage(QWidget):
 
     def _on_laser_result(self, ok: bool, value: str, detail: str) -> None:
         self._laser_sending = False
-        self._laser_send.setEnabled(bool(self._ezd_field.text().strip()))
+        enabled = bool(self._ezd_field.text().strip())
+        self._laser_send.setEnabled(enabled)
+        self._send_data_btn.setEnabled(enabled)
         if ok:
             self._set_laser_result(f"Sent {value!r} — {detail}.", ok=True)
             self._row.emit(self._now(), "LASER CONTROLLER", f"SEND {value!r}", detail, "OK")

@@ -11,6 +11,24 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.071] - 2026-12-30
+
+### Fixed
+
+- **SEND TO TEST DATA (EZCAD) is reliable:** the button now makes sure
+  EZCAD is open (launching `EzCad2.exe` from the TECHWARE folder with the
+  selected `.ezd`, started in its own folder so its DLLs/config load),
+  brings the EZCAD window to the front, presses F1, waits 1 s, presses F2,
+  waits 2 s, and only then sends the test value to the laser. The window is
+  found by process name (EZCAD's title is the open file, and at startup it
+  shows a "Select User" dialog, so title matching alone missed it). Keys
+  are sent with `SendInput` and focus is verified before F1 is pressed;
+  nothing is sent when EZCAD cannot be opened or focused. Both laser
+  buttons are disabled during the sequence, so it cannot be double-fired,
+  and they are always re-enabled with the result. When the laser
+  connection is not up, the value is typed into the EZCAD window (Unicode)
+  instead of being lost.
+
 ## [0.9.070] - 2026-12-29
 
 ### Fixed
