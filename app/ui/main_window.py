@@ -395,13 +395,7 @@ class MainWindow(QMainWindow):
                 "OK", f"Production {device}: {'good' if good else 'bad'}"
             )
         )
-        self._production.card_traced.connect(
-            lambda device, card_number, good: self._logs.add(
-                "OK",
-                f"Production {device}: card #{card_number} "
-                f"{'good' if good else 'bad'}",
-            )
-        )
+        self._production.card_traced.connect(self._on_production_card_traced)
         self._production.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
@@ -481,6 +475,17 @@ class MainWindow(QMainWindow):
         dlg = getattr(self, "_error_dlg", None)
         if dlg is not None and dlg.isVisible():
             dlg.update_errors(self._plc_errors)
+
+    def _on_production_card_traced(self, device: str, card_number: int, good: bool) -> None:
+        status = "GOOD" if good else "BAD"
+        self._logs.add("OK", f"Production {device}: card #{card_number} {'good' if good else 'bad'}")
+        dev_upper = device.upper()
+        if "CONTACT" in dev_upper:
+            self._logs_page.add_contact_log(f"Card #{card_number} -> {status}")
+        elif "NFC" in dev_upper:
+            self._logs_page.add_nfc_log(f"Card #{card_number} -> {status}")
+        elif "LASER" in dev_upper:
+            self._logs_page.add_laser_transaction("OUT", f"Card #{card_number} -> {status}")
 
     def _on_exchange_row(self, ts, device, command, response, status) -> None:
         """Mirror device-testing exchanges into the LOGS page panels."""

@@ -76,12 +76,6 @@ class LogPanel(QWidget):
         view_btn.clicked.connect(self._view_logs)
         hdr.addWidget(view_btn)
 
-        clear_btn = QPushButton("🗑 Clear")
-        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        clear_btn.setStyleSheet(link_style)
-        clear_btn.clicked.connect(self._confirm_clear_logs)
-        hdr.addWidget(clear_btn)
-
         layout.addLayout(hdr)
 
         self._box = Card("LogPanel")

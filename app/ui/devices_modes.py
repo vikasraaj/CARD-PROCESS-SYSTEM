@@ -242,7 +242,7 @@ class DeviceCard(Card):
         self._connect_cb = connect_cb
         self._footer = footer
         self._icon_path = icon_path
-        self.setMinimumHeight(220)
+        self.setMinimumHeight(180)
         self._build(fields)
         device.status_changed.connect(self._on_status)
         self._on_status(device.NAME, device.status, device.detail)
@@ -250,8 +250,8 @@ class DeviceCard(Card):
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self, fields: list[tuple[str, QWidget]]) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(14, 8, 14, 8)
+        layout.setSpacing(4)
 
         header = QHBoxLayout()
         header.setSpacing(10)
