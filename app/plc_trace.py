@@ -1,19 +1,21 @@
 """Card traceability on the transport belt.
 
-Card numbers enter at the feeder (R1000 rising edge = new card at
-INFEEDER) starting from the configured first card number and increase by
-one for every card fed.  Card numbers never skip: loading a data file
-resets the sequence to card #1, while a manual "LAST CARD COMPLETED" of
-N makes the next card that enters the feeder #(N + 1).
+Card numbers are injected cleanly at the DOUBLE CARD station (position
+02) whenever that station reports a GOOD card: bit ``R1001`` (station 02
+good bit) ON.  A card that is not good at DOUBLE CARD does not enter the
+process numbering sequence.  Numbers start from the configured first card
+number and increase by one for every good card reaching DOUBLE CARD.
+Loading a data file resets the sequence to card #1, while a manual
+"LAST CARD COMPLETED" of N makes the next processed card #(N + 1).
 
 Numbers shift forward one station at a time on every belt step (80 mm per
 step, accumulated from DM10.DF double float).  Rejection routing is
 managed by the PLC, so the CPS only maintains the sequential card numbers
-on the main belt stations 01-10.  When a card leaves station 10 it is
+on the main belt stations 02-10.  When a card leaves station 10 it is
 reported as completed and its results remain queryable for output files.
 
 PLC devices used:
-* ``R1000`` — feeder card-present sensor (rising edge = new card)
+* ``R1001`` — DOUBLE CARD (station 02) good bit (inject number when ON)
 * ``DM10.DF`` — belt position (64-bit double float, 80 mm per step)
 
 GLOBAL RULES
@@ -52,8 +54,9 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from .devices import STATUS_CONNECTED, PlcController
 from .state import AppState
 
-#: Feeder card-present sensor bit (rising edge = new card at feeder).
-FEEDER_CARD_PRESENT = "R1000"
+#: Station 02 (DOUBLE CARD) good bit: a card is injected into the
+#: numbering sequence when this station reports GOOD (R1000 + (2 - 1)).
+DOUBLE_CARD_GOOD_DEVICE = "R1001"
 #: Belt position device (64-bit double float, DM10-DM13, low word first).
 BELT_POSITION_DEVICE = "DM10.DF"
 
@@ -67,7 +70,8 @@ STATION_STEP_MM = 80.0
 #: Positions 11-12 (rejection buffers) are managed by the PLC.
 STATION_POSITION_COUNT = 10
 
-#: Station positions where devices process cards.
+#: Station positions where cards are numbered / devices process cards.
+STATION_DOUBLE_CARD = 2  # DOUBLE CARD — good card injects next number
 STATION_ATR = 4      # CONTACT READER / ATR
 STATION_NFC = 7      # NFC READER
 STATION_LASER = 8    # LASER CONTROLLER
@@ -76,24 +80,25 @@ STATION_LASER = 8    # LASER CONTROLLER
 class CardTraceability(QObject):
     """Tracks card numbers on the transport belt.
 
-    Card numbers enter at the feeder (1, 2, 3 …) and shift forward one
-    station at a time on every belt step.  PLC rejection routing is left
-    to the PLC; the CPS tracks the sequential numbers on stations 1..10.
+    Card numbers are injected at DOUBLE CARD (position 02) when it
+    reports GOOD, then shift forward one station at a time on every belt
+    step.  PLC rejection routing is left to the PLC; the CPS tracks the
+    sequential numbers on stations 02..10.
 
     All public methods and the internal poll callback are protected by a
     lock so that worker threads (production engine) and the GUI thread
     (poll callback) never read/write the dictionaries at the same time.
     """
 
-    card_entered = pyqtSignal(int)            # card number entered at feeder
+    card_entered = pyqtSignal(int)            # card number injected at DOUBLE CARD
     card_shifted = pyqtSignal(int, int)       # new_position, card_number
     card_result = pyqtSignal(str, int, bool)  # device, card_number, good/bad
     card_completed = pyqtSignal(int, bool)    # card_number, good/bad at station 10
-    last_card_at_feeder = pyqtSignal(int)     # card number reached feeder (auto-empty)
+    last_card_at_feeder = pyqtSignal(int)     # last card number injected (auto-empty)
     positions_changed = pyqtSignal()          # any station number changed
     failed = pyqtSignal(str)                  # human-readable error message
 
-    _poll_done = pyqtSignal(object)  # (position_df: float, feeder: bool) | error text
+    _poll_done = pyqtSignal(object)  # (position_df: float, double_good: bool) | error text
 
     def __init__(
         self,
@@ -115,10 +120,6 @@ class CardTraceability(QObject):
         self._total_cards = 0
         #: belt position reference at the last complete 80 mm step
         self._last_position_df: float | None = None
-        #: last feeder sensor state (rising-edge detection)
-        self._last_feeder_present = False
-        #: card-entry events waiting for feeder position 1 to become free
-        self._pending_entries = 0
         #: (device, card_number) pairs already recorded
         self._processed: set[tuple[str, int]] = set()
         #: (device, card_number) -> good/bad result
@@ -189,8 +190,6 @@ class CardTraceability(QObject):
             self._next_card_number = max(0, int(starting_number) - 1)
             self._card_numbers.clear()
             self._processed.clear()
-            self._last_feeder_present = False
-            self._pending_entries = 0
         self.positions_changed.emit()
 
     def set_total_cards(self, count: int) -> None:
@@ -222,21 +221,22 @@ class CardTraceability(QObject):
     def _read(self) -> None:
         try:
             position = self._plc.read_device(BELT_POSITION_DEVICE)
-            feeder = self._plc.read_device(FEEDER_CARD_PRESENT)
+            double_good = self._plc.read_device(DOUBLE_CARD_GOOD_DEVICE)
         except Exception as exc:
             self._poll_done.emit(str(exc))
             return
-        self._poll_done.emit((float(position), bool(feeder)))
+        self._poll_done.emit((float(position), bool(double_good)))
 
     def _on_poll_done(self, payload: object) -> None:
         self._poll_busy = False
         if isinstance(payload, str):
             self.failed.emit(f"Traceability poll failed: {payload}")
             return
-        position_df, feeder_present = payload
+        position_df, double_good = payload
 
         # 1) Process belt movement FIRST so existing cards shift forward
-        #    before the new card entering the feeder is numbered at pos 1.
+        #    before the card at DOUBLE CARD is injected at position 02.
+        shifted = False
         if self._last_position_df is None:
             self._last_position_df = position_df
         else:
@@ -245,65 +245,43 @@ class CardTraceability(QObject):
                 steps = int(delta // STATION_STEP_MM)
                 self._last_position_df += steps * STATION_STEP_MM
                 self._shift_cards_forward(steps)
+                shifted = True
             elif delta <= -STATION_STEP_MM:
                 steps = int((-delta) // STATION_STEP_MM)
                 self._last_position_df -= steps * STATION_STEP_MM
                 self._shift_cards_backward(steps)
+                shifted = True
 
-        # 2) Feeder card present: queue new card entry events without ever
-        #    overwriting a card already tracked at position 1.
-        self._process_feeder(feeder_present)
+        # 2) Inject a number at DOUBLE CARD only when that station's good
+        #    bit is ON for the card currently sitting there.  On a shift
+        #    poll the PLC has not necessarily updated the bit for the new
+        #    card yet, so wait for the next poll.
+        if not shifted:
+            self._process_double_card(double_good)
 
     # ── Card lifecycle (all called from GUI thread via _on_poll_done) ─────
-    def _process_feeder(self, feeder_present: bool) -> None:
-        """Assign numbers to cards arriving at the feeder (position 1).
+    def _process_double_card(self, double_good: bool) -> None:
+        """Inject the next card number at DOUBLE CARD (position 02).
 
-        A new card event is either a rising edge of the feeder sensor or
-        the feeder sensor still being ON after position 1 became empty
-        (consecutive cards with no low gap).  If position 1 is still
-        occupied, the event is queued and placed as soon as it is free, so
-        a card number can never be overwritten or lost (which used to
-        leave a physical card on the belt with no number shown).
+        Only a GOOD card at DOUBLE CARD (``R1001`` ON) enters the process
+        numbering sequence.  A card that is not good at DOUBLE CARD is
+        left unnumbered / clean so it does not disturb the process numbers.
         """
-        rising = feeder_present and not self._last_feeder_present
-        self._last_feeder_present = feeder_present
+        if not double_good:
+            return
+        entered: int | None = None
         with self._lock:
-            if rising:
-                self._pending_entries += 1
-            # Sensor ON with an empty feeder station means an unnumbered
-            # card is present (e.g. sensor never went low between cards).
-            if (
-                feeder_present
-                and self._card_numbers.get(1) is None
-                and self._pending_entries == 0
-            ):
-                self._pending_entries += 1
-
-        while True:
-            entered: int | None = None
-            with self._lock:
-                if (
-                    self._pending_entries <= 0
-                    or self._card_numbers.get(1) is not None
-                ):
-                    break
-                self._pending_entries -= 1
-                self._next_card_number += 1
-                entered = self._next_card_number
-                self._card_numbers[1] = entered
-                total = self._total_cards
-            self.card_entered.emit(entered)
-            self.positions_changed.emit()
-            # Last card reached the feeder -> auto-empty the machine
-            # (R415 ON) so the feeder is freed for the next batch.
-            if total > 0 and entered == total:
-                self.last_card_at_feeder.emit(entered)
-
-    def _enter_new_card(self) -> None:
-        """A new card arrives at the feeder (position 1)."""
-        with self._lock:
-            self._pending_entries += 1
-        self._process_feeder(self._last_feeder_present)
+            if self._card_numbers.get(STATION_DOUBLE_CARD) is not None:
+                return
+            self._next_card_number += 1
+            entered = self._next_card_number
+            self._card_numbers[STATION_DOUBLE_CARD] = entered
+            total = self._total_cards
+        self.card_entered.emit(entered)
+        self.positions_changed.emit()
+        # Last card injected -> auto-empty the machine (R415 ON).
+        if total > 0 and entered == total:
+            self.last_card_at_feeder.emit(entered)
 
     def _shift_cards_forward(self, steps: int) -> None:
         """Shift all card numbers forward one station at a time."""
@@ -416,8 +394,6 @@ class CardTraceability(QObject):
         if status != STATUS_CONNECTED:
             with self._lock:
                 self._last_position_df = None
-                self._last_feeder_present = False
-                self._pending_entries = 0
                 # Belt positions are unknown after a disconnect, so clear
                 # them.  The card number counter is KEPT so that when the
                 # PLC reconnects the job continues from where it left off

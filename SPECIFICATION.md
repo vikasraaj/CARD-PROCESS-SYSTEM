@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.061 · Platform: Windows · Status: first window implemented
+Version: 0.9.062 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -435,17 +435,16 @@ The last station flashes between light red and white at 450 ms intervals while i
 
 Each main-belt station box (01-10) also shows the current card number at
 that station below the station number (`#123`, or `—` when the station is
-empty).  Card numbers enter at INFEEDER starting from the configured first
-card and increment by one for each card fed; they shift one station at a
-time on each 80 mm belt step.  Loading a data file restarts numbering at
-#1; manually setting LAST CARD COMPLETED to #N restarts the feeder at
-#(N + 1).  Numbering runs in every production mode.  Every card physically
-at the feeder receives a number: a new card is registered on the feeder
-sensor rising edge, or when the feeder is still occupied after station 1
-becomes empty, and an edge arriving while station 1 is occupied is queued
-until that station frees — so no card on the belt is left without a
-number.  Rejection routing is managed by the PLC, so rejection-buffer
-stations 11-12 do not carry CPS card numbers and show `—`.
+empty).  Card numbers are injected at the DOUBLE CARD station (position
+02) when that station reports a GOOD card (station 02 good bit `R1001`
+ON): only a good card at DOUBLE CARD receives the next number, keeping
+the process sequence clean.  Numbers start from the configured first card
+and increment by one for each good card; they shift one station at a time
+on each 80 mm belt step.  Loading a data file restarts numbering at #1;
+manually setting LAST CARD COMPLETED to #N restarts numbering at #(N + 1).
+Numbering runs in every production mode.  Rejection routing is managed by
+the PLC, so rejection-buffer stations 11-12 do not carry CPS card numbers
+and show `—`.
 
 Hovering a station shows `STATION nn · NAME` as a tooltip.
 

@@ -11,6 +11,20 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.062] - 2026-12-29
+
+### Fixed
+
+- **Card numbers injected at DOUBLE CARD on a GOOD card:** card numbering
+  is now driven by the DOUBLE CARD station good bit (`R1001`) instead of
+  the feeder pulse (`R1000`), which could be missed between polls and
+  leave stations showing a card with `—`.  When a card at DOUBLE CARD is
+  GOOD, the next sequence number is injected at station 02 and shifts
+  one station at a time with the belt.  Cards that are not good at DOUBLE
+  CARD do not disturb the process numbering sequence.  Injection is
+  evaluated after the belt shift settles so the bit belongs to the card
+  at DOUBLE CARD.
+
 ## [0.9.061] - 2026-12-29
 
 ### Changed
