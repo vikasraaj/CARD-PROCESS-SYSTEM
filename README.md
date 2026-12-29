@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.069** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.070** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -46,6 +46,12 @@ The EXE supports a headless self-check used after each build:
 ```powershell
 $env:QT_QPA_PLATFORM="offscreen"
 Start-Process .\dist\CardProcessSystem.exe -ArgumentList "--smoke-test" -Wait -PassThru
+```
+
+Regression tests (headless, no hardware needed):
+
+```bash
+python -m unittest discover -s tests
 ```
 
 ## Developer workflow (all programmers)

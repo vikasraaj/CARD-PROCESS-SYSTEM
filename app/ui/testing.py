@@ -614,20 +614,21 @@ class TestingPage(QWidget):
                 return
 
             runner = APDUScriptRunner()
-            for result in runner.iter_steps(connection, script):
-                if result.apdu_hex:
-                    command = f"{result.label.split(' ')[0]} {result.apdu_hex}"
-                    response = result.response_hex or "(none)"
-                    response += f"  SW {result.status_word}"
-                    if result.note:
-                        response += f"  [{result.note}]"
-                else:
-                    command = "VALIDATE"
-                    response = result.note
-                self._row.emit(
-                    self._now(), "CONTACT READER", command, response,
-                    "OK" if result.ok else "ERROR",
-                )
+            with contact.card_lock:
+                for result in runner.iter_steps(connection, script):
+                    if result.apdu_hex:
+                        command = f"{result.label.split(' ')[0]} {result.apdu_hex}"
+                        response = result.response_hex or "(none)"
+                        response += f"  SW {result.status_word}"
+                        if result.note:
+                            response += f"  [{result.note}]"
+                    else:
+                        command = "VALIDATE"
+                        response = result.note
+                    self._row.emit(
+                        self._now(), "CONTACT READER", command, response,
+                        "OK" if result.ok else "ERROR",
+                    )
         self._run_action(task)
 
     def _contact_list_action(self) -> None:

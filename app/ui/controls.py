@@ -185,6 +185,7 @@ class ControlsPage(QWidget):
         for index, name in enumerate(upper_cols):
             if name in ("CARDNO", "CARD_NO", "CARD NO") or "CARDNO" in name:
                 self._cardno_col = index
+                break
         for index, name in enumerate(upper_cols):
             if name == "PNUMBER":
                 self._pnumber_col = index
@@ -454,6 +455,11 @@ class ControlsPage(QWidget):
             self.log_message.emit("ERROR", f"Cannot read data file: {exc}")
             QMessageBox.warning(self, "Load Data File", f"Cannot read data file:\n{exc}")
             return
+        if not lines:
+            msg = "The data file is empty - no card rows were found."
+            self.log_message.emit("ERROR", msg)
+            QMessageBox.warning(self, "Empty Data File", msg)
+            return
         if self._format_path and lines:
             try:
                 fmt_lines = [l for l in _read_lines(self._format_path) if l.strip()]
@@ -719,11 +725,19 @@ class ControlsPage(QWidget):
             self._manual_toggle.blockSignals(False)
             return
         self._manual_active = checked
+        self._emit_manual_numbers()
         self.log_message.emit(
             "INFO",
             "Manual card selection ON - cards selected manually."
             if checked
             else "Manual card selection OFF.",
+        )
+
+    def _emit_manual_numbers(self) -> None:
+        """Tell LIVE OUTPUT the selected row numbers, only while manual
+        selection is ON (an inactive selection must not change the # column)."""
+        self.manual_selection_changed.emit(
+            list(self._manual_selection) if self._manual_active else []
         )
 
     def _open_manual_selection_dialog(self) -> None:
@@ -824,7 +838,7 @@ class ControlsPage(QWidget):
         )
         self._manual_selection = selected
         self._sync_manual_ui()
-        self.manual_selection_changed.emit(list(self._manual_selection))
+        self._emit_manual_numbers()
         self.log_message.emit(
             "INFO", f"Manual card selection: {len(selected)} card(s) selected."
         )
@@ -835,7 +849,7 @@ class ControlsPage(QWidget):
                 self, "Manual Selection", "No cards selected yet. Use SELECT ROWS first."
             )
             return
-        self.manual_selection_changed.emit(list(self._manual_selection))
+        self._emit_manual_numbers()
         rows = [
             [str(number)] + _split_row(self._data_lines[number - 1])
             for number in self._manual_selection

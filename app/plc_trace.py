@@ -190,6 +190,9 @@ class CardTraceability(QObject):
             self._next_card_number = max(0, int(starting_number) - 1)
             self._card_numbers.clear()
             self._processed.clear()
+            # Numbers are reused by the new sequence: results recorded for the
+            # previous sequence must not be attached to the new cards.
+            self._results.clear()
         self.positions_changed.emit()
 
     def set_total_cards(self, count: int) -> None:
@@ -241,6 +244,16 @@ class CardTraceability(QObject):
             self._last_position_df = position_df
         else:
             delta = position_df - self._last_position_df
+            if abs(delta) >= STATION_STEP_MM * (STATION_POSITION_COUNT + 1):
+                # A jump larger than the whole belt is a counter reset or a
+                # bad read, not movement.  Re-base without shifting, so cards
+                # keep their stations instead of all leaving the belt.
+                self._last_position_df = position_df
+                self.failed.emit(
+                    f"Belt position jumped {delta:+.0f} mm in one poll; card "
+                    "numbers were not shifted (check the belt position register)."
+                )
+                return
             if delta >= STATION_STEP_MM:
                 steps = int(delta // STATION_STEP_MM)
                 self._last_position_df += steps * STATION_STEP_MM

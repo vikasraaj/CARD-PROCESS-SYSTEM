@@ -368,7 +368,16 @@ class LogsPage(QWidget):
         """Append one produced card row; returns its 1-based row number."""
         row = self._data_table.rowCount()
         self._data_table.insertRow(row)
-        sno = self._manual_row_numbers[row] if row < len(self._manual_row_numbers) else row + 1
+        # With a manual card selection, card #N shows the N-th selected data
+        # row (not the table position, which skips cards that were not output).
+        try:
+            card_index = int(sino) - 1
+        except (TypeError, ValueError):
+            card_index = -1
+        if 0 <= card_index < len(self._manual_row_numbers):
+            sno = self._manual_row_numbers[card_index]
+        else:
+            sno = row + 1
         values = (sno, sino, card_sino, chip_no)
         for column, value in enumerate(values):
             text = "-" if value is None or str(value) == "" else str(value)
@@ -378,6 +387,22 @@ class LogsPage(QWidget):
         self._data_table.scrollToBottom()
         self._update_counter()
         return sno
+
+    def drop_output_rows_after(self, card_number: int) -> None:
+        """Remove live output rows whose SINo is above *card_number*.
+
+        A manual LAST CARD COMPLETED of N restarts numbering at N+1, so rows
+        for the older cards above N would be stale.
+        """
+        for row in reversed(range(self._data_table.rowCount())):
+            item = self._data_table.item(row, 1)
+            try:
+                sino = int(item.text()) if item is not None else 0
+            except ValueError:
+                continue
+            if sino > card_number:
+                self._data_table.removeRow(row)
+        self._update_counter()
 
     def _update_counter(self) -> None:
         self._cards_counter_lbl.setText(

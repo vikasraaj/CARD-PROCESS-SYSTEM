@@ -549,6 +549,10 @@ class MainWindow(QMainWindow):
     def _on_manual_last_card_set(self, last_completed: int) -> None:
         """Manual LAST CARD COMPLETED #N: feeder numbering starts at #(N+1)."""
         next_card = max(1, int(last_completed) + 1)
+        self._logs_page.drop_output_rows_after(int(last_completed))
+        self._output_cards_seen = {
+            card for card in self._output_cards_seen if card <= int(last_completed)
+        }
         self._traceability.reset_tracking(next_card)
         self._logs.add(
             "INFO", f"Card numbering reset - feeder starts from card #{next_card}."

@@ -68,7 +68,7 @@ from .plc_transport import (
     active_devices,
 )
 from .plc_trace import CardTraceability, STATION_ATR, STATION_LASER, STATION_NFC
-from .state import MACHINE_RUNNING, AppState
+from .state import MACHINE_IDLE, MACHINE_READY, MACHINE_RUNNING, AppState
 
 
 class JobSource(Protocol):
@@ -150,6 +150,11 @@ class ProductionEngine(QObject):
         self._last_ready: dict[str, bool] = {"atr": False, "nfc": False, "laser": False}
         # Serialise result-bit write/pulse sequences between worker threads.
         self._result_lock = threading.Lock()
+        # (device, card_number) cycles started but not yet resulted.  Guards
+        # against running a device twice for one card (e.g. a ready bit that
+        # re-rises while the first cycle is still in progress).
+        self._in_flight: set[tuple[str, int]] = set()
+        self._flight_lock = threading.Lock()
 
         self._poll_done.connect(self._on_poll_done)
         plc.status_changed.connect(self._on_plc_status)
@@ -205,13 +210,28 @@ class ProductionEngine(QObject):
             self._last_ready[name] = current
             # Rising edge only: fire once per ready OFF->ON transition.
             if current and not last:
-                self._run_subsystem(name)
+                card_number = self._card_number_for_device(name)
+                if self._cycle_already_started(name, card_number):
+                    continue
+                self._run_subsystem(name, card_number)
+
+    def _cycle_already_started(self, name: str, card_number: int | None) -> bool:
+        """True when *name* already has a result or a running cycle for the
+        card, so the card is never processed twice by the same device."""
+        if card_number is None:
+            return False
+        if self._card_trace.result_for(name, card_number) is not None:
+            return True
+        with self._flight_lock:
+            if (name, card_number) in self._in_flight:
+                return True
+            self._in_flight.add((name, card_number))
+        return False
 
     # ── Subsystem runners ────────────────────────────────────────────────
-    def _run_subsystem(self, name: str) -> None:
-        """Start one device cycle.  Card number and job data are read here,
-        on the GUI thread, at the moment the ready edge is seen."""
-        card_number = self._card_number_for_device(name)
+    def _run_subsystem(self, name: str, card_number: int | None) -> None:
+        """Start one device cycle.  Card number and job data were read on the
+        GUI thread at the moment the ready edge was seen."""
         if name == "atr":
             self._run_atr(card_number, self._job.apdu_script)
         elif name == "nfc":
@@ -324,35 +344,45 @@ class ProductionEngine(QObject):
         """
         good_device = DEVICE_GOOD[device]
         bad_device = DEVICE_BAD[device]
-        with self._result_lock:
-            try:
-                if good:
-                    self._plc.write_device(good_device, True)
-                else:
-                    self._plc.write_device(bad_device, True)
-                time.sleep(RESULT_PULSE_S)
-                if good:
-                    self._plc.write_device(good_device, False)
-                else:
-                    self._plc.write_device(bad_device, False)
-            except Exception as exc:
-                self.failed.emit(f"Result write failed ({device}): {exc}")
-                return
-        # Record result for traceability (skip when no card at station).
-        if card_number is not None:
-            self._card_trace.record_result(device, card_number, good)
-        self.cycle_done.emit(device, good)
-        if card_number is not None:
-            self.card_traced.emit(device, card_number, good, chip_no)
+        try:
+            with self._result_lock:
+                try:
+                    if good:
+                        self._plc.write_device(good_device, True)
+                    else:
+                        self._plc.write_device(bad_device, True)
+                    time.sleep(RESULT_PULSE_S)
+                    if good:
+                        self._plc.write_device(good_device, False)
+                    else:
+                        self._plc.write_device(bad_device, False)
+                except Exception as exc:
+                    self.failed.emit(f"Result write failed ({device}): {exc}")
+                    return
+            # Record result for traceability (skip when no card at station).
+            if card_number is not None:
+                self._card_trace.record_result(device, card_number, good)
+            self.cycle_done.emit(device, good)
+            if card_number is not None:
+                self.card_traced.emit(device, card_number, good, chip_no)
+        finally:
+            if card_number is not None:
+                with self._flight_lock:
+                    self._in_flight.discard((device, card_number))
 
     # ── Machine state / PLC status ───────────────────────────────────────
     def _on_machine_state(self, state: str) -> None:
-        """React to machine state changes.  Polling only runs in RUNNING."""
-        if state != MACHINE_RUNNING:
-            # Not running: clear processed set so cards are re-evaluated
-            # on the next RUNNING period.
+        """Start a fresh production run only on IDLE / READY.
+
+        PAUSED keeps the edge memory and the per-card guards: a ready bit
+        that is still ON when the machine resumes must not look like a new
+        card (that would run the laser or ATR twice on the same card).
+        """
+        if state in (MACHINE_IDLE, MACHINE_READY):
             self._card_trace.clear_processed()
             self._last_ready = {"atr": False, "nfc": False, "laser": False}
+            with self._flight_lock:
+                self._in_flight.clear()
 
     def _on_plc_status(self, name: str, status: str, detail: str) -> None:
         if status != STATUS_CONNECTED:

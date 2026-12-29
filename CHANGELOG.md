@@ -11,6 +11,43 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.070] - 2026-12-29
+
+### Fixed
+
+- **Pause/resume could mark a card twice:** PAUSE sent the engine through the
+  "not running" path, which cleared its edge memory. A ready bit still ON
+  after RESUME looked like a new card, so the laser (or ATR, NFC) ran again on
+  the same card. Edge memory now survives PAUSE and clears only on a new run
+  from IDLE or READY.
+- **Device could run twice for one card:** a card that already had a result for
+  a device, or a cycle still in progress for it, is now skipped.
+- **Stale results after a numbering reset:** results from the previous
+  numbering stayed attached to reused card numbers after a data-file load or a
+  manual LAST CARD COMPLETED. They are now cleared.
+- **Belt counter reset emptied the belt tracking:** a jump of more than 11
+  stations in one poll (counter reset or bad read) shifted every card off the
+  belt. It is now a warning, and the cards keep their stations.
+- **Re-run cards missing from LIVE OUTPUT:** after a manual LAST CARD
+  COMPLETED of N, rows above N stayed in the table and blocked the new rows.
+  Those rows are now removed and the duplicate guard is reset above N.
+- **Manual selection leaking into LIVE OUTPUT:** the selected row numbers were
+  sent even with manual selection OFF, which changed the `#` column in a normal
+  run. They are sent only while manual selection is ON.
+- **`#` column with a manual selection:** it followed the table position, so a
+  skipped card shifted every following number. It now follows the card number.
+- **Device-test ATR script could overlap a production run:** the device test
+  now holds the same contact-card lock as production.
+- **Empty data file accepted:** loading a data file with no rows is refused.
+- **CARDNO column choice:** the first CARDNO column in the header is used
+  (a later match used to override it).
+
+### Added
+
+- Regression tests (`tests/`): traceability shifting and reset, engine
+  pause/resume, duplicate guard, laser and ATR behaviour, LIVE OUTPUT `#`
+  mapping. Run with `python -m unittest discover -s tests`.
+
 ## [0.9.069] - 2026-12-29
 
 ### Added

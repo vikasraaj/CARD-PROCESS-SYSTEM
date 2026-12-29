@@ -72,6 +72,12 @@ class ContactReader(Device):
         with self._lock:
             return self._connection
 
+    @property
+    def card_lock(self) -> threading.Lock:
+        """Held for any multi-command session on the card (production script
+        runs and the device-test script) so the two never interleave."""
+        return self._card_lock
+
     # ── Connection ───────────────────────────────────────────────────────
     def connect(self, reader_name: str) -> None:  # noqa: A003
         if not reader_name:

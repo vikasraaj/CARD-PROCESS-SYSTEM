@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.069 · Platform: Windows · Status: first window implemented
+Version: 0.9.070 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -557,6 +557,24 @@ card number, and loading a new data file clears the rows.
 Card numbers and job data are read on the poll that sees the ready edge, so
 each result is recorded against the card that triggered the device even if
 the belt moves on while it works.
+
+Each device runs at most once per card: a device is skipped for a card that
+already has a result for that device, or whose cycle is still in progress.
+PAUSE keeps this state; only a new run from IDLE or READY starts with a clean
+edge memory. So a ready bit still ON after RESUME never marks a card twice.
+
+Belt movement is taken from `DM10.DF`. A change of more than 11 stations in one
+poll is treated as a counter reset or a bad read: the cards keep their stations
+and the operator sees a warning, instead of every card being moved off the belt.
+
+A manual LAST CARD COMPLETED of N removes the LIVE OUTPUT rows above N and
+clears the results of the previous numbering, so re-run cards start clean.
+With a manual card selection, the `#` column of LIVE OUTPUT shows the selected
+data row of that card (card #N -> N-th selected row). The selection applies only
+while manual selection is ON.
+
+The device-test ATR script and the production ATR run share the contact-card
+lock, so the two never talk to the card at the same time.
 
 NFC scan timing: an NFC BAD result bit (`R1510`) is asserted only after
 the full 3 s scan window has elapsed, whether the reader call blocked
