@@ -30,10 +30,10 @@ from .widgets import button
 #: Which toolbar buttons are enabled in each machine state.
 _ENABLED = {
     MACHINE_IDLE:     {"initialize", "reset"},
-    MACHINE_READY:    {"initialize", "start", "final", "reset"},
-    MACHINE_RUNNING:  {"pause", "final"},
-    MACHINE_PAUSED:   {"start", "final", "reset"},
-    MACHINE_FINISHED: {"initialize", "reset"},
+    MACHINE_READY:    {"initialize", "start", "empty", "final", "reset"},
+    MACHINE_RUNNING:  {"pause", "empty", "final"},
+    MACHINE_PAUSED:   {"start", "empty", "final", "reset"},
+    MACHINE_FINISHED: {"initialize", "empty", "reset"},
 }
 
 
@@ -45,6 +45,7 @@ class Toolbar(QFrame):
     reset_requested = pyqtSignal()
     speed_changed = pyqtSignal(int)
     admin_login_requested = pyqtSignal()
+    empty_requested = pyqtSignal()  # EMPTY MACHINE (R415) — eject all cards from belt
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -61,6 +62,7 @@ class Toolbar(QFrame):
         self._buttons: dict[str, QPushButton] = {}
         specs = [
             ("initialize", "INITIALIZE", self.initialize_requested, "danger"),
+            ("empty", "EMPTY", self.empty_requested, "danger"),
             ("start", "START", self.start_requested, "start"),
             ("pause", "PAUSE", self.pause_requested, None),
             ("final", "FINAL", self.final_requested, None),

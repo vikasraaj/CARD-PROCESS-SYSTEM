@@ -11,6 +11,111 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.056] - 2026-12-29
+
+### Changed
+
+- **Removed duplicate "FORCE RESET CARD #" button:** The "LAST CARD COMPLETED"
+  button now serves both purposes (set last completed card + force-reset with
+  confirmation dialog).  Only one button remains for setting the last card
+  number.
+
+## [0.9.055] - 2026-12-29
+
+### Added
+
+- **Big data file sequential processing:** when a data file is loaded,
+  the card counter resets to 1 and the total card count is stored from
+  the file line count.  Each card processed at station 10 updates the
+  "LAST CARD COMPLETED" field in CONTROLS.
+- **Automatic machine empty at end of job:** when the last card in the
+  data file completes at station 10, CPS turns on **R415** to empty the
+  machine (eject any remaining cards from the belt).
+- **EMPTY button:** new **EMPTY** button on the toolbar (top left, next
+  to INITIALIZE) manually turns on **R415** to empty the machine at any
+  time.  Enabled in READY / RUNNING / PAUSED / FINISHED states.
+
+## [0.9.054] - 2026-12-29
+
+### Added
+
+- **Card traceability thread-safety:** ``CardTraceability`` now guards all
+  shared state (card numbers, results, processed set) with a
+  ``threading.Lock`` so the 5 ms poll thread and production worker threads
+  never read/write the dictionaries at the same time.
+- **Card number starts from first on file load:** loading a data file
+  resets the card counter to 1 and clears the last-completed display.
+- **Last card number auto-updates:** when a card completes at station 10
+  (outfeeder), the Controls window's "LAST CARD COMPLETED" field updates
+  automatically with the card number and GOOD/BAD status.
+- **Force-reset last card number:** new "FORCE RESET CARD #" button in the
+  CONTROLS window lets the operator set the last completed card number to
+  any value with a confirmation dialog.
+- **Station 10 rejection handling:** GOOD cards at station 10 disappear
+  (completed). BAD cards shift to position 11 (rejection buffer).
+
+## [0.9.053] - 2026-12-29
+
+### Changed
+
+- **Production engine no longer reads busy bits:** ``R1200-R1208`` are no
+  longer polled or used by the production engine and are available for
+  other purposes.  Ready bits (R1500-R1503) alone trigger each subsystem.
+  The inter-device busy interlock is removed; each device fires on its own
+  ready-bit rising edge.
+
+## [0.9.052] - 2026-12-29
+
+### Changed
+
+- **Card traceability corrected per PLC bit map:** feeder card-present
+  sensor is ``R1000`` (not R30000/IN1); removed DM41.U card-number
+  registers entirely; belt position now read from ``DM10.DF`` double
+  float (80 mm per step).  Card numbers shift forward one station per
+  belt step; cards are never rejected — only per-device good/bad results
+  are recorded against each card number.
+
+## [0.9.051] - 2026-12-29
+
+### Added
+
+- **Card traceability on the transport belt** (`app/plc_trace.py`): card numbers
+  enter at the feeder (1, 2, 3 ...) and shift forward one station on every belt
+  step.  Every card keeps its number through all stations — cards are never
+  rejected or skipped; only their per-device good/bad results are recorded.
+- **Card number devices:** feeder card-present sensor (R30000 / IN1), card
+  counter (DM40.U), card-number position registers (DM41.U ...), belt position
+  (DM10.L).  Written to the PLC so station code can read each card number.
+- **Production results traced by card number:** each (device, card_number)
+  good/bad result is recorded once; a card can be GOOD at ATR and BAD at Laser.
+- Wiring: `CardTraceability` + `ProductionEngine` connected in `MainWindow`;
+  results logged per card number.
+
+## [0.9.050] - 2026-12-29
+
+### Fixed
+
+- **Production result bit addresses corrected:** production.py was writing
+  good/bad result bits to invented addresses (R1600-R1605). Now uses the
+  existing ``app/plc_results.py`` definitions: ATR GOOD R1507 / BAD R1508,
+  NFC GOOD R1509 / BAD R1510, Laser GOOD R1511 / BAD R1512.
+
+## [0.9.049] - 2026-12-28
+
+### Added
+
+- **Production engine** (`app/production.py`): polls PLC device ready bits
+  every 5 ms while the machine is in RUNNING mode and runs the active
+  subsystem(s) for the current operating mode.
+- **Subsystems:** ATR (contact APDU script), NFC (card scan), Laser (column
+  data send). Each sets its mutually-exclusive good/bad result bit on
+  completion; failure sets *_bad only.
+- **Inter-device dependency:** when two devices are active in one mode
+  (CONTACT + LASER, NFC + LASER), each checks the other's busy bit before
+  starting so they are never busy at once.
+- **Rising-edge detection:** each subsystem fires once per ready bit
+  OFF->ON transition.
+
 ## [0.9.048] - 2026-12-28
 
 ### Added

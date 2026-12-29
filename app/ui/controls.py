@@ -82,6 +82,7 @@ class ControlsPage(QWidget):
         self._manual_active = False
         self._manual_selection: list[int] = []
         self._last_completed = 0
+        self._total_cards = 0
         self._build()
 
     # ── Public settings (for the future production engine) ────────────────
@@ -140,6 +141,19 @@ class ControlsPage(QWidget):
     @property
     def last_completed(self) -> int:
         return self._last_completed
+
+    @property
+    def total_cards(self) -> int:
+        """Total number of cards in the loaded data file."""
+        return self._total_cards
+
+    def set_total_cards(self, count: int) -> None:
+        """Set the total number of cards in the loaded data file."""
+        self._total_cards = max(0, int(count))
+
+    def is_last_card(self, card_number: int) -> bool:
+        """Return True if *card_number* is the last card in the data file."""
+        return self._total_cards > 0 and card_number >= self._total_cards
 
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self) -> None:
@@ -272,7 +286,9 @@ class ControlsPage(QWidget):
             "LAST CARD COMPLETED", self._set_start_line, width=210, enabled=False
         )
         self._start_line_field = self._field(self._start_line_text(0))
-        layout.addLayout(self._row(self._start_line_btn, self._start_line_field))
+        layout.addLayout(
+            self._row(self._start_line_btn, self._start_line_field)
+        )
 
         root.addWidget(panel)
         root.addStretch(1)
@@ -750,10 +766,22 @@ class ControlsPage(QWidget):
             return f"Last card completed: #{line}  (all {total} cards done)"
         return f"Last card completed: #{line}  (PLC starts from #{line + 1})"
 
-    def set_last_completed(self, line: int) -> None:
-        """Update the completed-card position (run progress / manual set)."""
+    def set_last_completed(self, line: int, good: bool = True) -> None:
+        """Update the completed-card position (run progress / manual set).
+
+        Called automatically when a card completes at the outfeeder
+        (station 10) and also by the operator via the "LAST CARD COMPLETED"
+        button.
+        """
         self._last_completed = max(0, int(line))
-        self._start_line_field.setText(self._start_line_text(self._last_completed))
+        status = "GOOD" if good else "BAD"
+        self._start_line_field.setText(
+            f"Last card completed: #{self._last_completed}  ({status})"
+        )
+        self.log_message.emit(
+            "INFO",
+            f"Last card completed: #{self._last_completed} ({status})",
+        )
 
     def _set_start_line(self) -> None:
         total = len(self._manual_selection) if self._manual_selection else len(self._data_lines)
