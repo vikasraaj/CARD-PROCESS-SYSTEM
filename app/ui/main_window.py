@@ -439,6 +439,9 @@ class MainWindow(QMainWindow):
         self._plc_control_page.log_message.connect(self._logs.add)
         self._controls_page.log_message.connect(self._logs.add)
         self._controls_page.data_file_changed.connect(self._logs_page.set_job_name)
+        self._logs_page.set_main_logs_getter(self._logs._all_text)
+        if getattr(self._controls_page, "_data_path", ""):
+            self._logs_page.set_job_name(self._controls_page._data_path)
         self._controls_page.data_file_changed.connect(self._on_data_file_tracking_reset)
         self._controls_page.last_card_set_manually.connect(
             self._on_manual_last_card_set

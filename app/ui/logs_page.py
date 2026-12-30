@@ -479,6 +479,9 @@ class LogsPage(QWidget):
         os.makedirs(base_dir, exist_ok=True)
         return base_dir
 
+    def set_main_logs_getter(self, getter) -> None:
+        self._main_logs_getter = getter
+
     def _save_logs(self) -> None:
         import os
         default_path = os.path.join(self._get_output_dir(), f"{self._job_base}_logs.txt")
@@ -487,13 +490,12 @@ class LogsPage(QWidget):
         )
         if not path:
             return
-        content = "SlNo,CardSlNo,ChipNo\n" + "\n".join(",".join(r[1:]) for r in self.output_rows) + "\n"
+        getter = getattr(self, "_main_logs_getter", None)
+        content = (getter() if getter is not None else "") or ""
         with open(path, "w", encoding="utf-8") as fh:
-            fh.write(content)
+            fh.write(content + ("\n" if content and not content.endswith("\n") else ""))
         self._logs_saved = True
-        self._emit_log(
-            "OK", f"Saved production logs ({len(self.output_rows)} row(s)) -> {path}"
-        )
+        self._emit_log("OK", f"Saved main logs -> {path}")
 
     def _save_output(self) -> None:
         import os
@@ -503,7 +505,7 @@ class LogsPage(QWidget):
         )
         if not path:
             return
-        lines = ["SlNo,CardSlNo,ChipNo"]
+        lines = ["SINo,CardSINo,ChipNo"]
         for row in self.output_rows:
             lines.append(",".join(row[1:]))
         with open(path, "w", encoding="utf-8") as fh:
@@ -578,10 +580,12 @@ class LogsPage(QWidget):
         csv_path = os.path.join(target_dir, f"{self._job_base}_output.csv")
         rej_path = os.path.join(target_dir, f"{self._job_base}_reject.in")
 
+        getter = getattr(self, "_main_logs_getter", None)
+        log_content = (getter() if getter is not None else "") or ""
         with open(log_path, "w", encoding="utf-8") as fh:
-            fh.write("SlNo,CardSlNo,ChipNo\n" + "\n".join(",".join(r[1:]) for r in self.output_rows) + "\n")
+            fh.write(log_content + ("\n" if log_content and not log_content.endswith("\n") else ""))
         with open(csv_path, "w", encoding="utf-8") as fh:
-            fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
+            fh.write("SINo,CardSINo,ChipNo\n" + "\n".join(",".join(r[1:]) for r in self.output_rows) + "\n")
         self._write_lines(rej_path, self._rejection_lines())
         self._logs_saved = True
         self._emit_log(
@@ -615,7 +619,7 @@ class LogsPage(QWidget):
                 + "\n"
             )
         with open(csv_path, "w", encoding="utf-8") as fh:
-            fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
+            fh.write("SINo,CardSINo,ChipNo\n" + "\n".join(",".join(r[1:]) for r in self.output_rows) + "\n")
         if reject_lines:
             self._write_lines(
                 os.path.join(target_dir, f"{safe_base}_reject.in"), reject_lines
