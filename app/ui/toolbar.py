@@ -29,11 +29,11 @@ from .widgets import button
 
 #: Which toolbar buttons are enabled in each machine state.
 _ENABLED = {
-    MACHINE_IDLE:     {"initialize", "reset"},
+    MACHINE_IDLE:     {"initialize", "final", "reset"},
     MACHINE_READY:    {"initialize", "start", "final", "reset"},
     MACHINE_RUNNING:  {"pause", "empty", "final"},
     MACHINE_PAUSED:   {"start", "final", "reset"},
-    MACHINE_FINISHED: {"initialize", "reset"},
+    MACHINE_FINISHED: {"initialize", "final", "reset"},
 }
 
 

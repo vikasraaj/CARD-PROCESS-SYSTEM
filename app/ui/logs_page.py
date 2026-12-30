@@ -59,6 +59,17 @@ class LogsPage(QWidget):
 
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self) -> None:
+        self.setStyleSheet(
+            "QWidget { background: #eef6ff; }"
+            "QFrame[class=\"Card\"] { background: #e0f2fe; border: 2px solid #38bdf8; border-radius: 10px; }"
+            "QLabel { color: #000000; font-weight: bold; background: transparent; }"
+            "QLabel[class=\"SectionLabel\"], QLabel[class=\"PanelTitle\"] { color: #1e3a8a; font-weight: 800; background: transparent; }"
+            "QTextEdit { background: #fefce8; color: #000000; border: 2px solid #fde047; border-radius: 8px; padding: 6px; font-family: Consolas, monospace; font-size: 13px; font-weight: 600; }"
+            "QTableWidget { background: #ffffff; color: #000000; border: 2px solid #38bdf8; border-radius: 8px; gridline-color: #cbd5e1; }"
+            "QPushButton { background: #bae6fd; color: #0c4a6e; border: 1.5px solid #0284c7; border-radius: 6px; font-weight: bold; padding: 3px 10px; }"
+            "QPushButton:hover { background: #7dd3fc; }"
+            "QPushButton:checked { background: #2563eb; color: #ffffff; border-color: #1d4ed8; }"
+        )
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 8, 12, 8)
         root.setSpacing(8)
@@ -97,14 +108,14 @@ class LogsPage(QWidget):
         plc_hdr.addWidget(plc_title)
         plc_hdr.addStretch(1)
         plc_copy_btn = button("📋", "ToolButton")
-        plc_copy_btn.setFixedSize(34, 24)
+        plc_copy_btn.setFixedSize(44, 28)
         plc_copy_btn.setStyleSheet("padding: 0px; font-size: 13px;")
         plc_copy_btn.setToolTip("Copy PLC Exchange Log")
         plc_copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self._plc_log.toPlainText()))
         plc_hdr.addWidget(plc_copy_btn)
 
         self._plc_clear_btn = button("✕ Clear", "ToolButton")
-        self._plc_clear_btn.setFixedHeight(22)
+        self._plc_clear_btn.setFixedHeight(28)
         self._plc_clear_btn.clicked.connect(self._on_plc_clear)
         plc_hdr.addWidget(self._plc_clear_btn)
         left_layout.addLayout(plc_hdr)
@@ -135,14 +146,14 @@ class LogsPage(QWidget):
             dev_btn_row.addWidget(b)
         dev_btn_row.addStretch(1)
         dev_copy_btn = button("📋", "ToolButton")
-        dev_copy_btn.setFixedSize(34, 24)
+        dev_copy_btn.setFixedSize(44, 28)
         dev_copy_btn.setStyleSheet("padding: 0px; font-size: 13px;")
         dev_copy_btn.setToolTip("Copy Device Exchange Log")
         dev_copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self._laser_log.toPlainText()))
         dev_btn_row.addWidget(dev_copy_btn)
 
         self._laser_clear_btn = button("✕ Clear", "ToolButton")
-        self._laser_clear_btn.setFixedHeight(22)
+        self._laser_clear_btn.setFixedHeight(28)
         self._laser_clear_btn.clicked.connect(self._on_laser_clear)
         dev_btn_row.addWidget(self._laser_clear_btn)
         left_layout.addLayout(dev_btn_row)
@@ -471,9 +482,9 @@ class LogsPage(QWidget):
         )
         if not path:
             return
-        lines = ["SINO,CARD_SINO,CHIP_NO"]
+        lines = ["SlNo,CardSlNo,ChipNo"]
         for row in self.output_rows:
-            lines.append(",".join(row))
+            lines.append(",".join(row[1:]))
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
         self._logs_saved = True

@@ -176,6 +176,15 @@ class LogPanel(QWidget):
             font.setBold(True)
             item.setFont(font)
         self._list.addItem(item)
+        try:
+            import os
+            log_dir = os.path.join(os.path.expanduser("~"), "CardProcessSystem_Output")
+            os.makedirs(log_dir, exist_ok=True)
+            day = datetime.datetime.now().strftime("%Y-%m-%d")
+            with open(os.path.join(log_dir, f"autosave_{day}.txt"), "a", encoding="utf-8") as fh:
+                fh.write(item.text() + "\n")
+        except OSError:
+            pass
 
         while self._list.count() > self.MAX_ROWS:
             self._list.takeItem(0)

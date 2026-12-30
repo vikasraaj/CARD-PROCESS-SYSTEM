@@ -949,10 +949,20 @@ class MainWindow(QMainWindow):
 
     def _on_reset(self) -> None:
         if not self._logs_page.logs_saved:
-            QMessageBox.warning(
-                self, "Save Logs", "Please save all logs before resetting."
+            reply = QMessageBox.question(
+                self,
+                "Reset Production",
+                "Save Logs, Output, and Reject files before resetting?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No
+                | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Yes,
             )
-            return
+            if reply == QMessageBox.StandardButton.Cancel:
+                return
+            if reply == QMessageBox.StandardButton.Yes:
+                self._logs_page._save_all()
+        self._logs_page.clear_all()
         self._logs.add("INFO", "RESET requested.")
         self._state.set_machine_state(MACHINE_IDLE)
 

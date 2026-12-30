@@ -153,7 +153,9 @@ def focus_window(hwnd: int) -> bool:
     except Exception:
         return False
     SW_RESTORE = 9
-    user32.ShowWindow(hwnd, SW_RESTORE)
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, SW_RESTORE)
+    user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
     user32.BringWindowToTop(hwnd)
     user32.SetForegroundWindow(hwnd)
     if user32.GetForegroundWindow() == hwnd:
@@ -162,17 +164,25 @@ def focus_window(hwnd: int) -> bool:
     # the foreground thread's input queue for a moment, then retry.
     kernel32 = ctypes.windll.kernel32
     foreground = user32.GetForegroundWindow()
-    if not foreground:
-        return False
-    fg_thread = user32.GetWindowThreadProcessId(foreground, None)
-    cur_thread = kernel32.GetCurrentThreadId()
-    if fg_thread and fg_thread != cur_thread:
-        user32.AttachThreadInput(cur_thread, fg_thread, True)
-        try:
-            user32.BringWindowToTop(hwnd)
-            user32.SetForegroundWindow(hwnd)
-        finally:
-            user32.AttachThreadInput(cur_thread, fg_thread, False)
+    if foreground:
+        fg_thread = user32.GetWindowThreadProcessId(foreground, None)
+        cur_thread = kernel32.GetCurrentThreadId()
+        if fg_thread and fg_thread != cur_thread:
+            user32.AttachThreadInput(cur_thread, fg_thread, True)
+            try:
+                user32.BringWindowToTop(hwnd)
+                user32.SetForegroundWindow(hwnd)
+            finally:
+                user32.AttachThreadInput(cur_thread, fg_thread, False)
+    if user32.GetForegroundWindow() == hwnd:
+        return True
+    # Fallback: tap Alt (VK_MENU) to release Windows foreground lock and retry.
+    VK_MENU = 0x12
+    KEYEVENTF_KEYUP = 0x0002
+    user32.keybd_event(VK_MENU, 0, 0, 0)
+    user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
+    user32.BringWindowToTop(hwnd)
+    user32.SetForegroundWindow(hwnd)
     return user32.GetForegroundWindow() == hwnd
 
 

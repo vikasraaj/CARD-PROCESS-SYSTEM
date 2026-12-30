@@ -97,6 +97,7 @@ class ControlsPage(QWidget):
         settings.setValue("controls/format_path", self._format_path)
         settings.setValue("controls/data_path", self._data_path)
         settings.setValue("controls/output_dir", self._output_dir)
+        settings.setValue("controls/apdu_path", self._apdu_path)
         settings.sync()
 
     def _restore_persisted_paths(self) -> None:
@@ -104,6 +105,7 @@ class ControlsPage(QWidget):
         fmt = str(settings.value("controls/format_path", "") or "")
         data = str(settings.value("controls/data_path", "") or "")
         out = str(settings.value("controls/output_dir", "") or "")
+        apdu = str(settings.value("controls/apdu_path", "") or "")
         if out and os.path.isdir(out):
             self._output_dir = out
             self._output_field.setText(out)
@@ -118,6 +120,18 @@ class ControlsPage(QWidget):
             self._data_field.setText(data)
             self._data_lines = [l for l in _read_lines(data) if l.strip()]
             self._data_preview_btn.setEnabled(True)
+            self._start_line_btn.setEnabled(True)
+        if apdu and os.path.isfile(apdu):
+            try:
+                script = APDUScript.load(apdu)
+            except Exception:
+                pass
+            else:
+                self._apdu_script = script
+                self._apdu_path = apdu
+                self._script_field.setText(os.path.basename(apdu))
+                self._script_field.setToolTip(apdu)
+                self._script_preview_btn.setEnabled(True)
 
     # ── Public settings (for the future production engine) ────────────────
     @property
@@ -702,7 +716,7 @@ class ControlsPage(QWidget):
     # ── APDU script ───────────────────────────────────────────────────────
     def _load_script(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Load APDU Script", "", "APDU Scripts (*.txt *.apdu);;All Files (*)"
+            self, "Load APDU Script", "", "APDU Scripts (*.txt *.csv *.in *.apdu);;All Files (*)"
         )
         if not path:
             return
@@ -714,6 +728,7 @@ class ControlsPage(QWidget):
             return
         self._apdu_script = script
         self._apdu_path = path
+        self._save_persisted_paths()
         self._script_field.setText(os.path.basename(path))
         self._script_field.setToolTip(path)
         self._script_preview_btn.setEnabled(True)

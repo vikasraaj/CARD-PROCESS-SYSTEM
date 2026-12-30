@@ -613,7 +613,7 @@ class TestingPage(QWidget):
             self,
             "Select APDU script(s)",
             "",
-            "APDU scripts (*.txt *.apdu);;All files (*)",
+            "APDU scripts (*.txt *.csv *.in *.apdu);;All files (*)",
         )
         if not paths:
             return
