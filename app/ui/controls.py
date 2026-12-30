@@ -437,7 +437,17 @@ class ControlsPage(QWidget):
         self._rerun_btn = self._action_button(
             "Choose", self._load_rejection_file, width=110, enabled=False
         )
-        layout.addLayout(self._row(self._rerun_chk, self._rerun_field, self._rerun_btn))
+        self._rerun_preview_btn = self._action_button(
+            "Preview", self._preview_rerun, width=100, enabled=False
+        )
+        layout.addLayout(
+            self._row(
+                self._rerun_chk,
+                self._rerun_field,
+                self._rerun_btn,
+                self._rerun_preview_btn,
+            )
+        )
 
         # APDU script row.
         self._script_btn = self._action_button(
@@ -733,6 +743,7 @@ class ControlsPage(QWidget):
         self._rerun_path = ""
         self._rerun_field.setText("Tick to load a rejection file")
         self._rerun_field.setToolTip("")
+        self._rerun_preview_btn.setEnabled(False)
         # Restore the data file that was active before the rejection file.
         snapshot = self._pre_rerun_snapshot
         self._pre_rerun_snapshot = None
@@ -790,6 +801,7 @@ class ControlsPage(QWidget):
         self._rerun_path = path
         self._rerun_field.setText(os.path.basename(path))
         self._rerun_field.setToolTip(path)
+        self._rerun_preview_btn.setEnabled(True)
         self._activate_data_file(path, lines, persist=False, serials=serials)
         self.log_message.emit(
             "OK",
@@ -1213,6 +1225,32 @@ class ControlsPage(QWidget):
         columns = _split_row(lines[0]) if lines else []
         self._show_table_preview(
             f"Format Preview - {os.path.basename(self._format_path)}", columns, []
+        )
+
+    def _preview_rerun(self) -> None:
+        if not self._rerun_path or not os.path.isfile(self._rerun_path):
+            return
+        try:
+            lines = [l for l in _read_lines(self._rerun_path) if l.strip()]
+        except OSError as exc:
+            QMessageBox.warning(self, "Rejection File Preview", f"Cannot read file:\n{exc}")
+            return
+        rows = [_split_row(line) for line in lines]
+        columns: list[str] = []
+        if self._format_path:
+            try:
+                fmt_lines = [l for l in _read_lines(self._format_path) if l.strip()]
+                if fmt_lines:
+                    columns = _split_row(fmt_lines[0])
+            except OSError:
+                pass
+        if not columns:
+            width = max((len(r) for r in rows), default=1)
+            columns = [f"Col {i + 1}" for i in range(width)]
+        self._show_table_preview(
+            f"Rejection File — {os.path.basename(self._rerun_path)} ({len(rows)} row(s))",
+            columns,
+            rows,
         )
 
     def _preview_data(self) -> None:
