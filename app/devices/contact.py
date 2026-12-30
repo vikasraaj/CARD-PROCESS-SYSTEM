@@ -221,9 +221,11 @@ class ContactReader(Device):
         is open.  Never raises: a failure is reported in the outcome.
         """
         with self._card_lock:
+            # Always refresh the card connection (ATR) so a stale handle
+            # from the previous card is not reused in production.
+            if self.get_atr() is None:
+                return ScriptOutcome(ok=False, error="no card in the contact reader")
             connection = self.connection
-            if connection is None and self.get_atr() is not None:
-                connection = self.connection
             if connection is None:
                 return ScriptOutcome(ok=False, error="no card in the contact reader")
             try:
