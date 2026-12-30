@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.073 · Platform: Windows · Status: first window implemented
+Version: 0.9.074 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -550,19 +550,41 @@ Job/file settings copied from the Card Perso System CONTROL window
 (red-box panel), implemented in `app/ui/controls.py`: LOAD FORMAT FILE
 and LOAD DATA FILE (with table previews), RE-RUN REJECTED CARDS
 (the checkbox arms the rejection-file chooser; choosing a rejection file
-loads it as the data file — numbering restarts at card #1 for its rows in
-file order — and unticking restores the previously loaded data file; the
+loads it as the data file – numbering restarts at card #1 for its rows in
+file order – and unticking restores the previously loaded data file; the
 rejection file is not persisted as the job data file), LOAD APDU SCRIPT (validated
 with the existing `app/apdu.py` loader, text preview), OUTPUT FOLDER,
 LASER COLUMNS (demand vs available columns), CHIPNO DIGITS (start +
 length window sent to the laser), SELECT EZD + test-data field,
 MANUAL CARD SELECTION (confirm-gated toggle, SELECT ROWS checkbox
-dialog over the loaded data lines, PREVIEW in PLC batch order, count),
-and LAST CARD COMPLETED (confirm-gated setter; text follows the source
-rules, including "all cards done"). Settings are held on the page and
-exposed as properties for the future production engine — there is no
-job engine yet, so nothing here drives production. The page scrolls
-on small displays like the other PLC pages.
+dialog over the data rows excluding the header, PREVIEW in PLC batch
+order, count), and LAST CARD COMPLETED (confirm-gated setter; text
+follows the source rules, including "all cards done"). Settings are held
+on the page and exposed as properties for the production engine. The
+page scrolls on small displays like the other PLC pages.
+
+**Rejection file serial metadata:** a saved rejection file starts with a
+`SERIAL_NO` metadata column holding each card's original 1-based data-row
+serial number (header excluded), followed by the original data row. The
+job header follows the `SERIAL_NO` name when present; a headerless job
+writes a `SERIAL_NO`-only first line. Rows are emitted in serial-number
+order. Loading a rejection file (RE-RUN REJECTED CARDS or LOAD DATA FILE)
+recognises and strips the `SERIAL_NO` column and keeps the original
+serials attached to the rows, so output/rejection tracking still reports
+the true original data row even though the re-run cards are numbered from
+card #1. Headerless rejection files restore as headerless data files, and
+invalid/non-positive serial values are refused with a clear error.
+
+**Manual selected-row feeder pattern:** while MANUAL CARD SELECTION is ON,
+card #N maps to the N-th selected data row (rows selected from the data
+rows, header excluded). The active job total becomes the number of
+selected rows (feeder auto-empty and LIVE OUTPUT `Cards: done / total`
+follow it), the LIVE OUTPUT `#` column shows each selected card's original
+serial, card-injection logs report the mapped serial, and rejection
+output keeps those original serials. The SELECT ROWS dialog shows an
+`S.No` column with the original serial for each data row; PREVIEW shows
+the selected rows in the feeder order (card #1 first). With manual
+selection OFF, the full data file order and row count apply.
 
 ### 5.7 PRODUCTION LOGS
 
@@ -640,9 +662,11 @@ and the operator sees a warning, instead of every card being moved off the belt.
 
 A manual LAST CARD COMPLETED of N removes the LIVE OUTPUT rows above N and
 clears the results of the previous numbering, so re-run cards start clean.
-With a manual card selection, the `#` column of LIVE OUTPUT shows the selected
-data row of that card (card #N -> N-th selected row). The selection applies only
-while manual selection is ON.
+With a manual card selection, card #N maps to the N-th selected data row:
+the `#` column of LIVE OUTPUT shows that row's original serial, the active
+total/auto-empty follows the number of selected rows, and rejection output
+uses the same original serial. The selection applies only while manual
+selection is ON; with it OFF the full data file order applies.
 
 The device-test ATR script and the production ATR run share the contact-card
 lock, so the two never talk to the card at the same time.

@@ -11,6 +11,36 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.074] - 2026-12-30
+
+### Added
+
+- **Serial number in rejection files:** saved rejection files now start
+  with a `SERIAL_NO` metadata column carrying each rejected card's
+  original 1-based data-row serial number (header excluded). Rows are
+  written in serial order with the job header after `SERIAL_NO` (or a
+  `SERIAL_NO`-only first line for headerless jobs). Loading a rejection
+  file by RE-RUN REJECTED CARDS or LOAD DATA FILE strips the metadata
+  column, keeps the original serials attached to the rows, and remains
+  runnable as a data file; invalid or non-positive serials are refused.
+- **Selected-row feeder pattern identification:** manual card selection
+  now works over data rows excluding the header row, maps card #N to the
+  N-th selected row, reports the original data-row serial in the SELECT
+  ROWS dialog (`S.No`), PREVIEW, LIVE OUTPUT `#`, card-injection logs and
+  rejection files, and updates the active job total to the selected row
+  count.
+
+### Changed
+
+- Manual selection changes now emit a card-total update that keeps
+  `PlcTraceability` (last-card auto-empty) and LIVE OUTPUT `Cards: done /
+  total` in sync with the selected pattern. Loading a rejection file
+  preserves original serials through manual selection and restores them
+  when RE-RUN REJECTED CARDS is unticked.
+- Rejection-file loading no longer exposes original rows as header data:
+  the metadata column is stripped before format column validation and
+  header detection.
+
 ## [0.9.073] - 2026-12-30
 
 ### Added

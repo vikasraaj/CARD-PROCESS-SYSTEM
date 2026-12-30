@@ -449,7 +449,10 @@ class MainWindow(QMainWindow):
         self._controls_page.data_file_changed.connect(self._on_data_file_loaded)
         if self._controls_page.data_file:
             self._on_data_file_loaded()
-        self._controls_page.manual_selection_changed.connect(self._logs_page.set_manual_row_numbers)
+        self._controls_page.manual_selection_changed.connect(
+            self._on_manual_selection_changed
+        )
+        self._controls_page.card_total_changed.connect(self._on_card_total_changed)
         self._traceability.card_completed.connect(
             lambda card_number, _good: self._controls_page.set_last_completed(card_number)
         )
@@ -554,14 +557,30 @@ class MainWindow(QMainWindow):
     def _on_production_debug(self, level: str, message: str) -> None:
         self._logs.add(level, message, "PROD")
 
+    def _on_manual_selection_changed(self, serial_numbers: list[int]) -> None:
+        """Manual selection changes LIVE OUTPUT's # column to selected rows."""
+        self._logs_page.set_manual_row_numbers([int(n) for n in serial_numbers])
+
+    def _on_card_total_changed(self, total: int) -> None:
+        """Keep feeder auto-empty/progress in sync with the active pattern."""
+        count = max(0, int(total))
+        self._traceability.set_total_cards(count)
+        self._logs_page.set_cards_total(count)
+
     def _on_card_entered(self, card_number: int) -> None:
         number = int(card_number)
         self._attempted_cards.add(number)
         total = self._controls_page.total_cards or self._logs_page._cards_total
         progress = f" · job progress {number}/{total}" if total else ""
+        serial = self._controls_page.serial_for(number)
+        row_map = ""
+        if serial is not None and (
+            self._controls_page.manual_active or serial != number
+        ):
+            row_map = f" · data row serial {serial}"
         self._logs.add(
             "STATE",
-            f"Card #{number} injected at station 02 (DOUBLE CARD){progress}.",
+            f"Card #{number} injected at station 02 (DOUBLE CARD){progress}{row_map}.",
             "BELT",
         )
 
@@ -706,16 +725,22 @@ class MainWindow(QMainWindow):
         )
 
     def _rejection_lines(self) -> list[str]:
-        """Runnable rejection-file lines: the original data rows of the
-        rejected cards, in card-number order, with the job header if any."""
+        """Runnable rejection-file lines with original ``SERIAL_NO`` markers.
+
+        Each rejected card's original data row is written in serial-number
+        order, prefixed with its original data-row serial so production can
+        tell exactly which row was rejected.  The job header follows when
+        the source data/format file has one.
+        """
         rejected = self._rejected_cards()
         if not rejected:
             return []
         rows: dict[int, str] = {}
         for number in sorted(rejected):
             line = self._controls_page.data_row_line(number)
-            if line is not None:
-                rows[number] = line
+            serial = self._controls_page.serial_for(number)
+            if line is not None and serial is not None:
+                rows[int(serial)] = line
         return build_rejection_lines(rows, self._controls_page.data_header_line())
 
     def _record_output_row(self, card_number: int, chip_no: str) -> None:
@@ -796,8 +821,7 @@ class MainWindow(QMainWindow):
         path = self._controls_page.data_file
         if not path:
             return
-        count = self._controls_page.data_row_count()
-        self._controls_page.set_total_cards(count)
+        count = self._controls_page.active_card_count()
         self._traceability.set_total_cards(count)
         self._logs_page.set_cards_total(count)
         self._logs_page.clear_output()

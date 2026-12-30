@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.073** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.074** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -36,7 +36,7 @@ Output: `dist\CardProcessSystem.exe` - one file containing Python, PyQt6,
 pyscard, the extended ATR (SCR3310 V2) library, the Keyence KV client and
 all assets. The build also writes a versioned copy
 `dist\CardProcessSystem_v<APP_VERSION>.exe` (for example
-`CardProcessSystem_v0.9.073.exe`). Copy that single file to the target PC
+`CardProcessSystem_v0.9.074.exe`). Copy that single file to the target PC
 and run it; no Python installation is needed there. Always launch the newly
 built file - older `CardProcessSystem_v*.exe` files in `dist` are previous
 releases and do not contain later fixes.
