@@ -49,6 +49,11 @@ PALETTE: dict[str, str] = {
     "station_good":   "#b7e1c1",
     "station_bad":    "#b3d4f5",
     "station_reject": "#f4b8b1",
+    # LIVE OUTPUT DATA row colours (black text stays readable on all three):
+    # green = data finished, blue = under process, red = rejected.
+    "row_finished":   "#b7e1c1",
+    "row_processing": "#b3d4f5",
+    "row_rejected":   "#f4b8b1",
 }
 
 # ── Property helpers ──────────────────────────────────────────────────────────

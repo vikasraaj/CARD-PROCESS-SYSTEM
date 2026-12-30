@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.076** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.077** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -36,7 +36,7 @@ Output: `dist\CardProcessSystem.exe` - one file containing Python, PyQt6,
 pyscard, the extended ATR (SCR3310 V2) library, the Keyence KV client and
 all assets. The build also writes a versioned copy
 `dist\CardProcessSystem_v<APP_VERSION>.exe` (for example
-`CardProcessSystem_v0.9.076.exe`). Copy that single file to the target PC
+`CardProcessSystem_v0.9.077.exe`). Copy that single file to the target PC
 and run it; no Python installation is needed there. Always launch the newly
 built file - older `CardProcessSystem_v*.exe` files in `dist` are previous
 releases and do not contain later fixes.
@@ -92,7 +92,7 @@ See **Maintenance** in `SPECIFICATION.md` for the full rules.
 | PLC MANUAL CONTROL | AUTO/MANUAL switch (MR000), 12 output buttons (R200-R211; FLIP SIDE 1/2 need FLIP UP input ON), big-bold transport read/write/jog controls |
 | PLC CONTROL | Station strip drawn right-to-left (INFEED = 01 at the right) with live PLC bits: light green = good, light blue = bad, light red = rejection only (last station flashes), black bold station numbers plus current card number per station; COLOR SENSE (LR100) / FLIPPER (LR101) enable toggles; ATR/NFC/laser device wait times (`3001..10000 ms`, above the 3 s NFC bad-result window); BAD result bits turn ON at the device wait-time end and latch until belt move or PLC clear |
 | CONTROLS | File/job settings copied from Card Perso CONTROL: format/data/APDU loading + previews, re-run rejected, output folder, laser columns, chipno digits, EZD/test data, manual card selection, last card completed |
-| PRODUCTION LOGS | Production-only PLC handshake/alarm log, concise CONTACT/NFC/LASER per-card logs and live output data table (save/auto-save) |
+| PRODUCTION LOGS | Production-only PLC handshake/alarm log, concise CONTACT/NFC/LASER per-card logs and colour-coded live output data table (blue = under process, green = finished, red = rejected; all modes; save/auto-save) |
 
 The **LOGS** panel at the bottom of every tab is the verbose main software
 debug log: millisecond timestamp, level, category and message, with a live

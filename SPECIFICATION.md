@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.076 · Platform: Windows · Status: first window implemented
+Version: 0.9.077 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -618,41 +618,58 @@ Rows are fed via the page's `add_plc_exchange` / `add_plc_input` /
 alarm edges, machine handshake transitions and production card results
 into it. Save Logs / Save Output / Save Reject / Save All, auto-save on
 close, and clears emit a concise `log_message` entry into the main debug
-log with the file path and row count. In
-**NFC MODE ONLY**, when the NFC reader completes a card at station 07 the
-card's belt sequence number selects the matching row of the loaded data
-file (`PNUMBER CARDNO`, with a header row handled when present): the row
-is added to LIVE OUTPUT DATA as `#` (row number), `SINo` = belt sequence
-number, `CardSINo` = the data row's `CARDNO`, and `ChipNo` = the scanned
-NFC UID.  Loading a new data file clears the live output rows and sets
-the counter total to the number of card data rows.
+log with the file path and row count.
 
-In **CONTACT MODE ONLY** and **CONTACT + LASER MODE** the same LIVE OUTPUT
-DATA process applies at the ATR station (04): when the contact reader
-finishes the loaded APDU script for a card, the belt sequence number selects
-the data row (`CardSINo` = the row's `CARDNO`) and `ChipNo` is the chip number
-the card returned, as ASCII text: the response data of the first `Q` (GET
-DATA) step that returns data, with `00`/`FF` padding removed and non-printable
-bytes dropped. The script stops at the first failing step (a failed `RST` is
-tolerated); a failed script sets ATR BAD and records no chip number. With no
-APDU script loaded, the station checks the ATR only and logs a warning once.
+**Live output row lifecycle and colours (all working modes):** every card
+injected at DOUBLE CARD gets one LIVE OUTPUT DATA row immediately
+(`#`, `SINo`, `CardSINo`, `ChipNo`), and its colour tracks production:
 
-In **NFC MODE ONLY** and **NFC + LASER MODE** the NFC UID is the `ChipNo`
-(the NFC row rule above).
+- **Blue (under process):** the card is still being processed. A row starts
+  blue at injection and stays blue until every active device for the
+  captured working mode has finished (or, in TRANSPORT ONLY MODE, until the
+  card exits at the outfeeder).
+- **Red (rejected):** the row matches the rejection rules in
+  `app/rejection.py` (a device reported BAD, the outfeeder reported BAD, or
+  the card entered production but produced no processed output data). A BAD
+  device result turns the row red immediately; it never returns to blue.
+- **Green (finished):** all active devices for the mode finished with GOOD
+  results, or the card left production without being rejected.
 
-In **LASER MODE ONLY**, **CONTACT + LASER MODE** and **NFC + LASER MODE** the
-data file supplies `PNUMBER` and `CARDNO`. The laser receives the **PNUMBER**
-(never the card number or the chip number) of the card at station 08, sent as
-plain text. It is sent when the laser is ready and the laser trigger (`R1503`)
-is ON (a rising edge of both together). The laser result is GOOD only when the
-send succeeds; it is BAD, and nothing is sent, when the card has no data row or
-the laser is not connected.
+Required devices per mode: CONTACT MODE ONLY -> ATR; NFC MODE ONLY -> NFC;
+LASER MODE ONLY -> laser; CONTACT + LASER MODE -> ATR + laser; NFC + LASER
+MODE -> NFC + laser; TRANSPORT ONLY MODE -> none. Rows are keyed by card
+number so a card never gets two rows, and `#` uses manual-selection
+original serials as before. The colour rules live in `app/live_output.py`
+and are applied by `LogsPage` using the palette in `app/theme.py`.
 
-In **LASER MODE ONLY** LIVE OUTPUT DATA is filled from the loaded data file
-only, when the laser cycle for a card completes at station 08: `#` = row
-number, `SINo` = belt sequence number, `CardSINo` = the data row's
-`PNUMBER`, and `ChipNo` = the data row's `CARDNO`. The row is added once per
-card number, and loading a new data file clears the rows.
+At card injection the initial row cells come from the loaded data file:
+`SINo` = belt sequence number; in CONTACT/NFC/combined/TRANSPORT modes
+`CardSINo` = the data row's `CARDNO`; in LASER MODE ONLY `CardSINo` = the
+data row's `PNUMBER` and `ChipNo` = `CARDNO`. For CONTACT/NFC and combined
+modes `ChipNo` is filled when the ATR/NFC result arrives (`-` until then):
+the NFC UID, or the ATR chip number (response data of the first `Q` (GET
+DATA) step that returns data, with trailing `00`/`FF` padding removed,
+rendered as uppercase contiguous hex). The script stops at the first
+failing step (a failed `RST` is tolerated); a failed script sets ATR BAD and
+records no chip number. With no APDU script loaded, the station checks the
+ATR only and logs a warning once. In LASER MODE ONLY the row is completed
+when the laser cycle finishes at station 08.
+
+In **CONTACT + LASER MODE** and **NFC + LASER MODE** the laser sends the
+data row's **PNUMBER** (plain text) at station 08; the laser result updates
+the same live row's colour (green only after both devices finish GOOD, red
+if either device reports BAD). The laser never receives the card number or
+the chip number. In LASER MODE ONLY, CONTACT + LASER and NFC + LASER, the
+data file supplies `PNUMBER` and `CARDNO`. The laser fires when the laser
+is ready and the laser trigger (`R1503`) is ON (rising edge of both
+together); the laser result is GOOD only when the send succeeds, and BAD
+(nothing sent) when the card has no data row or the laser is not connected.
+
+Loading a new data file clears the live output rows and sets the counter
+total to the number of card data rows (or the selected-row pattern count).
+A card that enters production but never produces processed output data
+still counts as `NOT PROCESSED` in the rejection rules; in TRANSPORT ONLY
+MODE reaching the outfeeder completes the row and marks it processed.
 
 Card numbers and job data are read on the poll that sees the ready edge, so
 each result is recorded against the card that triggered the device even if

@@ -37,16 +37,16 @@ def _ascii(text: str) -> list[int]:
 
 class DecodeChipNoTests(unittest.TestCase):
     def test_ascii_with_padding_is_text(self) -> None:
-        self.assertEqual(decode_chip_no(_ascii("N10050041R") + [0, 0]), "N10050041R")
+        self.assertEqual(decode_chip_no(_ascii("N10050041R") + [0, 0]), "4E313030353030343152")
 
     def test_ff_padding_is_removed(self) -> None:
-        self.assertEqual(decode_chip_no(_ascii("ABC") + [0xFF]), "ABC")
+        self.assertEqual(decode_chip_no(_ascii("ABC") + [0xFF]), "414243")
 
     def test_non_printable_bytes_are_dropped_and_text_kept(self) -> None:
-        self.assertEqual(decode_chip_no([0x4E, 0x31, 0x00, 0xFF, 0x41]), "N1A")
+        self.assertEqual(decode_chip_no([0x4E, 0x31, 0x00, 0xFF, 0x41]), "4E3100FF41")
 
     def test_binary_only_gives_empty_text(self) -> None:
-        self.assertEqual(decode_chip_no([0x04, 0xA1, 0x00]), "")
+        self.assertEqual(decode_chip_no([0x04, 0xA1, 0x00]), "04A1")
 
     def test_empty_response(self) -> None:
         self.assertEqual(decode_chip_no([]), "")
@@ -63,7 +63,7 @@ class RunForChipTests(unittest.TestCase):
         outcome = APDUScriptRunner().run_for_chip(conn, script)
 
         self.assertTrue(outcome.ok)
-        self.assertEqual(outcome.chip_no, "N10050041R")
+        self.assertEqual(outcome.chip_no, "4E313030353030343152")
 
     def test_failed_step_stops_run_and_fails(self) -> None:
         conn = FakeConnection({
@@ -87,7 +87,7 @@ class RunForChipTests(unittest.TestCase):
         outcome = APDUScriptRunner().run_for_chip(conn, script)
 
         self.assertTrue(outcome.ok)
-        self.assertEqual(outcome.chip_no, "N1")
+        self.assertEqual(outcome.chip_no, "4E31")
 
     def test_query_failure_fails_even_without_chip(self) -> None:
         conn = FakeConnection({})
