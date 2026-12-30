@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.077 · Platform: Windows · Status: first window implemented
+Version: 0.9.078 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -58,7 +58,7 @@ software must dial. Only the port matters.
 | PLC errors 17-32 | `R2100`-`R2115` | Error bits, polled every 20 ms (see §6) |
 | PLC busy bits | `R1200`-`R1208` | FEEDER/DOUBLE/COLOR/ATR/FLIP/ATS/LASER/OUTFEEDER/CENTERING BUSY — defined in `app/plc_busy.py`, silent/not used yet (future work) |
 | PLC ready bits | `R1500`-`R1503` | ATR READY / ATS READ / LASER READY / LASER TRIGGER READY - defined in `app/plc_ready.py`, silent/not used yet (future work) |
-| PLC result bits | `R1507`-`R1512` | ATR/ATS/LASER RESULT GOOD/BAD - CPS sets these on completion; GOOD pulses ~100 ms, BAD turns ON at the device wait-time end and latches until the belt moves or the PLC clears it itself |
+| PLC result bits | `R1507`-`R1512` | ATR/ATS/LASER RESULT GOOD/BAD - CPS sets these on completion; GOOD pulses ~100 ms, BAD turns ON at the device wait-time end in every mode and is cleared only by the PLC itself (CPS never writes BAD bits OFF) |
 | Initialize send | `B02` | Written ON when INITIALIZE is clicked while not initialized |
 | Initialized | `R300` | PLC bit ON while initialized; polled every 400 ms |
 | Run send | `B03` | START sets ON, PAUSE sets OFF (only when initialized / running) |
@@ -701,17 +701,16 @@ when the device cycle completes, but its result bit is turned ON when the
 device wait time ends (measured from the ready edge using that device's
 wait register: ATR `DM50.D`, NFC `DM52.D`, laser `DM54.D`). If the cycle
 finishes after the wait time has already ended, the BAD bit is turned ON
-immediately on completion. Once ON, the BAD bit stays latched until the
-belt moves (CPS writes the latched BAD bit(s) OFF on a worker thread after a
-belt step) or the PLC itself turns the bit OFF. A belt move, IDLE/READY
-reset, new cycle for the same device, PLC disconnect or shutdown before the
-wait-time deadline cancels a pending BAD bit assertion so it is never turned
-ON for an old belt position. The engine never re-asserts a latched BAD bit
-periodically, so a PLC clear stays OFF; if the PLC clears it early, the
-later belt-step OFF write is harmless. Writing a new BAD result sets the bit
-ON again, and a new GOOD result for the same device clears a stale latched
-BAD bit first so good and bad are never ON together. Result-bit writes,
-pending deadlines and belt-step clears are serialised by the same lock, and
+immediately on completion. Once ON, the BAD bit stays ON until the PLC
+itself turns the bit OFF: CPS never writes a BAD result bit OFF, neither on
+belt moves nor when a later GOOD result for the same device is written, and
+it never re-asserts a BAD bit periodically, so a PLC clear stays OFF.
+Belt movement does not cancel a pending BAD assertion, so the bit still
+turns ON at the wait-time deadline even if the belt steps first. Only an
+IDLE/READY reset, a new cycle for the same device, PLC disconnect or
+shutdown before the deadline cancels a pending BAD bit. Writing a new BAD
+result sets the bit ON again; a new GOOD result only pulses the GOOD bit.
+Result-bit writes and pending deadlines are serialised by the same lock, and
 all PLC I/O and wait-time sleeping stay off the GUI thread.
 
 NFC scan timing: an NFC BAD result bit (`R1510`) is asserted only at the

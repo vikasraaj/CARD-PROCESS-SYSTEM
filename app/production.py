@@ -14,9 +14,10 @@ GLOBAL RULES
   *_bad (never both). On failure, set *_bad only.
 - A GOOD result bit is pulsed ON for 100 ms then OFF. A BAD result bit is
   turned ON when the device wait time ends (deadline from the ready edge,
-  using that device's PLC wait register) and then latched ON until the belt
-  moves (the engine then writes it OFF) or the PLC itself turns it OFF, in
-  every working mode.
+  using that device's PLC wait register) in every working mode. CPS never
+  writes a BAD result bit OFF: the PLC clears it itself. Belt movement does
+  not cancel a pending BAD assertion; only an IDLE/READY reset, a new cycle
+  for the same device, PLC disconnect or shutdown before the deadline does.
 
 SUBSYSTEMS
 ----------
@@ -109,8 +110,8 @@ DEVICE_STATION_POSITION = {
 }
 
 #: How long a GOOD result bit is held ON (seconds) before being pulsed OFF.
-#: BAD result bits are latched ON until the next belt move (or until the PLC
-#: clears them itself).
+#: BAD result bits are turned ON at the wait-time end and are only ever
+#: turned OFF by the PLC itself.
 RESULT_PULSE_S = 0.1
 
 #: NFC scan bad-result window (seconds).  A BAD result bit is only asserted
@@ -203,11 +204,8 @@ class ProductionEngine(QObject):
         self._last_ready: dict[str, bool] = {"atr": False, "nfc": False, "laser": False}
         # Serialise result-bit write/pulse sequences between worker threads.
         self._result_lock = threading.Lock()
-        # Devices whose BAD result bit is currently latched ON by CPS until
-        # the belt moves (or until the PLC clears the bit itself).
-        self._bad_latches: set[str] = set()
-        # Generation bumped on any belt move / reset / disconnect so pending
-        # wait-time BAD assertions for older belt positions are cancelled.
+        # Generation bumped on reset / disconnect / shutdown so pending
+        # wait-time BAD assertions for older cycles are cancelled.
         self._generation_lock = threading.Lock()
         self._cycle_generation = 0
         self._cycle_lock = threading.Lock()
@@ -225,9 +223,6 @@ class ProductionEngine(QObject):
         self._poll_done.connect(self._on_poll_done)
         plc.status_changed.connect(self._on_plc_status)
         state.machine_state_changed.connect(self._on_machine_state)
-        belt_stepped = getattr(card_trace, "belt_stepped", None)
-        if belt_stepped is not None:
-            belt_stepped.connect(self._on_belt_stepped)
 
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_INTERVAL_MS)
@@ -495,7 +490,7 @@ class ProductionEngine(QObject):
             return generation != self._cycle_generation
 
     def _cancel_pending_results(self) -> None:
-        """Invalidate deferred BAD assertions for cycles already finished."""
+        """Invalidate deferred BAD assertions on reset/disconnect/shutdown."""
         with self._generation_lock:
             self._cycle_generation += 1
         with self._cycle_lock:
@@ -510,9 +505,9 @@ class ProductionEngine(QObject):
 
         The deadline is measured from the ready edge (cycle start) using the
         device wait time from the PLC (ATR/NFC/laser register).  GOOD results
-        pulse immediately and end this watchdog.  A pending BAD assertion is
-        cancelled if the belt moves, a new cycle for the device starts, or
-        the machine is reset before the deadline.
+        pulse immediately and end this watchdog.  Belt movement does not
+        cancel a pending BAD assertion; only an IDLE/READY reset, a new cycle
+        for the same device, PLC disconnect or shutdown cancels it.
         """
         try:
             wait_ms = int(self._wait_time_ms(cycle.device))
@@ -566,7 +561,7 @@ class ProductionEngine(QObject):
         cycle: _Cycle | None = None,
         deferred: bool = False,
     ) -> bool:
-        """Latch the device's BAD result bit ON (serialised with clears)."""
+        """Turn the device's BAD result bit ON (the PLC clears it itself)."""
         bad_device = DEVICE_BAD[device]
         card_label = (
             f"card #{card_number}" if card_number is not None else "unnumbered card"
@@ -588,7 +583,6 @@ class ProductionEngine(QObject):
                     f"{device.upper()} BAD result write FAILED for {card_label}: {exc}",
                 )
                 return False
-            self._bad_latches.add(device)
         if deferred:
             self.debug_event.emit(
                 "INFO",
@@ -610,15 +604,13 @@ class ProductionEngine(QObject):
         """Set the good or bad result bit.
 
         A GOOD result bit is pulsed ON for ~100 ms then OFF immediately.  A
-        BAD result bit is latched ON when the device wait time ends (measured
-        from the ready edge) and stays ON until the belt moves
-        (``_on_belt_stepped`` clears it) or the PLC itself turns it OFF.  Good
-        and bad are never ON at the same time.  The result is recorded against
-        *card_number* for traceability, together with the chip number read for
-        that card (if any).
+        BAD result bit is turned ON when the device wait time ends (measured
+        from the ready edge) and is never written OFF by CPS - the PLC turns
+        it OFF itself.  The result is recorded against *card_number* for
+        traceability, together with the chip number read for that card (if
+        any).
         """
         good_device = DEVICE_GOOD[device]
-        bad_device = DEVICE_BAD[device]
         started = 0.0
         if card_number is not None:
             with self._flight_lock:
@@ -634,11 +626,8 @@ class ProductionEngine(QObject):
                         cycle.pending_bad = False
                 try:
                     with self._result_lock:
-                        # Keep good/bad mutually exclusive: a new GOOD result
-                        # clears an older latched BAD bit for this device.
-                        if device in self._bad_latches:
-                            self._plc.write_device(bad_device, False)
-                            self._bad_latches.discard(device)
+                        # CPS never writes BAD bits OFF; the PLC clears them
+                        # itself.  Only pulse the GOOD result bit.
                         self._plc.write_device(good_device, True)
                         time.sleep(RESULT_PULSE_S)
                         self._plc.write_device(good_device, False)
@@ -699,48 +688,6 @@ class ProductionEngine(QObject):
                 with self._flight_lock:
                     self._in_flight.discard((device, card_number))
                     self._flight_started.pop((device, card_number), None)
-
-    def _on_belt_stepped(self, steps: int, snapshot: str = "") -> None:
-        """Clear latched BAD result bits when the belt moves.
-
-        Runs on the GUI thread (the traceability signal source), so the PLC
-        writes are handed to a short-lived worker thread and never block the
-        UI.  Any BAD result still waiting for its wait-time deadline is
-        cancelled first.  If the PLC already turned a BAD bit OFF itself,
-        writing OFF is harmless; the latch is simply released.
-        """
-        self._cancel_pending_results()
-        threading.Thread(
-            target=self._clear_latched_bad_bits,
-            args=(int(steps),),
-            daemon=True,
-        ).start()
-
-    def _clear_latched_bad_bits(self, steps: int) -> None:
-        """Write OFF every currently latched BAD result bit (worker thread)."""
-        with self._result_lock:
-            devices = sorted(self._bad_latches)
-            if not devices:
-                return
-            cleared: list[str] = []
-            for device in devices:
-                try:
-                    self._plc.write_device(DEVICE_BAD[device], False)
-                except Exception as exc:
-                    self.failed.emit(f"Bad-result clear failed ({device}): {exc}")
-                    self.debug_event.emit(
-                        "ERROR",
-                        f"{device.upper()} BAD result clear FAILED after belt move: {exc}",
-                    )
-                    continue
-                self._bad_latches.discard(device)
-                cleared.append(device.upper())
-        if cleared:
-            self.debug_event.emit(
-                "INFO",
-                f"Cleared latched BAD result ({', '.join(cleared)}) after belt move "
-                f"({steps:+d} station step(s)).",
-            )
 
     # ── Machine state / PLC status ───────────────────────────────────────
     def _on_machine_state(self, state: str) -> None:
