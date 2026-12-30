@@ -9,8 +9,8 @@ the PLC (good or bad) for the PLC program to use:
 
 The production engine writes these bits through the ``DEVICE_GOOD`` /
 ``DEVICE_BAD`` maps in ``app/plc_transport.py``: GOOD bits are pulsed ON for
-~100 ms, while BAD bits turn ON at the device wait-time end and stay latched
-ON until the belt moves or the PLC clears them itself.
+~100 ms, while BAD bits turn ON at the device wait-time end.  CPS never
+writes a BAD bit OFF; the PLC clears BAD bits itself.
 """
 
 from __future__ import annotations

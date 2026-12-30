@@ -401,7 +401,7 @@ class LogsPageProductionTests(unittest.TestCase):
             self.page._save_output()
         self.assertTrue(os.path.exists(log_target))
         self.assertTrue(os.path.exists(out_target))
-        self.assertTrue(any("Saved production logs (1 row(s))" in m for _l, m in self.messages))
+        self.assertTrue(any("Saved main logs" in m for _l, m in self.messages))
         self.assertTrue(any("Saved live output (1 row(s))" in m for _l, m in self.messages))
         for _lvl, msg in self.messages:
             self.assertIsNone(_RAW_PLC_ADDRESS.search(msg))

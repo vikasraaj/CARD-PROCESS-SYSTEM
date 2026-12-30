@@ -11,6 +11,56 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.078] - 2026-12-30
+
+### Fixed
+
+- **BAD result bits now turn ON when the device wait time elapses in every
+  working mode:** belt movement no longer cancels a pending wait-time BAD
+  assertion, so a BAD ATR/NFC/laser result still turns its bit ON at the
+  device wait-time end even if the belt steps first (the deadline is
+  measured from the ready edge using `DM50.D`/`DM52.D`/`DM54.D`, clamped to
+  `3001..10000 ms`, default `5000 ms`; if the cycle finishes after the
+  deadline it asserts immediately).
+- **PLC owns turning BAD result bits OFF:** CPS no longer writes BAD bits
+  OFF on belt moves or when a later GOOD result is written. Once CPS turns
+  a BAD bit ON, only the PLC clears it. GOOD bits still pulse ON for ~100 ms
+  then OFF, and an IDLE/READY reset, a new cycle for the same device, PLC
+  disconnect or shutdown before the deadline still cancels a pending BAD
+  assertion.
+- Updated unit coverage for BAD wait-time assertion across ATR/NFC/laser
+  modes, belt movement before/after the deadline not cancelling or clearing
+  BAD bits, and no CPS writes of BAD bits OFF.
+
+## [0.9.077] - 2026-12-30
+
+### Added
+
+- **Colour-coded LIVE OUTPUT DATA rows in all working modes:** every card
+  injected at DOUBLE CARD now gets its live output row immediately and the
+  row colour tracks production: **blue** while the card is under process,
+  **red** when the card matches the rejection rules (a device/outfeeder
+  BAD, or no processed output data), and **green** once all active devices
+  for the captured mode finished GOOD (or the card exited without being
+  rejected). CONTACT + LASER and NFC + LASER stay blue after the first
+  device result until the laser result arrives; single-device modes turn
+  green/red on their device result; TRANSPORT ONLY completes at the
+  outfeeder. Rules are isolated in `app/live_output.py`; row colours come
+  from `app/theme.py`.
+- The row starts with data-file-derived `CardSINo`/`ChipNo` values and is
+  updated as ATR/NFC chip data arrives; laser and combined modes update the
+  same row instead of creating duplicates. Rejection tracking still treats
+  a card with no processed output data as `NOT PROCESSED`, and loaded data
+  files / manual LAST CARD COMPLETED reset row state consistently.
+- Added unit coverage for live row state rules in every mode, row
+  colour/update behaviour in `LogsPage`, and the main-window row lifecycle
+  flow in each working mode.
+
+### Tests
+
+- Updated existing APDU chip-number and Save Logs test assertions to match
+  the current main-branch hex chip decoding and Save Logs wording.
+
 ## [0.9.076] - 2026-12-30
 
 ### Changed

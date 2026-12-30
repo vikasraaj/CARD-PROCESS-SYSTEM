@@ -237,7 +237,7 @@ class ResultBitLatchTests(EngineTestCase):
             [("R1507", True), ("R1507", False)],
         )
 
-    def test_bad_result_bit_stays_on_until_belt_moves(self) -> None:
+    def test_bad_result_bit_stays_on_and_plc_owns_clear(self) -> None:
         engine, plc, traced = self.make(
             "CONTACT MODE ONLY",
             FakeJob(_script()),
@@ -254,14 +254,12 @@ class ResultBitLatchTests(EngineTestCase):
             [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
         )
 
-        # A belt move clears the latched BAD bit.
+        # CPS never writes BAD OFF: the PLC clears the bit itself.
         self.trace.belt_stepped.emit(1, "st04=#3")
-        self.assertTrue(
-            self.wait_until(lambda: ("R1508", False) in plc.writes)
-        )
+        time.sleep(0.1)
+        app().processEvents()
         self.assertEqual(
-            [w for w in plc.writes if w[0] == "R1508"],
-            [("R1508", True), ("R1508", False)],
+            [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
         )
 
     def test_laser_bad_latches_in_laser_mode(self) -> None:
@@ -275,7 +273,11 @@ class ResultBitLatchTests(EngineTestCase):
             [w for w in plc.writes if w[0] == "R1512"], [("R1512", True)]
         )
         self.trace.belt_stepped.emit(1, "st08=#9")
-        self.assertTrue(self.wait_until(lambda: ("R1512", False) in plc.writes))
+        time.sleep(0.1)
+        app().processEvents()
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1512"], [("R1512", True)]
+        )
 
     def test_nfc_bad_latches_in_nfc_mode(self) -> None:
         with mock.patch("app.production.NFC_SCAN_TIMEOUT_S", 0.02):
@@ -291,7 +293,11 @@ class ResultBitLatchTests(EngineTestCase):
             [w for w in plc.writes if w[0] == "R1510"], [("R1510", True)]
         )
         self.trace.belt_stepped.emit(1, "st07=#4")
-        self.assertTrue(self.wait_until(lambda: ("R1510", False) in plc.writes))
+        time.sleep(0.1)
+        app().processEvents()
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1510"], [("R1510", True)]
+        )
 
     def test_bad_result_bit_turns_on_when_wait_time_ends(self) -> None:
         engine, plc, traced = self.make(
@@ -316,7 +322,11 @@ class ResultBitLatchTests(EngineTestCase):
             [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
         )
         self.trace.belt_stepped.emit(1, "st04=#3")
-        self.assertTrue(self.wait_until(lambda: ("R1508", False) in plc.writes))
+        time.sleep(0.1)
+        app().processEvents()
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
+        )
 
     def test_bad_result_bit_turns_on_immediately_if_wait_already_ended(self) -> None:
         contact = FakeContact(ok=False, delay=0.15)
@@ -348,7 +358,11 @@ class ResultBitLatchTests(EngineTestCase):
             self.wait_until(lambda: ("R1512", True) in plc.writes, timeout=1.0)
         )
         self.trace.belt_stepped.emit(1, "st08=#9")
-        self.assertTrue(self.wait_until(lambda: ("R1512", False) in plc.writes))
+        time.sleep(0.1)
+        app().processEvents()
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1512"], [("R1512", True)]
+        )
 
     def test_nfc_bad_waits_for_wait_time_end(self) -> None:
         with mock.patch("app.production.NFC_SCAN_TIMEOUT_S", 0.02):
@@ -367,9 +381,13 @@ class ResultBitLatchTests(EngineTestCase):
                 )
             )
         self.trace.belt_stepped.emit(1, "st07=#4")
-        self.assertTrue(self.wait_until(lambda: ("R1510", False) in plc.writes))
+        time.sleep(0.1)
+        app().processEvents()
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1510"], [("R1510", True)]
+        )
 
-    def test_belt_move_before_wait_end_cancels_pending_bad(self) -> None:
+    def test_belt_move_before_wait_end_does_not_cancel_pending_bad(self) -> None:
         engine, plc, traced = self.make(
             "CONTACT MODE ONLY",
             FakeJob(_script()),
@@ -380,9 +398,47 @@ class ResultBitLatchTests(EngineTestCase):
         engine._on_poll_done(_ready(atr=True))
         self.assertTrue(self.wait_until(lambda: any(t[0] == "atr" for t in traced)))
         self.trace.belt_stepped.emit(1, "st04=#3")
-        time.sleep(0.2)
-        app().processEvents()
+        self.assertTrue(
+            self.wait_until(
+                lambda: ("R1508", True) in plc.writes, timeout=1.0
+            )
+        )
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
+        )
+
+    def test_contact_laser_mode_both_bad_bits_wait_for_wait_time_end(self) -> None:
+        laser = FakeLaser(result=(False, "laser rejected"))
+        engine, plc, traced = self.make(
+            "CONTACT + LASER MODE",
+            FakeJob(_script(), pnumbers={1: "P1"}),
+            contact=FakeContact(ok=False),
+            laser=laser,
+            card=1,
+        )
+        engine._wait_time_ms = lambda _device: 120
+        engine._on_poll_done(_ready(atr=True))
+        self.assertTrue(
+            self.wait_until(lambda: any(t[0] == "atr" for t in traced))
+        )
+        engine._on_poll_done(_ready(laser=True, trigger=True))
+        self.assertTrue(
+            self.wait_until(lambda: any(t[0] == "laser" for t in traced))
+        )
         self.assertNotIn(("R1508", True), plc.writes)
+        self.assertNotIn(("R1512", True), plc.writes)
+        self.assertTrue(
+            self.wait_until(
+                lambda: ("R1508", True) in plc.writes
+                and ("R1512", True) in plc.writes,
+                timeout=2.0,
+            )
+        )
+        self.trace.belt_stepped.emit(1, "st04=#1")
+        time.sleep(0.1)
+        app().processEvents()
+        self.assertNotIn(("R1508", False), plc.writes)
+        self.assertNotIn(("R1512", False), plc.writes)
 
     def test_pending_bad_cancelled_on_idle_reset(self) -> None:
         engine, plc, traced = self.make(
@@ -441,7 +497,7 @@ class ResultBitLatchTests(EngineTestCase):
         self.assertEqual(engine._wait_time_ms("laser"), 3300)
         self.assertEqual(seen, [WAIT_DEVICE["atr"], WAIT_DEVICE["nfc"], WAIT_DEVICE["laser"]])
 
-    def test_all_latched_bad_bits_clear_on_one_belt_move(self) -> None:
+    def test_bad_bits_stay_on_across_belt_move_and_are_never_written_off(self) -> None:
         engine, plc, _traced = self.make(
             "CONTACT + LASER MODE", FakeJob(_script()), card=1
         )
@@ -450,27 +506,29 @@ class ResultBitLatchTests(EngineTestCase):
         self.assertIn(("R1512", True), plc.writes)
         self.assertIn(("R1508", True), plc.writes)
         self.trace.belt_stepped.emit(1, "st04=#1")
-        self.assertTrue(
-            self.wait_until(
-                lambda: ("R1512", False) in plc.writes
-                and ("R1508", False) in plc.writes
-            )
+        time.sleep(0.1)
+        app().processEvents()
+        self.assertNotIn(("R1512", False), plc.writes)
+        self.assertNotIn(("R1508", False), plc.writes)
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1512"], [("R1512", True)]
+        )
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
         )
 
-    def test_good_result_clears_same_device_bad_latch_first(self) -> None:
+    def test_good_result_does_not_write_bad_bit_off(self) -> None:
         engine, plc, _traced = self.make(
             "CONTACT MODE ONLY", FakeJob(_script()), card=1
         )
         engine._set_result("atr", None, False)
         engine._set_result("atr", None, True)
         self.assertEqual(
-            [w for w in plc.writes if w[0] in ("R1507", "R1508")],
-            [
-                ("R1508", True),
-                ("R1508", False),
-                ("R1507", True),
-                ("R1507", False),
-            ],
+            [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
+        )
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1507"],
+            [("R1507", True), ("R1507", False)],
         )
 
 

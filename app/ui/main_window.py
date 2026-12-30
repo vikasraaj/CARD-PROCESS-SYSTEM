@@ -39,6 +39,12 @@ from ..devices import (
 from ..auto_connect import AutoConnector
 from ..debug_log import format_production_line, format_state_snapshot
 from ..initialize import PlcInitializeController
+from ..live_output import (
+    ROW_FINISHED,
+    ROW_PROCESSING,
+    ROW_REJECTED,
+    output_row_state,
+)
 from ..mode_lamps import ModeLampController
 from ..plc_errors import PlcErrorPoller
 from ..plc_trace import CardTraceability, STATION_STEP_MM
@@ -231,6 +237,10 @@ class MainWindow(QMainWindow):
         # BAD for, and every card that entered production.
         self._bad_card_reasons: dict[int, str] = {}
         self._attempted_cards: set[int] = set()
+        # LIVE OUTPUT row lifecycle (see app/live_output.py): captured mode
+        # and per-device results for each card number.
+        self._row_modes: dict[int, str] = {}
+        self._card_results: dict[int, dict[str, bool]] = {}
         # State-sync caches for verbose main-log transitions.
         self._last_machine_state: str | None = None
         self._last_mode: str = self._state.mode
@@ -573,6 +583,9 @@ class MainWindow(QMainWindow):
     def _on_card_entered(self, card_number: int) -> None:
         number = int(card_number)
         self._attempted_cards.add(number)
+        self._row_modes[number] = self._state.mode
+        self._card_results[number] = {}
+        self._start_output_row(number)
         total = self._controls_page.total_cards or self._logs_page._cards_total
         progress = f" · job progress {number}/{total}" if total else ""
         serial = self._controls_page.serial_for(number)
@@ -682,6 +695,7 @@ class MainWindow(QMainWindow):
         status = "GOOD" if good else "BAD"
         number = int(card_number)
         self._attempted_cards.add(number)
+        self._card_results.setdefault(number, {})[device] = bool(good)
         if not good:
             self._bad_card_reasons.setdefault(number, f"{device.upper()} BAD")
         detail = f" · {chip_no}" if chip_no else ""
@@ -690,7 +704,7 @@ class MainWindow(QMainWindow):
             f"Production result: {device.upper()} card #{number} -> {status}{detail}.",
             "PROD",
         )
-        mode = self._state.mode
+        mode = self._row_modes.get(number, self._state.mode)
         if device == "atr":
             self._logs_page.add_contact_log(
                 format_production_line("atr", number, good, chip_no)
@@ -710,12 +724,19 @@ class MainWindow(QMainWindow):
             )
             if mode == "LASER MODE ONLY":
                 self._record_laser_output_row(number)
+        self._refresh_output_row(number)
 
     def _on_card_completed_rejection(self, card_number: int, good: bool) -> None:
-        """Track outfeeder completion for the rejection file."""
-        self._attempted_cards.add(int(card_number))
+        """Track outfeeder completion for the rejection file and row colour."""
+        number = int(card_number)
+        self._attempted_cards.add(number)
         if not good:
-            self._bad_card_reasons.setdefault(int(card_number), "BAD AT OUTFEEDER")
+            self._bad_card_reasons.setdefault(number, "BAD AT OUTFEEDER")
+        # TRANSPORT ONLY MODE has no device result to wait for; reaching the
+        # outfeeder completes the card's output data row.
+        if self._row_modes.get(number, self._state.mode) == "TRANSPORT ONLY MODE":
+            self._output_cards_seen.add(number)
+        self._refresh_output_row(number, exited=True)
 
     def _rejected_cards(self) -> dict[int, str]:
         """{card_number: reason} for the rejection file at save time.
@@ -746,13 +767,64 @@ class MainWindow(QMainWindow):
                 rows[int(serial)] = line
         return build_rejection_lines(rows, self._controls_page.data_header_line())
 
+    def _start_output_row(self, card_number: int) -> None:
+        """Create the LIVE OUTPUT row (blue/under process) when a card enters."""
+        if self._logs_page.has_output_row(card_number):
+            self._logs_page.set_output_row_status(card_number, ROW_PROCESSING)
+            return
+        mode = self._row_modes.get(card_number, self._state.mode)
+        card_no = self._controls_page.card_no_for(card_number)
+        card_sino = card_no
+        chip_no = ""
+        if mode == "LASER MODE ONLY":
+            card_sino = self._controls_page.pnumber_for(card_number)
+            chip_no = card_no
+        row_no = self._logs_page.add_output_row(
+            card_number, card_sino, chip_no, status=ROW_PROCESSING
+        )
+        self._logs.add(
+            "INFO",
+            f"Live output row #{row_no} started (under process): "
+            f"SINo={card_number}, CardSINo={card_sino or '-'}, "
+            f"ChipNo={chip_no or '-'}.",
+            "PROD",
+        )
+
+    def _refresh_output_row(
+        self, card_number: int, *, exited: bool = False
+    ) -> None:
+        """Recompute one LIVE OUTPUT row colour from mode/results/rejection."""
+        number = int(card_number)
+        mode = self._row_modes.get(number, self._state.mode)
+        results = self._card_results.get(number, {})
+        rejected_reasons = self._rejected_cards()
+        status = output_row_state(
+            mode,
+            results,
+            rejected=number in rejected_reasons,
+            exited=exited,
+        )
+        previous = self._logs_page.output_row_status(number)
+        self._logs_page.set_output_row_status(number, status)
+        if status in (ROW_FINISHED, ROW_REJECTED) and status != previous:
+            level = "OK" if status == ROW_FINISHED else "WARN"
+            label = "finished (green)" if status == ROW_FINISHED else "rejected (red)"
+            reason = rejected_reasons.get(number)
+            suffix = f" - {reason}" if reason else ""
+            self._logs.add(
+                level,
+                f"Live output row for card #{number} {label}{suffix}.",
+                "PROD",
+            )
+
     def _record_output_row(self, card_number: int, chip_no: str) -> None:
-        """Add one LIVE OUTPUT DATA row for a produced card.
+        """Fill the card's LIVE OUTPUT row with its processed output data.
 
         The belt sequence number (card_number) selects the corresponding
         job data-file row; its CARDNO column is written as CardSINo and the
         chip number read from the card (ATR script query or NFC UID) as
-        ChipNo.  A card number is never added twice for one job.
+        ChipNo.  The row itself was created when the card entered; a card
+        number's output data is recorded only once.
         """
         if card_number in self._output_cards_seen:
             self._logs.add(
@@ -762,7 +834,16 @@ class MainWindow(QMainWindow):
             )
             return
         card_sino = self._controls_page.card_no_for(card_number)
-        row_no = self._logs_page.add_output_row(card_number, card_sino, chip_no or "")
+        if not self._logs_page.has_output_row(card_number):
+            self._row_modes.setdefault(card_number, self._state.mode)
+            self._logs_page.add_output_row(
+                card_number, card_sino, chip_no or "", status=ROW_PROCESSING
+            )
+        else:
+            self._logs_page.update_output_row(
+                card_number, card_sino=card_sino, chip_no=chip_no or ""
+            )
+        row_no = self._logs_page.output_row_sno(card_number) or str(card_number)
         self._output_cards_seen.add(card_number)
         self._logs.add(
             "OK",
@@ -772,11 +853,12 @@ class MainWindow(QMainWindow):
         )
 
     def _record_laser_output_row(self, card_number: int) -> None:
-        """Add one LIVE OUTPUT DATA row for a laser-marked card (LASER MODE ONLY).
+        """Fill the laser card's LIVE OUTPUT row (LASER MODE ONLY).
 
         Both values come from the loaded data file row for this card: the
         PNUMBER (the data sent to the laser) is written as CardSINo and the
-        file's CARDNO as ChipNo.  A card number is never added twice.
+        file's CARDNO as ChipNo.  A card number's output data is recorded
+        only once.
         """
         if card_number in self._output_cards_seen:
             self._logs.add(
@@ -787,7 +869,16 @@ class MainWindow(QMainWindow):
             return
         pnumber = self._controls_page.pnumber_for(card_number)
         card_no = self._controls_page.card_no_for(card_number)
-        row_no = self._logs_page.add_output_row(card_number, pnumber, card_no)
+        if not self._logs_page.has_output_row(card_number):
+            self._row_modes.setdefault(card_number, self._state.mode)
+            self._logs_page.add_output_row(
+                card_number, pnumber, card_no, status=ROW_PROCESSING
+            )
+        else:
+            self._logs_page.update_output_row(
+                card_number, card_sino=pnumber, chip_no=card_no
+            )
+        row_no = self._logs_page.output_row_sno(card_number) or str(card_number)
         self._output_cards_seen.add(card_number)
         self._logs.add(
             "OK",
@@ -811,6 +902,16 @@ class MainWindow(QMainWindow):
             for card, reason in self._bad_card_reasons.items()
             if card <= int(last_completed)
         }
+        self._row_modes = {
+            card: mode
+            for card, mode in self._row_modes.items()
+            if card <= int(last_completed)
+        }
+        self._card_results = {
+            card: results
+            for card, results in self._card_results.items()
+            if card <= int(last_completed)
+        }
         self._traceability.reset_tracking(next_card)
         self._logs.add(
             "STATE",
@@ -831,6 +932,8 @@ class MainWindow(QMainWindow):
         self._output_cards_seen.clear()
         self._attempted_cards.clear()
         self._bad_card_reasons.clear()
+        self._row_modes.clear()
+        self._card_results.clear()
         self._logs.add(
             "STATE",
             f"New data file loaded: {os.path.basename(path)} — {count} card(s) total, "
@@ -1198,6 +1301,11 @@ class MainWindow(QMainWindow):
             if reply == QMessageBox.StandardButton.Yes:
                 self._logs_page._save_all()
         self._logs_page.clear_all()
+        self._output_cards_seen.clear()
+        self._attempted_cards.clear()
+        self._bad_card_reasons.clear()
+        self._row_modes.clear()
+        self._card_results.clear()
         self._logs.add("INFO", "RESET requested.")
         self._state.set_machine_state(MACHINE_IDLE)
 

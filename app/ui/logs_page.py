@@ -6,7 +6,9 @@ The production log keeps only what operators and auditors need:
 - CONTACT / NFC / LASER production logs: one concise line per produced card
   (card number, chip/UID/PNUMBER, GOOD/BAD).  Device Testing exchanges and
   manual test actions belong in the main debug log only and never appear here.
-- LIVE OUTPUT DATA (# / SINo / CardSINo / ChipNo) with the cards counter.
+- LIVE OUTPUT DATA (# / SINo / CardSINo / ChipNo) with the cards counter;
+  rows are colour-coded in every mode: blue while under process, green
+  when finished, red when rejected (see app/live_output.py).
 
 Diagnostic detail lives in the Main Log (``LogPanel``) at the bottom of the
 window; keep the two separated so production records stay clean and reliable.
@@ -17,7 +19,7 @@ from __future__ import annotations
 import datetime
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QTextCursor
+from PyQt6.QtGui import QBrush, QColor, QTextCursor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -36,6 +38,11 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..live_output import (
+    ROW_FINISHED,
+    ROW_PROCESSING,
+    ROW_REJECTED,
+)
 from ..theme import PALETTE, set_class
 from .widgets import SectionLabel, button
 
@@ -59,6 +66,7 @@ class LogsPage(QWidget):
         super().__init__(parent)
         self._cards_total = 0
         self._rejection_lines_getter = None
+        self._row_by_card: dict[object, int] = {}
         self._build()
 
     def _emit_log(self, level: str, message: str) -> None:
@@ -397,8 +405,64 @@ class LogsPage(QWidget):
         """Set 1-based row numbers from manual card selection for S.No (#) column."""
         self._manual_row_numbers = [int(n) for n in numbers]
 
-    def add_output_row(self, sino, card_sino, chip_no) -> int:
-        """Append one produced card row; returns its 1-based row number."""
+    _ROW_STATUS_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+
+    @staticmethod
+    def _row_key(sino) -> object:
+        try:
+            return int(str(sino).strip())
+        except (TypeError, ValueError):
+            return str(sino)
+
+    @staticmethod
+    def _cell_text(value) -> str:
+        return "-" if value is None or str(value) == "" else str(value)
+
+    def _row_color(self, status: str) -> str | None:
+        return {
+            ROW_FINISHED: PALETTE["row_finished"],
+            ROW_PROCESSING: PALETTE["row_processing"],
+            ROW_REJECTED: PALETTE["row_rejected"],
+        }.get(status)
+
+    def _apply_row_status(self, row: int, status: str) -> None:
+        if not 0 <= row < self._data_table.rowCount():
+            return
+        color = self._row_color(status)
+        for column in range(self._data_table.columnCount()):
+            item = self._data_table.item(row, column)
+            if item is None:
+                continue
+            item.setData(self._ROW_STATUS_ROLE, status)
+            if color:
+                item.setBackground(QBrush(QColor(color)))
+                item.setForeground(QBrush(QColor(PALETTE["black"])))
+
+    def _row_for(self, card_number) -> int | None:
+        key = self._row_key(card_number)
+        row = self._row_by_card.get(key)
+        if row is not None and 0 <= row < self._data_table.rowCount():
+            item = self._data_table.item(row, 1)
+            if item is not None and self._row_key(item.text()) == key:
+                return row
+        self._rebuild_row_map()
+        return self._row_by_card.get(key)
+
+    def _rebuild_row_map(self) -> None:
+        self._row_by_card.clear()
+        for row in range(self._data_table.rowCount()):
+            item = self._data_table.item(row, 1)
+            if item is not None:
+                self._row_by_card[self._row_key(item.text())] = row
+
+    def add_output_row(
+        self, sino, card_sino, chip_no, status: str = ROW_FINISHED
+    ) -> int:
+        """Append one card row; returns its 1-based LIVE OUTPUT row number.
+
+        *status* selects the row colour: processing (blue), finished (green)
+        or rejected (red).
+        """
         row = self._data_table.rowCount()
         self._data_table.insertRow(row)
         # With a manual card selection, card #N shows the N-th selected data
@@ -413,13 +477,65 @@ class LogsPage(QWidget):
             sno = row + 1
         values = (sno, sino, card_sino, chip_no)
         for column, value in enumerate(values):
-            text = "-" if value is None or str(value) == "" else str(value)
-            item = QTableWidgetItem(text)
+            item = QTableWidgetItem(self._cell_text(value))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self._data_table.setItem(row, column, item)
+        self._row_by_card[self._row_key(sino)] = row
+        self._apply_row_status(row, status)
         self._data_table.scrollToBottom()
         self._update_counter()
         return sno
+
+    def has_output_row(self, card_number) -> bool:
+        return self._row_for(card_number) is not None
+
+    def output_row_status(self, card_number) -> str | None:
+        row = self._row_for(card_number)
+        if row is None:
+            return None
+        item = self._data_table.item(row, 0)
+        if item is None:
+            return None
+        return item.data(self._ROW_STATUS_ROLE)
+
+    def output_row_sno(self, card_number) -> str | None:
+        row = self._row_for(card_number)
+        if row is None:
+            return None
+        item = self._data_table.item(row, 0)
+        return item.text() if item is not None else None
+
+    def update_output_row(
+        self,
+        card_number,
+        *,
+        card_sino=None,
+        chip_no=None,
+        status: str | None = None,
+    ) -> bool:
+        """Update a live output row's data cells and/or colour *status*."""
+        row = self._row_for(card_number)
+        if row is None:
+            return False
+        for column, value in ((2, card_sino), (3, chip_no)):
+            if value is None:
+                continue
+            item = self._data_table.item(row, column)
+            if item is None:
+                item = QTableWidgetItem()
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self._data_table.setItem(row, column, item)
+            item.setText(self._cell_text(value))
+        if status is not None:
+            self._apply_row_status(row, status)
+        return True
+
+    def set_output_row_status(self, card_number, status: str) -> bool:
+        row = self._row_for(card_number)
+        if row is None:
+            return False
+        self._apply_row_status(row, status)
+        return True
 
     def drop_output_rows_after(self, card_number: int) -> None:
         """Remove live output rows whose SINo is above *card_number*.
@@ -435,6 +551,7 @@ class LogsPage(QWidget):
                 continue
             if sino > card_number:
                 self._data_table.removeRow(row)
+        self._rebuild_row_map()
         self._update_counter()
 
     def _update_counter(self) -> None:
@@ -633,6 +750,7 @@ class LogsPage(QWidget):
     def clear_output(self) -> None:
         """Clear only the live output table (counter total kept)."""
         self._data_table.setRowCount(0)
+        self._row_by_card.clear()
         self._update_counter()
 
     def clear_all(self) -> None:
