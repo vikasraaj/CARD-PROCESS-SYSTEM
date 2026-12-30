@@ -436,7 +436,12 @@ int main(int argc, char* argv[]) {
         else if (arg == "--listen-port") {
             if (!parsePort(next("--listen-port"), cfg.listenPort)) { std::cerr << "Invalid --listen-port\n"; return 2; }
         }
-        else if (arg == "--timeout-ms") cfg.timeoutMs = std::atoi(next("--timeout-ms").c_str());
+        else if (arg == "--timeout-ms") {
+            // Clamp: 0/garbage must never become an infinite recv timeout,
+            // or one stuck transaction would wedge the serialised PLC lock.
+            int ms = std::atoi(next("--timeout-ms").c_str());
+            cfg.timeoutMs = ms < 100 ? 100 : (ms > 60000 ? 60000 : ms);
+        }
         else if (arg == "--verbose") cfg.verbose = true;
         else if (arg == "--self-test") selfTest = true;
         else { std::cerr << "Unknown option: " << arg << "\n"; printUsage(); return 2; }
