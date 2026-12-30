@@ -69,7 +69,7 @@ INPUT_NAMES = (
     "SPARE",                        # 26
     "SPARE",                        # 27
     "SPARE",                        # 28
-    "SPARE",                        # 29
+    "LASER DONE",                   # 29
     "LASER DONE",                   # 30
     "SPARE",                        # 31
     "SPARE",                        # 32
