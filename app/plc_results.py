@@ -1,16 +1,16 @@
-"""PLC result bits (R1507-R1512) — defined now, for future work.
+"""PLC result bits (R1507-R1512).
 
-When CPS completes a station operation it will set the matching result
-bit on the PLC (good or bad) for the PLC program to use:
+When CPS completes a station operation it sets the matching result bit on
+the PLC (good or bad) for the PLC program to use:
 
     ATR    GOOD -> R1507    BAD -> R1508
     ATS    GOOD -> R1509    BAD -> R1510
     LASER  GOOD -> R1511    BAD -> R1512
 
-These bits are intentionally **not read or written anywhere yet**: this
-module only records their names and addresses so the future result
-reporting can use them without re-deriving the map.  Import
-``RESULT_BITS`` when that feature is built.
+The production engine writes these bits through the ``DEVICE_GOOD`` /
+``DEVICE_BAD`` maps in ``app/plc_transport.py``: GOOD bits are pulsed ON for
+~100 ms, while BAD bits turn ON at the device wait-time end and stay latched
+ON until the belt moves or the PLC clears them itself.
 """
 
 from __future__ import annotations

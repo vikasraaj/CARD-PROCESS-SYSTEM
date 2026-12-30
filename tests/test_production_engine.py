@@ -1,6 +1,7 @@
 import threading
 import time
 import unittest
+from unittest import mock
 
 from qt_support import app
 
@@ -30,6 +31,9 @@ class FakePlc(QObject):
 
     def read_bits(self, device, count):
         return [False] * count
+
+    def read_device(self, device):
+        return 0
 
 
 class FakeContact:
@@ -65,10 +69,13 @@ class FakeLaser:
         return self.result
 
 
-class FakeTrace:
+class FakeTrace(QObject):
     """Card number per station, plus the result store the engine consults."""
 
+    belt_stepped = pyqtSignal(int, str)
+
     def __init__(self, card: int | None):
+        super().__init__()
         self.card = card
         self.results: dict[tuple[str, int], bool] = {}
 
@@ -117,6 +124,8 @@ class EngineTestCase(unittest.TestCase):
             state, trace, job,
         )
         engine._timer.stop()
+        # Keep existing tests fast; wait-time delay tests override this.
+        engine._wait_time_ms = lambda _device: 0
         traced: list = []
         engine.card_traced.connect(lambda d, n, g, c: traced.append((d, n, g, c)))
         engine.failed.connect(lambda m: traced.append(("FAIL", m)))
@@ -214,6 +223,255 @@ class DuplicateGuardTests(EngineTestCase):
         time.sleep(0.1)
         app().processEvents()
         self.assertEqual(laser.sent, [])
+
+
+class ResultBitLatchTests(EngineTestCase):
+    def test_good_result_bit_pulses_on_then_off(self) -> None:
+        engine, plc, traced = self.make(
+            "CONTACT MODE ONLY", FakeJob(_script()), contact=FakeContact(), card=7
+        )
+        engine._on_poll_done(_ready(atr=True))
+        self.assertTrue(self.wait_until(lambda: any(t[0] == "atr" for t in traced)))
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1507"],
+            [("R1507", True), ("R1507", False)],
+        )
+
+    def test_bad_result_bit_stays_on_until_belt_moves(self) -> None:
+        engine, plc, traced = self.make(
+            "CONTACT MODE ONLY",
+            FakeJob(_script()),
+            contact=FakeContact(ok=False),
+            card=3,
+        )
+        engine._on_poll_done(_ready(atr=True))
+        self.assertTrue(self.wait_until(lambda: any(t[0] == "atr" for t in traced)))
+        # No timed pulse-off: the BAD bit remains ON while the card dwells.
+        time.sleep(0.2)
+        self.assertIn(("R1508", True), plc.writes)
+        self.assertNotIn(("R1508", False), plc.writes)
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
+        )
+
+        # A belt move clears the latched BAD bit.
+        self.trace.belt_stepped.emit(1, "st04=#3")
+        self.assertTrue(
+            self.wait_until(lambda: ("R1508", False) in plc.writes)
+        )
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1508"],
+            [("R1508", True), ("R1508", False)],
+        )
+
+    def test_laser_bad_latches_in_laser_mode(self) -> None:
+        engine, plc, traced = self.make(
+            "LASER MODE ONLY", FakeJob(pnumbers={}), card=9
+        )
+        engine._on_poll_done(_ready(laser=True, trigger=True))
+        self.assertTrue(self.wait_until(lambda: any(t[0] == "laser" for t in traced)))
+        time.sleep(0.15)
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1512"], [("R1512", True)]
+        )
+        self.trace.belt_stepped.emit(1, "st08=#9")
+        self.assertTrue(self.wait_until(lambda: ("R1512", False) in plc.writes))
+
+    def test_nfc_bad_latches_in_nfc_mode(self) -> None:
+        with mock.patch("app.production.NFC_SCAN_TIMEOUT_S", 0.02):
+            engine, plc, traced = self.make(
+                "NFC MODE ONLY", FakeJob(), card=4
+            )
+            engine._on_poll_done(_ready(nfc=True))
+            self.assertTrue(
+                self.wait_until(lambda: any(t[0] == "nfc" for t in traced))
+            )
+        time.sleep(0.15)
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1510"], [("R1510", True)]
+        )
+        self.trace.belt_stepped.emit(1, "st07=#4")
+        self.assertTrue(self.wait_until(lambda: ("R1510", False) in plc.writes))
+
+    def test_bad_result_bit_turns_on_when_wait_time_ends(self) -> None:
+        engine, plc, traced = self.make(
+            "CONTACT MODE ONLY",
+            FakeJob(_script()),
+            contact=FakeContact(ok=False),
+            card=3,
+        )
+        engine._wait_time_ms = lambda _device: 150
+        engine._on_poll_done(_ready(atr=True))
+        self.assertTrue(self.wait_until(lambda: any(t[0] == "atr" for t in traced)))
+        # The BAD result is on the belt immediately, but the PLC bit waits
+        # for the configured device wait time measured from the ready edge.
+        self.assertNotIn(("R1508", True), plc.writes)
+        self.assertTrue(
+            self.wait_until(
+                lambda: ("R1508", True) in plc.writes, timeout=2.0
+            )
+        )
+        self.assertNotIn(("R1508", False), plc.writes)
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
+        )
+        self.trace.belt_stepped.emit(1, "st04=#3")
+        self.assertTrue(self.wait_until(lambda: ("R1508", False) in plc.writes))
+
+    def test_bad_result_bit_turns_on_immediately_if_wait_already_ended(self) -> None:
+        contact = FakeContact(ok=False, delay=0.15)
+        engine, plc, traced = self.make(
+            "CONTACT MODE ONLY", FakeJob(_script()), contact=contact, card=3
+        )
+        engine._wait_time_ms = lambda _device: 20
+        engine._on_poll_done(_ready(atr=True))
+        # While the device cycle is still running, the BAD bit is not ON yet.
+        time.sleep(0.06)
+        self.assertNotIn(("R1508", True), plc.writes)
+        self.assertTrue(self.wait_until(lambda: any(t[0] == "atr" for t in traced)))
+        self.assertTrue(
+            self.wait_until(lambda: ("R1508", True) in plc.writes, timeout=1.0)
+        )
+        self.assertEqual(
+            [w for w in plc.writes if w[0] == "R1508"], [("R1508", True)]
+        )
+
+    def test_laser_bad_waits_for_wait_time_end(self) -> None:
+        engine, plc, traced = self.make(
+            "LASER MODE ONLY", FakeJob(pnumbers={}), card=9
+        )
+        engine._wait_time_ms = lambda _device: 120
+        engine._on_poll_done(_ready(laser=True, trigger=True))
+        self.assertTrue(self.wait_until(lambda: any(t[0] == "laser" for t in traced)))
+        self.assertNotIn(("R1512", True), plc.writes)
+        self.assertTrue(
+            self.wait_until(lambda: ("R1512", True) in plc.writes, timeout=1.0)
+        )
+        self.trace.belt_stepped.emit(1, "st08=#9")
+        self.assertTrue(self.wait_until(lambda: ("R1512", False) in plc.writes))
+
+    def test_nfc_bad_waits_for_wait_time_end(self) -> None:
+        with mock.patch("app.production.NFC_SCAN_TIMEOUT_S", 0.02):
+            engine, plc, traced = self.make(
+                "NFC MODE ONLY", FakeJob(), card=4
+            )
+            engine._wait_time_ms = lambda _device: 150
+            engine._on_poll_done(_ready(nfc=True))
+            self.assertTrue(
+                self.wait_until(lambda: any(t[0] == "nfc" for t in traced))
+            )
+            self.assertNotIn(("R1510", True), plc.writes)
+            self.assertTrue(
+                self.wait_until(
+                    lambda: ("R1510", True) in plc.writes, timeout=1.0
+                )
+            )
+        self.trace.belt_stepped.emit(1, "st07=#4")
+        self.assertTrue(self.wait_until(lambda: ("R1510", False) in plc.writes))
+
+    def test_belt_move_before_wait_end_cancels_pending_bad(self) -> None:
+        engine, plc, traced = self.make(
+            "CONTACT MODE ONLY",
+            FakeJob(_script()),
+            contact=FakeContact(ok=False),
+            card=3,
+        )
+        engine._wait_time_ms = lambda _device: 120
+        engine._on_poll_done(_ready(atr=True))
+        self.assertTrue(self.wait_until(lambda: any(t[0] == "atr" for t in traced)))
+        self.trace.belt_stepped.emit(1, "st04=#3")
+        time.sleep(0.2)
+        app().processEvents()
+        self.assertNotIn(("R1508", True), plc.writes)
+
+    def test_pending_bad_cancelled_on_idle_reset(self) -> None:
+        engine, plc, traced = self.make(
+            "CONTACT MODE ONLY",
+            FakeJob(_script()),
+            contact=FakeContact(ok=False),
+            card=3,
+        )
+        engine._wait_time_ms = lambda _device: 120
+        self.state.set_machine_state(MACHINE_RUNNING)
+        engine._on_poll_done(_ready(atr=True))
+        self.assertTrue(self.wait_until(lambda: any(t[0] == "atr" for t in traced)))
+        self.state.set_machine_state(MACHINE_IDLE)
+        time.sleep(0.2)
+        app().processEvents()
+        self.assertNotIn(("R1508", True), plc.writes)
+
+    def test_wait_time_read_clamps_and_falls_back(self) -> None:
+        engine, plc, _traced = self.make(
+            "CONTACT MODE ONLY", FakeJob(_script()), card=1
+        )
+        del engine._wait_time_ms  # use the real PLC register reader
+        plc.read_device = lambda _device: 1000
+        self.assertEqual(engine._wait_time_ms("atr"), 3001)
+        plc.read_device = lambda _device: 12000
+        self.assertEqual(engine._wait_time_ms("atr"), 10000)
+        plc.read_device = lambda _device: 4500
+        self.assertEqual(engine._wait_time_ms("nfc"), 4500)
+
+        def failing(_device):
+            raise RuntimeError("read failed")
+
+        plc.read_device = failing
+        self.assertEqual(engine._wait_time_ms("laser"), 5000)
+
+    def test_wait_time_reads_each_device_register(self) -> None:
+        from app.plc_transport import WAIT_DEVICE
+
+        engine, plc, _traced = self.make(
+            "CONTACT + LASER MODE", FakeJob(_script()), card=1
+        )
+        del engine._wait_time_ms
+        seen: list[str] = []
+        values = {"atr": 3100, "nfc": 3200, "laser": 3300}
+
+        def read(device):
+            seen.append(device)
+            for name, address in WAIT_DEVICE.items():
+                if address == device:
+                    return values[name]
+            return 0
+
+        plc.read_device = read
+        self.assertEqual(engine._wait_time_ms("atr"), 3100)
+        self.assertEqual(engine._wait_time_ms("nfc"), 3200)
+        self.assertEqual(engine._wait_time_ms("laser"), 3300)
+        self.assertEqual(seen, [WAIT_DEVICE["atr"], WAIT_DEVICE["nfc"], WAIT_DEVICE["laser"]])
+
+    def test_all_latched_bad_bits_clear_on_one_belt_move(self) -> None:
+        engine, plc, _traced = self.make(
+            "CONTACT + LASER MODE", FakeJob(_script()), card=1
+        )
+        engine._set_result("laser", None, False)
+        engine._set_result("atr", None, False)
+        self.assertIn(("R1512", True), plc.writes)
+        self.assertIn(("R1508", True), plc.writes)
+        self.trace.belt_stepped.emit(1, "st04=#1")
+        self.assertTrue(
+            self.wait_until(
+                lambda: ("R1512", False) in plc.writes
+                and ("R1508", False) in plc.writes
+            )
+        )
+
+    def test_good_result_clears_same_device_bad_latch_first(self) -> None:
+        engine, plc, _traced = self.make(
+            "CONTACT MODE ONLY", FakeJob(_script()), card=1
+        )
+        engine._set_result("atr", None, False)
+        engine._set_result("atr", None, True)
+        self.assertEqual(
+            [w for w in plc.writes if w[0] in ("R1507", "R1508")],
+            [
+                ("R1508", True),
+                ("R1508", False),
+                ("R1507", True),
+                ("R1507", False),
+            ],
+        )
 
 
 class LaserTests(EngineTestCase):

@@ -186,6 +186,7 @@ class ProductionDebugEventTests(unittest.TestCase):
             job or FakeJob(_script()),
         )
         engine._timer.stop()
+        engine._wait_time_ms = lambda _device: 0
         events: list[tuple[str, str]] = []
         failures: list[str] = []
         engine.debug_event.connect(lambda level, msg: events.append((level, msg)))
