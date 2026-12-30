@@ -39,18 +39,9 @@ from PyQt6.QtWidgets import (
 )
 
 from ..apdu import APDUScript
+from ..rejection import split_row as _split_row, strip_serial_column
 from ..theme import set_class
 from .widgets import Card, SectionLabel, button
-
-#: Delimiters tried (in order) when splitting a data/format row.
-_DELIMITERS = (",", "\t", ";", "|")
-
-
-def _split_row(line: str) -> list[str]:
-    best = max(_DELIMITERS, key=lambda d: line.count(d))
-    if line.count(best) == 0:
-        return line.split()
-    return [cell.strip() for cell in line.split(best)]
 
 
 def _read_lines(path: str) -> list[str]:
@@ -64,6 +55,9 @@ class ControlsPage(QWidget):
     log_message = pyqtSignal(str, str)
     data_file_changed = pyqtSignal(str)  # level, message
     manual_selection_changed = pyqtSignal(list)
+    #: Emitted when the effective feeder card total changes (data file load
+    #: or manual card selection pattern).
+    card_total_changed = pyqtSignal(int)
     #: Emitted when the operator manually sets LAST CARD COMPLETED (#N).
     last_card_set_manually = pyqtSignal(int)
 
@@ -73,6 +67,10 @@ class ControlsPage(QWidget):
         self._data_path = ""
         self._data_lines: list[str] = []
         self._header_rows = 0
+        #: Original serial number for each data row (parallel to data rows,
+        #: excluding the optional header).  Kept when a rejection file with
+        #: SERIAL_NO metadata is loaded.
+        self._row_serials: list[int] | None = None
         self._cardno_col = 1
         self._pnumber_col = 0
         self._apdu_script: APDUScript | None = None
@@ -84,7 +82,7 @@ class ControlsPage(QWidget):
         self._ezd_file = ""
         self._test_data = ""
         self._rerun_path = ""
-        self._pre_rerun_snapshot: tuple[str, list[str]] | None = None
+        self._pre_rerun_snapshot: tuple[str, list[str], list[int] | None] | None = None
         self._manual_active = False
         self._manual_selection: list[int] = []
         self._last_completed = 0
@@ -116,11 +114,21 @@ class ControlsPage(QWidget):
             self._format_preview_btn.setEnabled(True)
             self._data_btn.setEnabled(True)
         if data and os.path.isfile(data):
-            self._data_path = data
-            self._data_field.setText(data)
-            self._data_lines = [l for l in _read_lines(data) if l.strip()]
-            self._data_preview_btn.setEnabled(True)
-            self._start_line_btn.setEnabled(True)
+            try:
+                loaded = [l for l in _read_lines(data) if l.strip()]
+                loaded, serials = strip_serial_column(loaded)
+            except (OSError, ValueError):
+                loaded, serials = [], None
+            if loaded:
+                self._data_path = data
+                self._data_field.setText(data)
+                self._data_lines = loaded
+                self._row_serials = serials
+                self._refresh_header_layout()
+                self._refresh_active_total(emit=False)
+                self._sync_manual_ui()
+                self._data_preview_btn.setEnabled(True)
+                self._start_line_btn.setEnabled(True)
         if apdu and os.path.isfile(apdu):
             try:
                 script = APDUScript.load(apdu)
@@ -150,12 +158,12 @@ class ControlsPage(QWidget):
         """Number of card data rows (a header line is not counted)."""
         return max(0, len(self._data_lines) - self._header_rows)
 
-    def _data_line_index(self, card_number: int) -> int | None:
-        """Index into ``_data_lines`` for 1-based *card_number*, or None.
+    def _data_row_ordinal(self, card_number: int) -> int | None:
+        """1-based data-row ordinal (header excluded) for *card_number*.
 
         When manual card selection is active, card #1 maps to the first
-        selected row and so on; otherwise card #N maps directly to data
-        row N.  An optional header line is skipped.
+        selected row, card #2 to the second and so on (the feeder pattern);
+        otherwise card #N maps directly to data row N.
         """
         try:
             number = int(card_number)
@@ -163,29 +171,59 @@ class ControlsPage(QWidget):
             return None
         if number < 1:
             return None
+        total = self.data_row_count()
         if self._manual_active and self._manual_selection:
             if number > len(self._manual_selection):
                 return None
-            line_number = self._manual_selection[number - 1]
+            ordinal = int(self._manual_selection[number - 1])
         else:
-            if number > self.data_row_count():
+            if number > total:
                 return None
-            line_number = number + self._header_rows
-        if line_number < 1 or line_number > len(self._data_lines):
+            ordinal = number
+        if ordinal < 1 or ordinal > total:
             return None
-        return line_number - 1
+        return ordinal
+
+    def _data_line_index(self, card_number: int) -> int | None:
+        """Index into ``_data_lines`` for 1-based *card_number*, or None."""
+        ordinal = self._data_row_ordinal(card_number)
+        if ordinal is None:
+            return None
+        index = self._header_rows + ordinal - 1
+        if index < 0 or index >= len(self._data_lines):
+            return None
+        return index
+
+    def _serial_for_ordinal(self, ordinal: int) -> int | None:
+        total = self.data_row_count()
+        if ordinal < 1 or ordinal > total:
+            return None
+        if self._row_serials is not None and len(self._row_serials) == total:
+            return int(self._row_serials[ordinal - 1])
+        return int(ordinal)
+
+    def serial_for(self, card_number: int) -> int | None:
+        """Original data-row serial number for 1-based *card_number*.
+
+        Normal data files use 1..N data rows (header excluded).  A loaded
+        rejection file keeps its original ``SERIAL_NO`` values.
+        """
+        ordinal = self._data_row_ordinal(card_number)
+        if ordinal is None:
+            return None
+        return self._serial_for_ordinal(ordinal)
 
     def data_row_cells(self, card_number: int) -> list[str] | None:
         """Return the data-file row cells for 1-based *card_number* (see
-        ``_data_line_index`` for the card-number mapping)."""
+        ``_data_row_ordinal`` for the card-number mapping)."""
         index = self._data_line_index(card_number)
         if index is None:
             return None
         return _split_row(self._data_lines[index])
 
     def data_row_line(self, card_number: int) -> str | None:
-        """Return the raw data-file line for *card_number*, exactly as
-        loaded (used to build a runnable rejection file)."""
+        """Return the raw data-file line for *card_number* (metadata serial
+        column excluded when the active file was a rejection file)."""
         index = self._data_line_index(card_number)
         if index is None:
             return None
@@ -266,6 +304,9 @@ class ControlsPage(QWidget):
             if name == "PNUMBER":
                 self._pnumber_col = index
                 break
+        row_count = max(0, len(self._data_lines) - self._header_rows)
+        if self._row_serials is None or len(self._row_serials) != row_count:
+            self._row_serials = list(range(1, row_count + 1))
 
     @property
     def apdu_script(self) -> APDUScript | None:
@@ -305,23 +346,48 @@ class ControlsPage(QWidget):
 
     @property
     def manual_selection(self) -> list[int]:
-        return list(self._manual_selection)
+        """Selected data-row serial numbers (in feeder/file order)."""
+        result: list[int] = []
+        for ordinal in self._manual_selection:
+            serial = self._serial_for_ordinal(int(ordinal))
+            if serial is not None:
+                result.append(serial)
+        return result
 
     @property
     def last_completed(self) -> int:
         return self._last_completed
 
+    def active_card_count(self) -> int:
+        """Number of cards the feeder will present in the active pattern.
+
+        With manual card selection ON this is the selected row count;
+        otherwise it is the full data-file row count.
+        """
+        if self._manual_active and self._manual_selection:
+            total = self.data_row_count()
+            return sum(1 for n in self._manual_selection if 1 <= int(n) <= total)
+        return self.data_row_count()
+
+    def _refresh_active_total(self, emit: bool = True) -> int:
+        total = self.active_card_count()
+        changed = total != self._total_cards
+        self._total_cards = total
+        if emit and changed:
+            self.card_total_changed.emit(total)
+        return total
+
     @property
     def total_cards(self) -> int:
-        """Total number of cards in the loaded data file."""
+        """Total number of cards in the active feeder pattern."""
         return self._total_cards
 
     def set_total_cards(self, count: int) -> None:
-        """Set the total number of cards in the loaded data file."""
+        """Set the total number of cards in the active feeder pattern."""
         self._total_cards = max(0, int(count))
 
     def is_last_card(self, card_number: int) -> bool:
-        """Return True if *card_number* is the last card in the data file."""
+        """Return True if *card_number* is the last card in the active pattern."""
         return self._total_cards > 0 and card_number == self._total_cards
 
     # ── Build ─────────────────────────────────────────────────────────────
@@ -529,7 +595,8 @@ class ControlsPage(QWidget):
             return
         try:
             lines = [line for line in _read_lines(path) if line.strip()]
-        except OSError as exc:
+            lines, serials = strip_serial_column(lines)
+        except (OSError, ValueError) as exc:
             self.log_message.emit("ERROR", f"Cannot read data file: {exc}")
             QMessageBox.warning(self, "Load Data File", f"Cannot read data file:\n{exc}")
             return
@@ -554,10 +621,15 @@ class ControlsPage(QWidget):
                         return
             except OSError:
                 pass
-        self._activate_data_file(path, lines)
+        self._activate_data_file(path, lines, serials=serials)
 
     def _activate_data_file(
-        self, path: str, lines: list[str], *, persist: bool = True
+        self,
+        path: str,
+        lines: list[str],
+        *,
+        persist: bool = True,
+        serials: list[int] | None = None,
     ) -> None:
         """Make *lines* (from *path*) the active data file and notify.
 
@@ -565,7 +637,8 @@ class ControlsPage(QWidget):
         re-run, so a rejection file runs exactly like a normal data file.
         A rejection file is not persisted as the data file (``persist``
         False): restarting the app restores the original job, not the
-        rejection file.
+        rejection file.  *serials* keeps original row serial numbers when
+        the source file carried a ``SERIAL_NO`` metadata column.
         """
         same_file = (
             os.path.abspath(path) == os.path.abspath(self._data_path)
@@ -576,8 +649,24 @@ class ControlsPage(QWidget):
         if persist:
             self._save_persisted_paths()
         self._data_lines = list(lines)
+        self._row_serials = list(serials) if serials is not None else None
         self._refresh_header_layout()
+        reset_manual = False
+        if not same_file:
+            # A different job: progress/manual rows belonged to the old file.
+            self._last_completed = 0
+            self._manual_selection = []
+            self._manual_active = False
+            self._manual_toggle.blockSignals(True)
+            self._manual_toggle.setChecked(False)
+            self._manual_toggle.blockSignals(False)
+            self._sync_manual_ui()
+            reset_manual = True
+        self._refresh_active_total(emit=False)
         self.data_file_changed.emit(path)
+        if reset_manual:
+            self.manual_selection_changed.emit([])
+        self.card_total_changed.emit(self._total_cards)
         self._data_field.setText(
             f"{os.path.basename(path)} ({self.data_row_count()} rows)"
         )
@@ -585,16 +674,6 @@ class ControlsPage(QWidget):
         self._data_preview_btn.setEnabled(True)
         self._laser_btn.setEnabled(True)
         self._start_line_btn.setEnabled(True)
-        if not same_file:
-            # A different job: progress/manual rows belonged to the old file.
-            self._last_completed = 0
-            self._manual_selection = []
-            self.manual_selection_changed.emit([])
-            self._manual_active = False
-            self._manual_toggle.blockSignals(True)
-            self._manual_toggle.setChecked(False)
-            self._manual_toggle.blockSignals(False)
-            self._sync_manual_ui()
         self._start_line_field.setText(self._start_line_text(self._last_completed))
         self._refresh_laser_info()
         self.log_message.emit(
@@ -663,7 +742,7 @@ class ControlsPage(QWidget):
             and self._data_path
             and os.path.abspath(self._data_path) == os.path.abspath(active_rerun)
         ):
-            self._activate_data_file(snapshot[0], snapshot[1])
+            self._activate_data_file(snapshot[0], snapshot[1], serials=snapshot[2])
             self.log_message.emit(
                 "INFO",
                 f"Re-run off - restored data file: {os.path.basename(snapshot[0])}",
@@ -679,8 +758,9 @@ class ControlsPage(QWidget):
         if not path:
             return
         try:
-            lines = [line for line in _read_lines(path) if line.strip()]
-        except OSError as exc:
+            raw_lines = [line for line in _read_lines(path) if line.strip()]
+            lines, serials = strip_serial_column(raw_lines)
+        except (OSError, ValueError) as exc:
             self.log_message.emit("ERROR", f"Cannot read rejection file: {exc}")
             QMessageBox.warning(self, "Load Rejection File", f"Cannot read rejection file:\n{exc}")
             return
@@ -691,23 +771,26 @@ class ControlsPage(QWidget):
             return
         # Validate against the current format/header layout before swapping
         # jobs: a rejection file must be a runnable data file.
-        old_lines = self._data_lines
+        old_lines = list(self._data_lines)
+        old_serials = list(self._row_serials) if self._row_serials is not None else None
         self._data_lines = lines
+        self._row_serials = list(serials) if serials is not None else None
         self._refresh_header_layout()
         count = self.data_row_count()
         if count < 1:
             self._data_lines = old_lines
+            self._row_serials = old_serials
             self._refresh_header_layout()
             msg = "The rejection file has no card rows - nothing to re-run."
             self.log_message.emit("ERROR", msg)
             QMessageBox.warning(self, "Empty Rejection File", msg)
             return
         if self._pre_rerun_snapshot is None and self._data_path:
-            self._pre_rerun_snapshot = (self._data_path, list(old_lines))
+            self._pre_rerun_snapshot = (self._data_path, old_lines, old_serials)
         self._rerun_path = path
         self._rerun_field.setText(os.path.basename(path))
         self._rerun_field.setToolTip(path)
-        self._activate_data_file(path, lines, persist=False)
+        self._activate_data_file(path, lines, persist=False, serials=serials)
         self.log_message.emit(
             "OK",
             f"Rejection file loaded to re-run: {os.path.basename(path)} ({count} cards)",
@@ -836,18 +919,31 @@ class ControlsPage(QWidget):
                 lines.append(number)
         return sorted(lines)
 
+    def _feeder_pattern_text(self, limit: int = 12) -> str:
+        serials = self.manual_selection
+        if not serials:
+            return "no rows selected"
+        parts = [
+            f"card #{number} -> row {serial}"
+            for number, serial in enumerate(serials[:limit], start=1)
+        ]
+        if len(serials) > limit:
+            parts.append(f"... (+{len(serials) - limit} more)")
+        return ", ".join(parts)
+
     def _sync_manual_ui(self) -> None:
+        serials = self.manual_selection
         self._manual_field.setText(
-            ",".join(str(n) for n in self._manual_selection) or "–"
+            ",".join(str(n) for n in serials) or "–"
         )
-        count = len(self._manual_selection)
-        self._manual_count_lbl.setText(f"{count} card(s)")
+        self._manual_count_lbl.setText(f"{len(serials)} card(s)")
 
     def _on_manual_toggled(self, checked: bool) -> None:
         question = (
             "Enable manual card selection?\n\n"
-            "The PLC's card positions will map to the rows you selected, "
-            "in order, instead of the normal data-file order."
+            "The feeder must present the selected rows in file order. "
+            "Card #1 maps to the first selected row, card #2 to the second, "
+            "and so on, and the job card total becomes the selected count."
             if checked
             else "Disable manual card selection?\n\n"
             "The run will go back to the normal data-file order."
@@ -865,19 +961,27 @@ class ControlsPage(QWidget):
             self._manual_toggle.blockSignals(False)
             return
         self._manual_active = checked
+        self._refresh_active_total(emit=True)
         self._emit_manual_numbers()
-        self.log_message.emit(
-            "INFO",
-            "Manual card selection ON - cards selected manually."
-            if checked
-            else "Manual card selection OFF.",
-        )
+        self._start_line_field.setText(self._start_line_text(self._last_completed))
+        if checked:
+            self.log_message.emit(
+                "INFO",
+                f"Manual card selection ON — feeder pattern: "
+                f"{self._feeder_pattern_text()} ({len(self.manual_selection)} card(s)).",
+            )
+        else:
+            self.log_message.emit(
+                "INFO",
+                f"Manual card selection OFF — full data file order "
+                f"({self.data_row_count()} card(s)).",
+            )
 
     def _emit_manual_numbers(self) -> None:
-        """Tell LIVE OUTPUT the selected row numbers, only while manual
+        """Tell LIVE OUTPUT the selected row serials, only while manual
         selection is ON (an inactive selection must not change the # column)."""
         self.manual_selection_changed.emit(
-            list(self._manual_selection) if self._manual_active else []
+            self.manual_selection if self._manual_active else []
         )
 
     def _open_manual_selection_dialog(self) -> None:
@@ -886,11 +990,19 @@ class ControlsPage(QWidget):
                 self, "Manual Selection", "Load a data file first to select rows."
             )
             return
+        data_lines = self._data_lines[self._header_rows :]
+        if not data_lines:
+            QMessageBox.warning(
+                self, "Manual Selection", "The loaded data file has no card rows to select."
+            )
+            return
         dlg = QDialog(self)
         dlg.setWindowTitle("Select Rows")
-        dlg.resize(680, 460)
+        dlg.resize(760, 460)
         lay = QVBoxLayout(dlg)
-        lay.addWidget(QLabel("Tick the cards to run, in file order:"))
+        lay.addWidget(
+            QLabel("Tick the cards to run, in feeder/file order (S.No = data row):")
+        )
 
         fmt_cols: list[str] = []
         if self._format_path:
@@ -900,25 +1012,30 @@ class ControlsPage(QWidget):
                     fmt_cols = _split_row(fmt_lines[0])
             except OSError:
                 pass
-        if not fmt_cols and self._data_lines:
-            fmt_cols = [f"Col {i + 1}" for i in range(len(_split_row(self._data_lines[0])))]
+        if not fmt_cols and data_lines:
+            fmt_cols = [f"Col {i + 1}" for i in range(len(_split_row(data_lines[0])))]
 
-        headers = ["Select"] + fmt_cols
-        table = QTableWidget(len(self._data_lines), len(headers))
+        headers = ["Select", "S.No"] + fmt_cols
+        table = QTableWidget(len(data_lines), len(headers))
         set_class(table, "DataTable")
         table.setHorizontalHeaderLabels(headers)
-        for index, line in enumerate(self._data_lines):
+        for index, line in enumerate(data_lines):
+            ordinal = index + 1
+            serial = self._serial_for_ordinal(ordinal) or ordinal
             chk_item = QTableWidgetItem()
             chk_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
             chk_item.setCheckState(
                 Qt.CheckState.Checked
-                if (index + 1) in self._manual_selection
+                if ordinal in self._manual_selection
                 else Qt.CheckState.Unchecked
             )
-            chk_item.setData(Qt.ItemDataRole.UserRole, index + 1)
+            chk_item.setData(Qt.ItemDataRole.UserRole, ordinal)
             table.setItem(index, 0, chk_item)
+            serial_item = QTableWidgetItem(str(serial))
+            serial_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            table.setItem(index, 1, serial_item)
             for c, val in enumerate(_split_row(line)[: len(fmt_cols)]):
-                table.setItem(index, c + 1, QTableWidgetItem(val))
+                table.setItem(index, c + 2, QTableWidgetItem(val))
         lay.addWidget(table)
 
         range_row = QHBoxLayout()
@@ -978,9 +1095,13 @@ class ControlsPage(QWidget):
         )
         self._manual_selection = selected
         self._sync_manual_ui()
+        self._refresh_active_total(emit=True)
         self._emit_manual_numbers()
+        self._start_line_field.setText(self._start_line_text(self._last_completed))
         self.log_message.emit(
-            "INFO", f"Manual card selection: {len(selected)} card(s) selected."
+            "INFO",
+            f"Manual card selection: {len(selected)} card(s) selected — "
+            f"feeder pattern: {self._feeder_pattern_text()}.",
         )
 
     def _preview_manual_selection(self) -> None:
@@ -990,11 +1111,14 @@ class ControlsPage(QWidget):
             )
             return
         self._emit_manual_numbers()
-        rows = [
-            [str(number)] + _split_row(self._data_lines[number - 1])
-            for number in self._manual_selection
-            if 1 <= number <= len(self._data_lines)
-        ]
+        data_lines = self._data_lines[self._header_rows :]
+        rows: list[list[str]] = []
+        for ordinal in self._manual_selection:
+            if 1 <= ordinal <= len(data_lines):
+                serial = self._serial_for_ordinal(ordinal) or ordinal
+                rows.append(
+                    [str(serial)] + _split_row(data_lines[ordinal - 1])
+                )
         columns: list[str] = []
         if self._format_path:
             try:
@@ -1005,13 +1129,15 @@ class ControlsPage(QWidget):
                 pass
         if not columns and rows:
             columns = [f"Col {i + 1}" for i in range(max(0, len(rows[0]) - 1))]
-        self._show_table_preview("Manual Selection Preview", ["Selected Row #"] + columns, rows)
+        self._show_table_preview(
+            "Manual Selection Preview", ["S.No"] + columns, rows
+        )
 
     # ── Last card completed ───────────────────────────────────────────────
     def _start_line_text(self, line: int) -> str:
         if line <= 0:
             return "Last card: 0  (feeder starts from card #1)"
-        total = len(self._manual_selection) if self._manual_selection else len(self._data_lines)
+        total = self.active_card_count()
         if total > 0 and line >= total:
             return f"Last card completed: #{line}  (all {total} cards done)"
         return f"Last card completed: #{line}  (feeder starts from #{line + 1})"
@@ -1034,7 +1160,7 @@ class ControlsPage(QWidget):
         )
 
     def _set_start_line(self) -> None:
-        total = len(self._manual_selection) if self._manual_selection else len(self._data_lines)
+        total = self.active_card_count()
         if total <= 0:
             QMessageBox.warning(
                 self, "No Job File", "Load a job file first to choose a start card."

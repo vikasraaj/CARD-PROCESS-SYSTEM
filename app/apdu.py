@@ -287,17 +287,17 @@ class StepResult:
 
 
 def decode_chip_no(data: list[int]) -> str:
-    """Turn the data returned by a query into the chip number as ASCII text.
+    """Turn the data returned by a query into the chip number as uppercase hex.
 
-    00/FF padding is removed from the end, and every byte that is not a
-    printable ASCII character is dropped, so ``4E 31 00 FF`` gives ``N1``.
+    00/FF padding is removed from the end, and the remaining bytes are
+    formatted as contiguous uppercase hex (e.g. ``4E434F532056362E30...``).
     """
     if not data:
         return ""
     trimmed = list(data)
     while trimmed and trimmed[-1] in (0x00, 0xFF):
         trimmed.pop()
-    return "".join(chr(byte) for byte in trimmed if 0x20 <= byte <= 0x7E).strip()
+    return "".join(f"{byte:02X}" for byte in trimmed)
 
 
 @dataclass
@@ -332,11 +332,13 @@ class APDUScriptRunner:
             if not result.ok:
                 if kind == "RST":
                     continue
+                sw = f"SW {result.status_word}" if result.status_word else "no SW"
+                err = f"{sw} — {result.note}" if result.note else sw
                 return ScriptOutcome(
                     ok=False,
                     chip_no=chip_no,
                     failed_step=result.label,
-                    error=result.note or f"SW {result.status_word}",
+                    error=err,
                 )
             if kind == "Q" and not chip_no and result.response_hex:
                 chip_no = decode_chip_no(APDUManager.from_hex(result.response_hex))

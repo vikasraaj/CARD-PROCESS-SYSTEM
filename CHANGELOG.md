@@ -11,6 +11,73 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.076] - 2026-12-30
+
+### Changed
+
+- **BAD result bits turn ON at the device wait-time end (all modes):**
+  ATR BAD (`R1508`), NFC BAD (`R1510`) and Laser BAD (`R1512`) are no
+  longer asserted immediately on an early failure. The engine records the
+  result and logs the cycle immediately, then turns the BAD result bit ON
+  when the device wait time ends, measured from the ready edge using the
+  device's wait register (`DM50.D` ATR, `DM52.D` NFC, `DM54.D` laser;
+  clamped to `3001..10000 ms`, default `5000 ms` on read failure). If the
+  cycle finishes after the wait time has already ended, the BAD bit is
+  turned ON immediately. Once ON, the bit stays latched until the belt
+  moves or the PLC clears it itself, as in v0.9.075; GOOD bits still pulse
+  for ~100 ms.
+- A belt move, IDLE/READY reset, new cycle for the same device, PLC
+  disconnect or shutdown before the deadline cancels a pending BAD bit so
+  it is not asserted for an old belt position. The wait-time watchdog runs
+  on a worker thread and never blocks the GUI.
+- Added unit coverage for wait-time BAD assertion on ATR/NFC/laser,
+  already-expired wait-time immediate assertion, cancellation before wait
+  end, wait-register clamping/fallback and per-device register reads.
+
+## [0.9.075] - 2026-12-30
+
+### Changed
+
+- **BAD result bits latch until the belt moves (all modes):** ATR BAD
+  (`R1508`), NFC BAD (`R1510`) and Laser BAD (`R1512`) are now set ON and
+  left ON instead of being pulsed OFF after ~100 ms. The engine writes the
+  latched BAD bit(s) OFF on a worker thread when the belt steps, and never
+  re-asserts a bit the PLC cleared itself. GOOD result bits still pulse ON
+  for ~100 ms then OFF. A new GOOD result for the same device clears any
+  stale latched BAD bit first to preserve good/bad mutual exclusion.
+- Added unit coverage for BAD latching, belt-move clearing, all-device and
+  multi-device clears, and GOOD pulse behavior.
+
+## [0.9.074] - 2026-12-30
+
+### Added
+
+- **Serial number in rejection files:** saved rejection files now start
+  with a `SERIAL_NO` metadata column carrying each rejected card's
+  original 1-based data-row serial number (header excluded). Rows are
+  written in serial order with the job header after `SERIAL_NO` (or a
+  `SERIAL_NO`-only first line for headerless jobs). Loading a rejection
+  file by RE-RUN REJECTED CARDS or LOAD DATA FILE strips the metadata
+  column, keeps the original serials attached to the rows, and remains
+  runnable as a data file; invalid or non-positive serials are refused.
+- **Selected-row feeder pattern identification:** manual card selection
+  now works over data rows excluding the header row, maps card #N to the
+  N-th selected row, reports the original data-row serial in the SELECT
+  ROWS dialog (`S.No`), PREVIEW, LIVE OUTPUT `#`, card-injection logs and
+  rejection files, and updates the active job total to the selected row
+  count.
+
+### Changed
+
+- Manual selection changes now emit a card-total update that keeps
+  `PlcTraceability` (last-card auto-empty) and LIVE OUTPUT `Cards: done /
+  total` in sync with the selected pattern. Loading a rejection file
+  preserves original serials through manual selection and restores them
+  when RE-RUN REJECTED CARDS is unticked.
+- Rejection-file loading no longer exposes original rows as header data:
+  the metadata column is stripped before format column validation and
+  header detection.
+
 ## [0.9.073] - 2026-12-30
 
 ### Added

@@ -12,6 +12,11 @@ GLOBAL RULES
 - Poll readiness bits every 5 ms while the machine is in RUNNING state.
 - Result bits are mutually exclusive: on completion, set either *_good or
   *_bad (never both). On failure, set *_bad only.
+- A GOOD result bit is pulsed ON for 100 ms then OFF. A BAD result bit is
+  turned ON when the device wait time ends (deadline from the ready edge,
+  using that device's PLC wait register) and then latched ON until the belt
+  moves (the engine then writes it OFF) or the PLC itself turns it OFF, in
+  every working mode.
 
 SUBSYSTEMS
 ----------
@@ -65,6 +70,10 @@ from .plc_transport import (
     DEVICE_BAD,
     DEVICE_GOOD,
     NFC_BAD_BLOCKING_MS,
+    WAIT_DEFAULT_MS,
+    WAIT_DEVICE,
+    WAIT_MAX_MS,
+    WAIT_MIN_MS,
     active_device_names,
     active_devices,
 )
@@ -99,7 +108,9 @@ DEVICE_STATION_POSITION = {
     "laser": STATION_LASER,
 }
 
-#: How long a result bit is held ON (seconds) before being pulsed OFF.
+#: How long a GOOD result bit is held ON (seconds) before being pulsed OFF.
+#: BAD result bits are latched ON until the next belt move (or until the PLC
+#: clears them itself).
 RESULT_PULSE_S = 0.1
 
 #: NFC scan bad-result window (seconds).  A BAD result bit is only asserted
@@ -107,6 +118,43 @@ RESULT_PULSE_S = 0.1
 #: until timeout or returns a failure early.  Derived from the shared
 #: blocking constant so the PLC wait-time minimum stays in sync.
 NFC_SCAN_TIMEOUT_S = NFC_BAD_BLOCKING_MS / 1000.0
+
+
+class _Cycle:
+    """Per-card device cycle state shared by the task and wait-time watchdog."""
+
+    __slots__ = (
+        "device",
+        "card_number",
+        "started",
+        "lock",
+        "finished",
+        "good",
+        "pending_bad",
+        "bit_handled",
+        "cancelled",
+        "wait_ready",
+        "wait_ms",
+        "deadline",
+        "generation",
+    )
+
+    def __init__(
+        self, device: str, card_number: int | None, generation: int
+    ) -> None:
+        self.device = device
+        self.card_number = card_number
+        self.started = time.monotonic()
+        self.lock = threading.Lock()
+        self.finished = False
+        self.good = True
+        self.pending_bad = False
+        self.bit_handled = False
+        self.cancelled = False
+        self.wait_ready = threading.Event()
+        self.wait_ms = WAIT_DEFAULT_MS
+        self.deadline = self.started
+        self.generation = generation
 
 
 class ProductionEngine(QObject):
@@ -155,16 +203,31 @@ class ProductionEngine(QObject):
         self._last_ready: dict[str, bool] = {"atr": False, "nfc": False, "laser": False}
         # Serialise result-bit write/pulse sequences between worker threads.
         self._result_lock = threading.Lock()
+        # Devices whose BAD result bit is currently latched ON by CPS until
+        # the belt moves (or until the PLC clears the bit itself).
+        self._bad_latches: set[str] = set()
+        # Generation bumped on any belt move / reset / disconnect so pending
+        # wait-time BAD assertions for older belt positions are cancelled.
+        self._generation_lock = threading.Lock()
+        self._cycle_generation = 0
+        self._cycle_lock = threading.Lock()
+        self._current_cycles: dict[str, _Cycle] = {}
+        self._wait_error_logged: set[str] = set()
         # (device, card_number) cycles started but not yet resulted.  Guards
         # against running a device twice for one card (e.g. a ready bit that
         # re-rises while the first cycle is still in progress).
         self._in_flight: set[tuple[str, int]] = set()
         self._flight_started: dict[tuple[str, int], float] = {}
         self._flight_lock = threading.Lock()
+        # Set on stop() so wait-time watchdog threads exit promptly.
+        self._stop_event = threading.Event()
 
         self._poll_done.connect(self._on_poll_done)
         plc.status_changed.connect(self._on_plc_status)
         state.machine_state_changed.connect(self._on_machine_state)
+        belt_stepped = getattr(card_trace, "belt_stepped", None)
+        if belt_stepped is not None:
+            belt_stepped.connect(self._on_belt_stepped)
 
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_INTERVAL_MS)
@@ -172,7 +235,9 @@ class ProductionEngine(QObject):
         self._timer.start()
 
     def stop(self) -> None:
-        """Stop polling (window closing)."""
+        """Stop polling and wait-time watchdogs (window closing)."""
+        self._stop_event.set()
+        self._cancel_pending_results()
         self._timer.stop()
 
     # ── Polling (every 5 ms while RUNNING) ───────────────────────────────
@@ -271,20 +336,36 @@ class ProductionEngine(QObject):
     def _run_subsystem(self, name: str, card_number: int | None) -> None:
         """Start one device cycle.  Card number and job data were read on the
         GUI thread at the moment the ready edge was seen."""
+        with self._generation_lock:
+            generation = self._cycle_generation
+        cycle = _Cycle(name, card_number, generation)
+        with self._cycle_lock:
+            previous = self._current_cycles.get(name)
+            if previous is not None:
+                previous.cancelled = True
+            self._current_cycles[name] = cycle
+        threading.Thread(
+            target=self._watch_wait_time, args=(cycle,), daemon=True
+        ).start()
         if name == "atr":
-            self._run_atr(card_number, self._job.apdu_script)
+            self._run_atr(card_number, self._job.apdu_script, cycle)
         elif name == "nfc":
-            self._run_nfc(card_number)
+            self._run_nfc(card_number, cycle)
         elif name == "laser":
             pnumber = self._job.pnumber_for(card_number) if card_number else ""
-            self._run_laser(card_number, pnumber)
+            self._run_laser(card_number, pnumber, cycle)
 
     def _card_number_for_device(self, device: str) -> int | None:
         """Return the card number currently at *device*'s station position."""
         position = DEVICE_STATION_POSITION[device]
         return self._card_trace.card_number_at(position)
 
-    def _run_atr(self, card_number: int | None, script: APDUScript | None) -> None:
+    def _run_atr(
+        self,
+        card_number: int | None,
+        script: APDUScript | None,
+        cycle: _Cycle | None = None,
+    ) -> None:
         """Run the loaded APDU script on the contact card at station 04."""
 
         def task() -> None:
@@ -311,11 +392,15 @@ class ProductionEngine(QObject):
                         f"{outcome.error or 'no response'}"
                     )
             detail = f"chip='{chip_no}'" if chip_no else "no chip number"
-            self._set_result("atr", card_number, good, chip_no, detail=detail)
+            self._set_result(
+                "atr", card_number, good, chip_no, detail=detail, cycle=cycle
+            )
 
         threading.Thread(target=task, daemon=True).start()
 
-    def _run_nfc(self, card_number: int | None) -> None:
+    def _run_nfc(
+        self, card_number: int | None, cycle: _Cycle | None = None
+    ) -> None:
         """Scan for an NFC card at station 07."""
 
         def task() -> None:
@@ -346,11 +431,18 @@ class ProductionEngine(QObject):
                 if remaining > 0:
                     time.sleep(remaining)
             detail = f"UID='{uid}'" if uid else "no UID read"
-            self._set_result("nfc", card_number, good, uid, detail=detail)
+            self._set_result(
+                "nfc", card_number, good, uid, detail=detail, cycle=cycle
+            )
 
         threading.Thread(target=task, daemon=True).start()
 
-    def _run_laser(self, card_number: int | None, pnumber: str) -> None:
+    def _run_laser(
+        self,
+        card_number: int | None,
+        pnumber: str,
+        cycle: _Cycle | None = None,
+    ) -> None:
         """Send the card's PNUMBER to the laser at station 08 when the
         laser trigger is ready."""
 
@@ -371,9 +463,139 @@ class ProductionEngine(QObject):
                 if not good:
                     self.failed.emit(f"Laser send failed for card #{card_number}: {detail}")
             detail = f"PNUMBER '{pnumber}'" if pnumber else "no PNUMBER in data file"
-            self._set_result("laser", card_number, good, "", detail=detail)
+            self._set_result(
+                "laser", card_number, good, "", detail=detail, cycle=cycle
+            )
 
         threading.Thread(target=task, daemon=True).start()
+
+    def _wait_time_ms(self, device: str) -> int:
+        """Read the device wait time (ms) from the PLC and clamp it safely."""
+        try:
+            raw = self._plc.read_device(WAIT_DEVICE[device])
+            ms = int(raw)
+        except Exception as exc:
+            with self._cycle_lock:
+                first = device not in self._wait_error_logged
+                if first:
+                    self._wait_error_logged.add(device)
+            if first:
+                self.debug_event.emit(
+                    "WARN",
+                    f"{device.upper()} wait time read failed; using default "
+                    f"{WAIT_DEFAULT_MS} ms: {exc}",
+                )
+            return WAIT_DEFAULT_MS
+        with self._cycle_lock:
+            self._wait_error_logged.discard(device)
+        return max(WAIT_MIN_MS, min(WAIT_MAX_MS, ms))
+
+    def _generation_changed(self, generation: int) -> bool:
+        with self._generation_lock:
+            return generation != self._cycle_generation
+
+    def _cancel_pending_results(self) -> None:
+        """Invalidate deferred BAD assertions for cycles already finished."""
+        with self._generation_lock:
+            self._cycle_generation += 1
+        with self._cycle_lock:
+            cycles = list(self._current_cycles.values())
+            self._current_cycles.clear()
+        for cycle in cycles:
+            with cycle.lock:
+                cycle.cancelled = True
+
+    def _watch_wait_time(self, cycle: _Cycle) -> None:
+        """Turn a completed BAD result bit ON when the device wait time ends.
+
+        The deadline is measured from the ready edge (cycle start) using the
+        device wait time from the PLC (ATR/NFC/laser register).  GOOD results
+        pulse immediately and end this watchdog.  A pending BAD assertion is
+        cancelled if the belt moves, a new cycle for the device starts, or
+        the machine is reset before the deadline.
+        """
+        try:
+            wait_ms = int(self._wait_time_ms(cycle.device))
+        except Exception as exc:
+            wait_ms = WAIT_DEFAULT_MS
+            self.debug_event.emit(
+                "WARN",
+                f"{cycle.device.upper()} wait time unavailable; using default "
+                f"{WAIT_DEFAULT_MS} ms: {exc}",
+            )
+        if wait_ms < 0:
+            wait_ms = 0
+        cycle.wait_ms = wait_ms
+        cycle.deadline = cycle.started + (wait_ms / 1000.0)
+        cycle.wait_ready.set()
+
+        assert_now = False
+        while not self._stop_event.is_set():
+            if cycle.cancelled or self._generation_changed(cycle.generation):
+                return
+            with cycle.lock:
+                if cycle.bit_handled or (cycle.finished and cycle.good):
+                    return
+                now = time.monotonic()
+                if now >= cycle.deadline:
+                    if cycle.finished and not cycle.good and cycle.pending_bad:
+                        cycle.bit_handled = True
+                        assert_now = True
+                    break
+                remaining = cycle.deadline - now
+            self._stop_event.wait(min(remaining, 0.01))
+
+        if not assert_now or self._stop_event.is_set():
+            return
+        if cycle.cancelled or self._generation_changed(cycle.generation):
+            return
+        self._assert_bad_bit(
+            cycle.device,
+            cycle.card_number,
+            wait_ms=cycle.wait_ms,
+            cycle=cycle,
+            deferred=True,
+        )
+
+    def _assert_bad_bit(
+        self,
+        device: str,
+        card_number: int | None,
+        *,
+        wait_ms: int = 0,
+        cycle: _Cycle | None = None,
+        deferred: bool = False,
+    ) -> bool:
+        """Latch the device's BAD result bit ON (serialised with clears)."""
+        bad_device = DEVICE_BAD[device]
+        card_label = (
+            f"card #{card_number}" if card_number is not None else "unnumbered card"
+        )
+        with self._result_lock:
+            if self._stop_event.is_set():
+                return False
+            if cycle is not None:
+                with cycle.lock:
+                    cancelled = cycle.cancelled
+                if cancelled or self._generation_changed(cycle.generation):
+                    return False
+            try:
+                self._plc.write_device(bad_device, True)
+            except Exception as exc:
+                self.failed.emit(f"Result write failed ({device}): {exc}")
+                self.debug_event.emit(
+                    "ERROR",
+                    f"{device.upper()} BAD result write FAILED for {card_label}: {exc}",
+                )
+                return False
+            self._bad_latches.add(device)
+        if deferred:
+            self.debug_event.emit(
+                "INFO",
+                f"{device.upper()} BAD result bit ON at wait time end "
+                f"({wait_ms} ms) for {card_label}.",
+            )
+        return True
 
     def _set_result(
         self,
@@ -383,12 +605,17 @@ class ProductionEngine(QObject):
         chip_no: str = "",
         *,
         detail: str = "",
+        cycle: _Cycle | None = None,
     ) -> None:
-        """Pulse the good or bad result bit ON briefly, then OFF.
+        """Set the good or bad result bit.
 
-        Good and bad are never ON at the same time.  The result is recorded
-        against *card_number* for traceability, together with the chip number
-        read for that card (if any).
+        A GOOD result bit is pulsed ON for ~100 ms then OFF immediately.  A
+        BAD result bit is latched ON when the device wait time ends (measured
+        from the ready edge) and stays ON until the belt moves
+        (``_on_belt_stepped`` clears it) or the PLC itself turns it OFF.  Good
+        and bad are never ON at the same time.  The result is recorded against
+        *card_number* for traceability, together with the chip number read for
+        that card (if any).
         """
         good_device = DEVICE_GOOD[device]
         bad_device = DEVICE_BAD[device]
@@ -397,18 +624,24 @@ class ProductionEngine(QObject):
             with self._flight_lock:
                 started = self._flight_started.get((device, card_number), 0.0)
         card_label = f"card #{card_number}" if card_number is not None else "unnumbered card"
+        scheduled_bad = False
         try:
-            with self._result_lock:
+            if good:
+                if cycle is not None:
+                    with cycle.lock:
+                        cycle.finished = True
+                        cycle.good = True
+                        cycle.pending_bad = False
                 try:
-                    if good:
+                    with self._result_lock:
+                        # Keep good/bad mutually exclusive: a new GOOD result
+                        # clears an older latched BAD bit for this device.
+                        if device in self._bad_latches:
+                            self._plc.write_device(bad_device, False)
+                            self._bad_latches.discard(device)
                         self._plc.write_device(good_device, True)
-                    else:
-                        self._plc.write_device(bad_device, True)
-                    time.sleep(RESULT_PULSE_S)
-                    if good:
+                        time.sleep(RESULT_PULSE_S)
                         self._plc.write_device(good_device, False)
-                    else:
-                        self._plc.write_device(bad_device, False)
                 except Exception as exc:
                     self.failed.emit(f"Result write failed ({device}): {exc}")
                     self.debug_event.emit(
@@ -416,6 +649,32 @@ class ProductionEngine(QObject):
                         f"{device.upper()} result write FAILED for {card_label}: {exc}",
                     )
                     return
+            elif cycle is None:
+                # Direct call (no device cycle): latch BAD immediately.
+                self._assert_bad_bit(device, card_number)
+            else:
+                immediate = False
+                with cycle.lock:
+                    cycle.finished = True
+                    cycle.good = False
+                    if cycle.bit_handled:
+                        immediate = False
+                    elif (
+                        cycle.wait_ready.is_set()
+                        and time.monotonic() >= cycle.deadline
+                    ):
+                        cycle.bit_handled = True
+                        immediate = True
+                    else:
+                        cycle.pending_bad = True
+                        scheduled_bad = True
+                if immediate:
+                    self._assert_bad_bit(
+                        device,
+                        card_number,
+                        wait_ms=cycle.wait_ms,
+                        cycle=cycle,
+                    )
             # Record result for traceability (skip when no card at station).
             if card_number is not None:
                 self._card_trace.record_result(device, card_number, good)
@@ -427,7 +686,10 @@ class ProductionEngine(QObject):
             if detail:
                 parts.append(detail)
             if not good:
-                parts.append("marked for rejection")
+                if scheduled_bad:
+                    parts.append("marked for rejection; BAD bit at wait time end")
+                else:
+                    parts.append("marked for rejection")
             self.debug_event.emit("OK" if good else "WARN", " · ".join(parts))
             self.cycle_done.emit(device, good)
             if card_number is not None:
@@ -437,6 +699,48 @@ class ProductionEngine(QObject):
                 with self._flight_lock:
                     self._in_flight.discard((device, card_number))
                     self._flight_started.pop((device, card_number), None)
+
+    def _on_belt_stepped(self, steps: int, snapshot: str = "") -> None:
+        """Clear latched BAD result bits when the belt moves.
+
+        Runs on the GUI thread (the traceability signal source), so the PLC
+        writes are handed to a short-lived worker thread and never block the
+        UI.  Any BAD result still waiting for its wait-time deadline is
+        cancelled first.  If the PLC already turned a BAD bit OFF itself,
+        writing OFF is harmless; the latch is simply released.
+        """
+        self._cancel_pending_results()
+        threading.Thread(
+            target=self._clear_latched_bad_bits,
+            args=(int(steps),),
+            daemon=True,
+        ).start()
+
+    def _clear_latched_bad_bits(self, steps: int) -> None:
+        """Write OFF every currently latched BAD result bit (worker thread)."""
+        with self._result_lock:
+            devices = sorted(self._bad_latches)
+            if not devices:
+                return
+            cleared: list[str] = []
+            for device in devices:
+                try:
+                    self._plc.write_device(DEVICE_BAD[device], False)
+                except Exception as exc:
+                    self.failed.emit(f"Bad-result clear failed ({device}): {exc}")
+                    self.debug_event.emit(
+                        "ERROR",
+                        f"{device.upper()} BAD result clear FAILED after belt move: {exc}",
+                    )
+                    continue
+                self._bad_latches.discard(device)
+                cleared.append(device.upper())
+        if cleared:
+            self.debug_event.emit(
+                "INFO",
+                f"Cleared latched BAD result ({', '.join(cleared)}) after belt move "
+                f"({steps:+d} station step(s)).",
+            )
 
     # ── Machine state / PLC status ───────────────────────────────────────
     def _on_machine_state(self, state: str) -> None:
@@ -469,6 +773,7 @@ class ProductionEngine(QObject):
         elif state in (MACHINE_IDLE, MACHINE_READY):
             self._card_trace.clear_processed()
             self._last_ready = {"atr": False, "nfc": False, "laser": False}
+            self._cancel_pending_results()
             with self._flight_lock:
                 self._in_flight.clear()
                 self._flight_started.clear()
@@ -484,6 +789,7 @@ class ProductionEngine(QObject):
         if not connected:
             # Reset edge tracking on disconnect so we re-fire on reconnect.
             self._last_ready = {"atr": False, "nfc": False, "laser": False}
+            self._cancel_pending_results()
             if was_connected:
                 self.debug_event.emit(
                     "WARN",

@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.073 · Platform: Windows · Status: first window implemented
+Version: 0.9.076 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -58,7 +58,7 @@ software must dial. Only the port matters.
 | PLC errors 17-32 | `R2100`-`R2115` | Error bits, polled every 20 ms (see §6) |
 | PLC busy bits | `R1200`-`R1208` | FEEDER/DOUBLE/COLOR/ATR/FLIP/ATS/LASER/OUTFEEDER/CENTERING BUSY — defined in `app/plc_busy.py`, silent/not used yet (future work) |
 | PLC ready bits | `R1500`-`R1503` | ATR READY / ATS READ / LASER READY / LASER TRIGGER READY - defined in `app/plc_ready.py`, silent/not used yet (future work) |
-| PLC result bits | `R1507`-`R1512` | ATR/ATS/LASER RESULT GOOD/BAD - CPS will set these on completion (future work); defined in `app/plc_results.py`, silent/not used yet |
+| PLC result bits | `R1507`-`R1512` | ATR/ATS/LASER RESULT GOOD/BAD - CPS sets these on completion; GOOD pulses ~100 ms, BAD turns ON at the device wait-time end and latches until the belt moves or the PLC clears it itself |
 | Initialize send | `B02` | Written ON when INITIALIZE is clicked while not initialized |
 | Initialized | `R300` | PLC bit ON while initialized; polled every 400 ms |
 | Run send | `B03` | START sets ON, PAUSE sets OFF (only when initialized / running) |
@@ -544,25 +544,54 @@ raised to the safe minimum in the UI and written back once, and failed
 writes revert to the last PLC-reported value and log without exposing raw
 PLC addresses.
 
+The production engine reads each active device's wait time from its wait
+register at the ready edge (worker thread), clamps values into
+`3001..10000 ms`, and uses `5000 ms` as the fallback if the read fails.
+That wait-time deadline (measured from the ready edge) is when a BAD
+result bit for the device is turned ON: ATR uses `DM50.D`, NFC/ATS uses
+`DM52.D` and laser uses `DM54.D`.
+
 ### 5.6 CONTROLS
 
 Job/file settings copied from the Card Perso System CONTROL window
 (red-box panel), implemented in `app/ui/controls.py`: LOAD FORMAT FILE
 and LOAD DATA FILE (with table previews), RE-RUN REJECTED CARDS
 (the checkbox arms the rejection-file chooser; choosing a rejection file
-loads it as the data file — numbering restarts at card #1 for its rows in
-file order — and unticking restores the previously loaded data file; the
+loads it as the data file – numbering restarts at card #1 for its rows in
+file order – and unticking restores the previously loaded data file; the
 rejection file is not persisted as the job data file), LOAD APDU SCRIPT (validated
 with the existing `app/apdu.py` loader, text preview), OUTPUT FOLDER,
 LASER COLUMNS (demand vs available columns), CHIPNO DIGITS (start +
 length window sent to the laser), SELECT EZD + test-data field,
 MANUAL CARD SELECTION (confirm-gated toggle, SELECT ROWS checkbox
-dialog over the loaded data lines, PREVIEW in PLC batch order, count),
-and LAST CARD COMPLETED (confirm-gated setter; text follows the source
-rules, including "all cards done"). Settings are held on the page and
-exposed as properties for the future production engine — there is no
-job engine yet, so nothing here drives production. The page scrolls
-on small displays like the other PLC pages.
+dialog over the data rows excluding the header, PREVIEW in PLC batch
+order, count), and LAST CARD COMPLETED (confirm-gated setter; text
+follows the source rules, including "all cards done"). Settings are held
+on the page and exposed as properties for the production engine. The
+page scrolls on small displays like the other PLC pages.
+
+**Rejection file serial metadata:** a saved rejection file starts with a
+`SERIAL_NO` metadata column holding each card's original 1-based data-row
+serial number (header excluded), followed by the original data row. The
+job header follows the `SERIAL_NO` name when present; a headerless job
+writes a `SERIAL_NO`-only first line. Rows are emitted in serial-number
+order. Loading a rejection file (RE-RUN REJECTED CARDS or LOAD DATA FILE)
+recognises and strips the `SERIAL_NO` column and keeps the original
+serials attached to the rows, so output/rejection tracking still reports
+the true original data row even though the re-run cards are numbered from
+card #1. Headerless rejection files restore as headerless data files, and
+invalid/non-positive serial values are refused with a clear error.
+
+**Manual selected-row feeder pattern:** while MANUAL CARD SELECTION is ON,
+card #N maps to the N-th selected data row (rows selected from the data
+rows, header excluded). The active job total becomes the number of
+selected rows (feeder auto-empty and LIVE OUTPUT `Cards: done / total`
+follow it), the LIVE OUTPUT `#` column shows each selected card's original
+serial, card-injection logs report the mapped serial, and rejection
+output keeps those original serials. The SELECT ROWS dialog shows an
+`S.No` column with the original serial for each data row; PREVIEW shows
+the selected rows in the feeder order (card #1 first). With manual
+selection OFF, the full data file order and row count apply.
 
 ### 5.7 PRODUCTION LOGS
 
@@ -640,20 +669,41 @@ and the operator sees a warning, instead of every card being moved off the belt.
 
 A manual LAST CARD COMPLETED of N removes the LIVE OUTPUT rows above N and
 clears the results of the previous numbering, so re-run cards start clean.
-With a manual card selection, the `#` column of LIVE OUTPUT shows the selected
-data row of that card (card #N -> N-th selected row). The selection applies only
-while manual selection is ON.
+With a manual card selection, card #N maps to the N-th selected data row:
+the `#` column of LIVE OUTPUT shows that row's original serial, the active
+total/auto-empty follows the number of selected rows, and rejection output
+uses the same original serial. The selection applies only while manual
+selection is ON; with it OFF the full data file order applies.
 
 The device-test ATR script and the production ATR run share the contact-card
 lock, so the two never talk to the card at the same time.
 
-NFC scan timing: an NFC BAD result bit (`R1510`) is asserted only after
-the full 3 s scan window has elapsed, whether the reader call blocked
-until timeout or returned an error early; a successful UID scan reports
-GOOD immediately.  Result-bit pulses are serialised between workers.
-The device wait times in `DM50.D` (ATR), `DM52.D` (NFC/ATS) and `DM54.D`
-(laser) must remain strictly greater than this 3 s blocking window
-(`3001..10000 ms` in the UI, default `5000 ms`).
+Result-bit timing (all working modes): a GOOD result bit is pulsed ON for
+~100 ms, then OFF immediately. A BAD result is recorded against the card
+when the device cycle completes, but its result bit is turned ON when the
+device wait time ends (measured from the ready edge using that device's
+wait register: ATR `DM50.D`, NFC `DM52.D`, laser `DM54.D`). If the cycle
+finishes after the wait time has already ended, the BAD bit is turned ON
+immediately on completion. Once ON, the BAD bit stays latched until the
+belt moves (CPS writes the latched BAD bit(s) OFF on a worker thread after a
+belt step) or the PLC itself turns the bit OFF. A belt move, IDLE/READY
+reset, new cycle for the same device, PLC disconnect or shutdown before the
+wait-time deadline cancels a pending BAD bit assertion so it is never turned
+ON for an old belt position. The engine never re-asserts a latched BAD bit
+periodically, so a PLC clear stays OFF; if the PLC clears it early, the
+later belt-step OFF write is harmless. Writing a new BAD result sets the bit
+ON again, and a new GOOD result for the same device clears a stale latched
+BAD bit first so good and bad are never ON together. Result-bit writes,
+pending deadlines and belt-step clears are serialised by the same lock, and
+all PLC I/O and wait-time sleeping stay off the GUI thread.
+
+NFC scan timing: an NFC BAD result bit (`R1510`) is asserted only at the
+NFC wait-time end (minimum `3001 ms`), which also covers the full 3 s scan
+window whether the reader call blocked until timeout or returned an error
+early; a successful UID scan reports GOOD immediately. The device wait times
+in `DM50.D` (ATR), `DM52.D` (NFC/ATS) and `DM54.D` (laser) must remain
+strictly greater than this 3 s blocking window (`3001..10000 ms` in the UI,
+default `5000 ms`).
 
 ### 5.8 Placeholder pages
 
