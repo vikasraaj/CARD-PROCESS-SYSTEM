@@ -92,6 +92,7 @@ class CardTraceability(QObject):
 
     card_entered = pyqtSignal(int)            # card number injected at DOUBLE CARD
     card_shifted = pyqtSignal(int, int)       # new_position, card_number
+    belt_stepped = pyqtSignal(int, str)       # signed steps, station snapshot text
     card_result = pyqtSignal(str, int, bool)  # device, card_number, good/bad
     card_completed = pyqtSignal(int, bool)    # card_number, good/bad at station 10
     last_card_at_feeder = pyqtSignal(int)     # last card number injected (auto-empty)
@@ -151,6 +152,14 @@ class CardTraceability(QObject):
                 if num == card_number:
                     return pos
         return None
+
+    def station_snapshot(self) -> str:
+        """Human-readable belt occupancy, e.g. ``st02=#3, st04=#1`` or ``empty``."""
+        with self._lock:
+            items = sorted(self._card_numbers.items())
+        if not items:
+            return "empty"
+        return ", ".join(f"st{pos:02d}=#{num}" for pos, num in items)
 
     def result_for(self, device: str, card_number: int) -> bool | None:
         """Return the last good/bad result for *device* on *card_number*."""
@@ -298,8 +307,11 @@ class CardTraceability(QObject):
 
     def _shift_cards_forward(self, steps: int) -> None:
         """Shift all card numbers forward one station at a time."""
-        for _ in range(max(0, int(steps))):
+        count = max(0, int(steps))
+        for _ in range(count):
             self._shift_one_forward()
+        if count:
+            self.belt_stepped.emit(count, self.station_snapshot())
 
     def _shift_one_forward(self) -> None:
         """Shift every card forward by exactly one station."""
@@ -344,8 +356,11 @@ class CardTraceability(QObject):
 
     def _shift_cards_backward(self, steps: int) -> None:
         """Shift all card numbers backward one station at a time."""
-        for _ in range(max(0, int(steps))):
+        count = max(0, int(steps))
+        for _ in range(count):
             self._shift_one_backward()
+        if count:
+            self.belt_stepped.emit(-count, self.station_snapshot())
 
     def _shift_one_backward(self) -> None:
         """Shift every card backward by exactly one station."""

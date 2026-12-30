@@ -65,10 +65,11 @@ from .plc_transport import (
     DEVICE_BAD,
     DEVICE_GOOD,
     NFC_BAD_BLOCKING_MS,
+    active_device_names,
     active_devices,
 )
 from .plc_trace import CardTraceability, STATION_ATR, STATION_LASER, STATION_NFC
-from .state import MACHINE_IDLE, MACHINE_READY, MACHINE_RUNNING, AppState
+from .state import MACHINE_IDLE, MACHINE_PAUSED, MACHINE_READY, MACHINE_RUNNING, AppState
 
 
 class JobSource(Protocol):
@@ -120,6 +121,8 @@ class ProductionEngine(QObject):
     cycle_done = pyqtSignal(str, bool)          # device name, True=good / False=bad
     #: device, card_number, True=good / False=bad, chip number ("" if none)
     card_traced = pyqtSignal(str, int, bool, str)
+    #: level, human-readable lifecycle/debug message for the main software log
+    debug_event = pyqtSignal(str, str)
     failed = pyqtSignal(str)                    # human-readable error message
 
     _poll_done = pyqtSignal(object)      # (ready_bits) | error text
@@ -145,6 +148,8 @@ class ProductionEngine(QObject):
         self._job = job
         self._poll_busy = False
         self._last_error = ""
+        self._last_machine_state = state.machine_state
+        self._plc_was_connected = plc.status == STATUS_CONNECTED
         self._warned_no_script = False
         # Last known ready state per device (rising-edge detection).
         self._last_ready: dict[str, bool] = {"atr": False, "nfc": False, "laser": False}
@@ -154,6 +159,7 @@ class ProductionEngine(QObject):
         # against running a device twice for one card (e.g. a ready bit that
         # re-rises while the first cycle is still in progress).
         self._in_flight: set[tuple[str, int]] = set()
+        self._flight_started: dict[tuple[str, int], float] = {}
         self._flight_lock = threading.Lock()
 
         self._poll_done.connect(self._on_poll_done)
@@ -189,8 +195,15 @@ class ProductionEngine(QObject):
     def _on_poll_done(self, payload: object) -> None:
         self._poll_busy = False
         if isinstance(payload, str):
-            self.failed.emit(f"Production poll failed: {payload}")
+            # De-duplicate read errors: a failing link is polled every 5 ms
+            # and must not emit dozens of identical warnings per second.
+            if payload != self._last_error:
+                self._last_error = payload
+                self.failed.emit(f"Production poll failed: {payload}")
             return
+        if self._last_error:
+            self._last_error = ""
+            self.debug_event.emit("OK", "Production poll recovered — ready-bit reads working again.")
         ready_bits = payload
 
         ready = {
@@ -212,8 +225,33 @@ class ProductionEngine(QObject):
             if current and not last:
                 card_number = self._card_number_for_device(name)
                 if self._cycle_already_started(name, card_number):
+                    card_label = f"card #{card_number}" if card_number is not None else "unnumbered card"
+                    self.debug_event.emit(
+                        "WARN",
+                        f"Skipped duplicate {name.upper()} trigger for {card_label} "
+                        "(already resulted or in-flight).",
+                    )
                     continue
+                self._announce_start(name, card_number)
                 self._run_subsystem(name, card_number)
+
+    @staticmethod
+    def _station_for(name: str) -> str:
+        station = DEVICE_STATION_POSITION.get(name, 0)
+        return f"station {station:02d}"
+
+    def _announce_start(self, name: str, card_number: int | None) -> None:
+        card_label = f"card #{card_number}" if card_number is not None else "unnumbered card"
+        station = self._station_for(name)
+        if name == "atr":
+            has_script = self._job.apdu_script is not None
+            action = "running APDU script" if has_script else "checking ATR (no script loaded)"
+        elif name == "nfc":
+            action = f"scanning (timeout {NFC_BAD_BLOCKING_MS} ms)"
+        else:
+            pnumber = self._job.pnumber_for(card_number) if card_number else ""
+            action = f"sending PNUMBER '{pnumber}'" if pnumber else "missing PNUMBER"
+        self.debug_event.emit("INFO", f"{name.upper()} ready -> {action} for {card_label} at {station}.")
 
     def _cycle_already_started(self, name: str, card_number: int | None) -> bool:
         """True when *name* already has a result or a running cycle for the
@@ -226,6 +264,7 @@ class ProductionEngine(QObject):
             if (name, card_number) in self._in_flight:
                 return True
             self._in_flight.add((name, card_number))
+            self._flight_started[(name, card_number)] = time.monotonic()
         return False
 
     # ── Subsystem runners ────────────────────────────────────────────────
@@ -271,7 +310,8 @@ class ProductionEngine(QObject):
                         f"ATR script failed for card #{card_number}{where}: "
                         f"{outcome.error or 'no response'}"
                     )
-            self._set_result("atr", card_number, good, chip_no)
+            detail = f"chip='{chip_no}'" if chip_no else "no chip number"
+            self._set_result("atr", card_number, good, chip_no, detail=detail)
 
         threading.Thread(target=task, daemon=True).start()
 
@@ -305,7 +345,8 @@ class ProductionEngine(QObject):
                 remaining = deadline - time.monotonic()
                 if remaining > 0:
                     time.sleep(remaining)
-            self._set_result("nfc", card_number, good, uid)
+            detail = f"UID='{uid}'" if uid else "no UID read"
+            self._set_result("nfc", card_number, good, uid, detail=detail)
 
         threading.Thread(target=task, daemon=True).start()
 
@@ -329,12 +370,19 @@ class ProductionEngine(QObject):
                 good = bool(ok)
                 if not good:
                     self.failed.emit(f"Laser send failed for card #{card_number}: {detail}")
-            self._set_result("laser", card_number, good, "")
+            detail = f"PNUMBER '{pnumber}'" if pnumber else "no PNUMBER in data file"
+            self._set_result("laser", card_number, good, "", detail=detail)
 
         threading.Thread(target=task, daemon=True).start()
 
     def _set_result(
-        self, device: str, card_number: int | None, good: bool, chip_no: str = ""
+        self,
+        device: str,
+        card_number: int | None,
+        good: bool,
+        chip_no: str = "",
+        *,
+        detail: str = "",
     ) -> None:
         """Pulse the good or bad result bit ON briefly, then OFF.
 
@@ -344,6 +392,11 @@ class ProductionEngine(QObject):
         """
         good_device = DEVICE_GOOD[device]
         bad_device = DEVICE_BAD[device]
+        started = 0.0
+        if card_number is not None:
+            with self._flight_lock:
+                started = self._flight_started.get((device, card_number), 0.0)
+        card_label = f"card #{card_number}" if card_number is not None else "unnumbered card"
         try:
             with self._result_lock:
                 try:
@@ -358,10 +411,24 @@ class ProductionEngine(QObject):
                         self._plc.write_device(bad_device, False)
                 except Exception as exc:
                     self.failed.emit(f"Result write failed ({device}): {exc}")
+                    self.debug_event.emit(
+                        "ERROR",
+                        f"{device.upper()} result write FAILED for {card_label}: {exc}",
+                    )
                     return
             # Record result for traceability (skip when no card at station).
             if card_number is not None:
                 self._card_trace.record_result(device, card_number, good)
+            elapsed_ms = int((time.monotonic() - started) * 1000) if started else 0
+            outcome = "GOOD" if good else "BAD"
+            parts = [f"{device.upper()} cycle {outcome} for {card_label} at {self._station_for(device)}"]
+            if elapsed_ms:
+                parts.append(f"{elapsed_ms} ms")
+            if detail:
+                parts.append(detail)
+            if not good:
+                parts.append("marked for rejection")
+            self.debug_event.emit("OK" if good else "WARN", " · ".join(parts))
             self.cycle_done.emit(device, good)
             if card_number is not None:
                 self.card_traced.emit(device, card_number, good, chip_no)
@@ -369,6 +436,7 @@ class ProductionEngine(QObject):
             if card_number is not None:
                 with self._flight_lock:
                     self._in_flight.discard((device, card_number))
+                    self._flight_started.pop((device, card_number), None)
 
     # ── Machine state / PLC status ───────────────────────────────────────
     def _on_machine_state(self, state: str) -> None:
@@ -378,13 +446,46 @@ class ProductionEngine(QObject):
         that is still ON when the machine resumes must not look like a new
         card (that would run the laser or ATR twice on the same card).
         """
-        if state in (MACHINE_IDLE, MACHINE_READY):
+        previous = self._last_machine_state
+        self._last_machine_state = state
+        if state == MACHINE_RUNNING:
+            active = "+".join(active_device_names(self._state.mode)) or "NONE (transport only)"
+            if previous == MACHINE_PAUSED:
+                self.debug_event.emit(
+                    "STATE",
+                    f"Production engine RESUMED (mode={self._state.mode}, active={active}) — "
+                    "ready-edge memory and in-flight guards preserved.",
+                )
+            else:
+                self.debug_event.emit(
+                    "STATE",
+                    f"Production engine ARMED for RUNNING (mode={self._state.mode}, active={active}).",
+                )
+        elif state == MACHINE_PAUSED:
+            self.debug_event.emit(
+                "STATE",
+                "Production engine PAUSED — ready-edge memory and in-flight guards preserved.",
+            )
+        elif state in (MACHINE_IDLE, MACHINE_READY):
             self._card_trace.clear_processed()
             self._last_ready = {"atr": False, "nfc": False, "laser": False}
             with self._flight_lock:
                 self._in_flight.clear()
+                self._flight_started.clear()
+            self.debug_event.emit(
+                "STATE",
+                f"Production engine reset on {state} — ready-edge memory and in-flight guards cleared.",
+            )
 
     def _on_plc_status(self, name: str, status: str, detail: str) -> None:
-        if status != STATUS_CONNECTED:
+        connected = status == STATUS_CONNECTED
+        was_connected = self._plc_was_connected
+        self._plc_was_connected = connected
+        if not connected:
             # Reset edge tracking on disconnect so we re-fire on reconnect.
             self._last_ready = {"atr": False, "nfc": False, "laser": False}
+            if was_connected:
+                self.debug_event.emit(
+                    "WARN",
+                    "PLC disconnected — production ready-edge memory reset; polling paused.",
+                )

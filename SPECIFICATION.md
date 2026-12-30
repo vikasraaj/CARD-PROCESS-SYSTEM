@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.072 · Platform: Windows · Status: first window implemented
+Version: 0.9.073 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -131,10 +131,10 @@ each indicator tile.
 ### 4.1 Window layout (top to bottom)
 
 1. **Tab bar** — DEVICES & MODES, DEVICES TESTING, PLC INPUT & OUTPUT,
-   PLC MANUAL CONTROL, PLC CONTROL, CONTROLS, PRODUCTION
+   PLC MANUAL CONTROL, PLC CONTROL, CONTROLS, PRODUCTION LOGS
 2. **Toolbar** — INITIALIZE, START, PAUSE, FINAL, RESET, SPEED
 3. **Page area** — the selected tab
-4. **LOGS** — shared log panel, visible on every tab
+4. **LOGS** — shared main debug log panel, visible on every tab
 
 The window opens maximised and is designed to fit 1366×768 without
 clipping. On a smaller logical area (smaller window, or a scaled display
@@ -209,11 +209,53 @@ to the PLC, the active mode is read from `LR0`-`LR5` and used instead.
 | Red | Error, failure, disconnect, reset |
 | Grey | Neutral, waiting, idle, disabled |
 
-### 4.5 Logs panel
+### 4.5 Main software debug log (bottom LOGS panel)
 
-A timestamped log: `[HH:MM:SS] LEVEL message`. Levels are INFO (grey),
-OK (green), WARN and ERROR (red, ERROR in bold). Device failures are always
-written here, even when the page also shows a status.
+The main log at the bottom of the window is the diagnostic record of the
+whole software state, kept in chronological order with millisecond precision:
+
+`[HH:MM:SS.mmm] LEVEL [CATEGORY] Message`
+
+- **Levels** (colour follows the colour language): `STATE` (blue, bold,
+  state transitions), `INFO` (blue), `OK` (green), `WARN` (amber), `ERROR`
+  (red, bold). Unknown level names fall back to `INFO`.
+- **Categories** (fixed-width plain-English tags): `SYSTEM`, `STATE`,
+  `MODE`, `DEVICE`, `PLC`, `JOB`, `BELT`, `PROD`, `TEST`, `UI`, `AUTH`,
+  `FILES`. Existing `add(level, message)` callers without a category get a
+  sensible tag inferred from the message (pure helpers in
+  `app/debug_log.py`); `add(level, message, category)` overrides it.
+- **State-synchronised entries**: startup snapshot, machine state
+  `OLD -> NEW` with mode/initialized/running/pause context, working mode
+  changes with active devices, operator speed target and measured-speed
+  start/stop, PLC initialization/running/pause transitions, deduplicated
+  device connection transitions (`old -> new`), PLC alarm active/cleared,
+  card injected/completed/last-card-at-feeder, belt steps with station
+  occupancy snapshot, production engine lifecycle (armed/resumed/paused/
+  reset, ready edge start, duplicate trigger skip, cycle completion with
+  elapsed ms and chip/UID/PNUMBER, poll-error dedupe and recovery), live
+  output row recording, save/clear/auto-save file events with path and row
+  counts, tab switches, admin login/logout/password changes, and
+  device-testing exchanges.
+
+The log stays readable and bounded: the panel keeps the last 2000 entries
+(`MAX_ROWS`), shows the entry count plus warning/error counts and the latest
+entry preview in its header, and can be collapsed. Buttons in the header:
+**State** (writes an on-demand software state snapshot entry), **Save**
+(text file with the current state banner), and **View**, which opens the
+live System Debug Log dialog with:
+
+- a live **software state banner** refreshed every second (state, mode,
+  active devices, PLC init/run/pause, speed, belt stations, job output/
+  rejected/last completed counts, active alarms, all device statuses);
+- **Level**, **Category** and free-text **search** filters over the history,
+  showing `shown / total` entries;
+- **Log State Snapshot**, **Copy** (filtered entries + state banner),
+  **Save**, confirm-gated **Clear** and **Close**.
+
+Device failures, test actions and production engine diagnostics always
+appear in the main log, even when a page shows the same status. Production
+records stay in the separate **PRODUCTION LOGS** page (§5.7) and contain
+only required production events.
 
 Operator-facing labels, hints, summaries and logs do not show raw PLC
 memory addresses/device names (such as `DM10.L`, `MR000`, `R200` or
@@ -522,16 +564,32 @@ exposed as properties for the future production engine — there is no
 job engine yet, so nothing here drives production. The page scrolls
 on small displays like the other PLC pages.
 
-### 5.7 LOGS
+### 5.7 PRODUCTION LOGS
 
-Live exchange/output view copied from the Card Perso LOGS window
-(`app/ui/logs_page.py`): left column PLC EXCHANGE LOG
-(TIME / INPUT → RESULT, colour-coded, confirm-gated Clear) over LASER
-EXCHANGE LOG; right column LIVE OUTPUT DATA (# / SINo / CardSINo /
-ChipNo) with a `Cards: done / total` counter. Rows are fed via the
-page's `add_plc_exchange` / `add_plc_input` / `add_laser_transaction` /
-`add_output_row` APIs; the main window routes PLC error edges,
-initialize/run transitions and device-testing exchanges into it. In
+Production-only record page (`app/ui/logs_page.py`), separated from the
+verbose main debug log (§4.5) so production history stays concise and
+auditable. It shows:
+
+- **PLC EXCHANGE LOG** (TIME / INPUT → RESULT, colour-coded, confirm-gated
+  Clear): only required machine handshake transitions (INITIALIZING,
+  INITIALIZED, RUNNING, PAUSED, EMPTY MACHINE) and PLC alarm raised/
+  cleared edges.
+- **CONTACT / NFC / LASER device logs** (tab buttons switch the view, copy
+  and confirm-gated Clear): one concise line per produced card, e.g.
+  `Card #7 · CHIP N10050041R -> GOOD`, `Card #3 · UID 04A1B2C3 -> GOOD`,
+  `Card #2 · PNUMBER P1002 -> GOOD`; failures show `Card #N -> BAD`.
+  Device-testing exchanges are **never** mirrored here — they appear only
+  in the main debug log and the DEVICES TESTING page. Each device log
+  keeps the last 2000 lines.
+- **LIVE OUTPUT DATA** (# / SINo / CardSINo / ChipNo) with a
+  `Cards: done / total` counter.
+
+Rows are fed via the page's `add_plc_exchange` / `add_plc_input` /
+`add_laser_transaction` / `add_output_row` APIs; the main window routes PLC
+alarm edges, machine handshake transitions and production card results
+into it. Save Logs / Save Output / Save Reject / Save All, auto-save on
+close, and clears emit a concise `log_message` entry into the main debug
+log with the file path and row count. In
 **NFC MODE ONLY**, when the NFC reader completes a card at station 07 the
 card's belt sequence number selects the matching row of the loaded data
 file (`PNUMBER CARDNO`, with a header row handled when present): the row

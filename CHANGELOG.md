@@ -11,6 +11,51 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.073] - 2026-12-30
+
+### Added
+
+- **Verbose, state-synchronised main debug log:** the bottom LOGS panel now
+  emits structured lines `[HH:MM:SS.mmm] LEVEL [CATEGORY] Message` with
+  levels `STATE`/`INFO`/`OK`/`WARN`/`ERROR` and plain-English categories
+  (`SYSTEM`, `STATE`, `MODE`, `DEVICE`, `PLC`, `JOB`, `BELT`, `PROD`,
+  `TEST`, `UI`, `AUTH`, `FILES`). It records startup state, machine-state
+  `OLD -> NEW` with mode/initialized/running/pause context, mode changes
+  with active devices, speed target and measured-speed start/stop, PLC
+  handshake transitions, deduplicated device status transitions, PLC
+  alarms, card injection/completion, belt steps with station occupancy,
+  production engine lifecycle and cycle timings, live output rows,
+  save/auto-save/clear events, tab switches, admin login/password events
+  and device-testing exchanges. Entries are kept up to 2000 with a header
+  summary + latest preview, a **State** snapshot button, and a live
+  **View** dialog with a current-state banner, level/category/search
+  filters, Log State Snapshot, Copy, Save and Clear.
+- **Pure log helpers** (`app/debug_log.py`) for entry formatting, category
+  inference, filtering, production-line formatting and the one-line state
+  snapshot.
+
+### Changed
+
+- **PRODUCTION LOGS now keeps only required production records:** PLC
+  handshake transitions and alarm raised/cleared edges, one concise line
+  per produced card (`Card #N · CHIP/UID/PNUMBER … -> GOOD/BAD`), and the
+  live output table. Device-testing exchanges and periodic test reads are
+  no longer mirrored there (they go to the main debug log and the DEVICES
+  TESTING page). Production device logs are bounded to 2000 lines.
+- Production engine poll errors are de-duplicated (a failing 5 ms poll no
+  longer emits dozens of identical messages per second) and recovery is
+  logged when reads succeed again.
+
+### Fixed
+
+- Removed raw PLC addresses (`R415`) from the EMPTY MACHINE operator log
+  messages; logs now say `EMPTY MACHINE` only.
+- Removed the duplicate/incorrect `cycle_done` main-log line that printed
+  `"Production atr: good/bad"` alongside the detailed cycle event.
+- Restored `CardProcessSystem.spec` to always build `dist\CardProcessSystem.exe`
+  so `build.bat` copies the fresh build to `dist\CardProcessSystem_v<APP_VERSION>.exe`
+  instead of leaving a stale hard-coded `v0.9.069` intermediate name.
+
 ## [0.9.072] - 2026-12-30
 
 ### Added

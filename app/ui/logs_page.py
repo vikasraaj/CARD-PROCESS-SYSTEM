@@ -1,22 +1,22 @@
-"""LOGS page: PLC/laser exchange logs + live output data (from Card Perso).
+"""PRODUCTION LOGS page: production-only PLC/device log + live output data.
 
-Layout copies the Card Perso System LOGS window's red-box panel:
-left column (1/3) holds the PLC EXCHANGE LOG (TIME / INPUT -> RESULT,
-with a Clear button) above the LASER EXCHANGE LOG; the right column
-(2/3) holds LIVE OUTPUT DATA (# / SINo / CardSINo / ChipNo) with a
-"Cards: done / total" counter.
+The production log keeps only what operators and auditors need:
+- PLC EXCHANGE LOG: machine handshake transitions (INITIALIZING, INITIALIZED,
+  RUNNING, PAUSED, EMPTY MACHINE) and PLC alarm raised/cleared edges.
+- CONTACT / NFC / LASER production logs: one concise line per produced card
+  (card number, chip/UID/PNUMBER, GOOD/BAD).  Device Testing exchanges and
+  manual test actions belong in the main debug log only and never appear here.
+- LIVE OUTPUT DATA (# / SINo / CardSINo / ChipNo) with the cards counter.
 
-Rows are fed through the public ``add_*`` methods.  The main window
-wires the events this app already has (PLC error edges, initialize/run
-handshakes, device-testing exchanges) into them; the future production
-engine will feed card results via ``add_output_row``.
+Diagnostic detail lives in the Main Log (``LogPanel``) at the bottom of the
+window; keep the two separated so production records stay clean and reliable.
 """
 
 from __future__ import annotations
 
 import datetime
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QTextCursor
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -42,6 +42,7 @@ from .widgets import SectionLabel, button
 #: Live output table column headers (after the leading "#" column).
 OUT_COLUMNS = ("SINo", "CardSINo", "ChipNo")
 _MAX_PLC_LINES = 2000
+_MAX_DEVICE_LINES = 2000
 
 
 def _now() -> str:
@@ -49,13 +50,19 @@ def _now() -> str:
 
 
 class LogsPage(QWidget):
-    """PLC exchange log, laser exchange log and live output data."""
+    """Production PLC/device logs and live output data."""
+
+    #: (level, message) mirror for the main debug log (save/clear/auto-save).
+    log_message = pyqtSignal(str, str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._cards_total = 0
         self._rejection_lines_getter = None
         self._build()
+
+    def _emit_log(self, level: str, message: str) -> None:
+        self.log_message.emit(level, message)
 
     # ── Build ─────────────────────────────────────────────────────────────
     def _build(self) -> None:
@@ -291,6 +298,7 @@ class LogsPage(QWidget):
         )
         if reply == QMessageBox.StandardButton.Yes:
             self._plc_log.clear()
+            self._emit_log("INFO", "Cleared production PLC exchange log.")
 
     # ── Laser exchange log ────────────────────────────────────────────────
     def _on_laser_clear(self) -> None:
@@ -301,6 +309,7 @@ class LogsPage(QWidget):
         else:
             self._laser_logs.clear()
         self._laser_log.clear()
+        self._emit_log("INFO", f"Cleared production {self._active_log_view} device log.")
 
     def _switch_log_view(self, view: str) -> None:
         self._active_log_view = view
@@ -346,10 +355,19 @@ class LogsPage(QWidget):
 
     def _prepend_device_log(self, logs: list[str], view_key: str, entry: str) -> None:
         logs.insert(0, entry)
+        if len(logs) > _MAX_DEVICE_LINES:
+            del logs[_MAX_DEVICE_LINES:]
         if self._active_log_view == view_key:
             cursor = self._laser_log.textCursor()
             cursor.movePosition(QTextCursor.MoveOperation.Start)
             cursor.insertHtml(self._format_log_html(entry) + "<br>")
+            document = self._laser_log.document()
+            while document.blockCount() > _MAX_DEVICE_LINES:
+                trim = self._laser_log.textCursor()
+                trim.movePosition(QTextCursor.MoveOperation.End)
+                trim.select(QTextCursor.SelectionType.LineUnderCursor)
+                trim.removeSelectedText()
+                trim.deletePreviousChar()
 
     def add_contact_log(self, text: str, timestamp: str | None = None) -> None:
         stamp = timestamp or _now()
@@ -473,6 +491,9 @@ class LogsPage(QWidget):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(content)
         self._logs_saved = True
+        self._emit_log(
+            "OK", f"Saved production logs ({len(self.output_rows)} row(s)) -> {path}"
+        )
 
     def _save_output(self) -> None:
         import os
@@ -488,6 +509,9 @@ class LogsPage(QWidget):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
         self._logs_saved = True
+        self._emit_log(
+            "OK", f"Saved live output ({len(self.output_rows)} row(s)) -> {path}"
+        )
 
     def set_rejection_lines_getter(self, getter) -> None:
         """Set the callable returning runnable rejection-file lines.
@@ -532,6 +556,10 @@ class LogsPage(QWidget):
             return
         self._write_lines(path, reject_lines)
         self._logs_saved = True
+        self._emit_log(
+            "OK",
+            f"Saved rejection file ({len(reject_lines)} line(s)) -> {path}",
+        )
 
     def set_output_folder_getter(self, getter) -> None:
         self._output_folder_getter = getter
@@ -556,6 +584,9 @@ class LogsPage(QWidget):
             fh.write("SINO,CARD_SINO,CHIP_NO\n" + "\n".join(",".join(r) for r in self.output_rows) + "\n")
         self._write_lines(rej_path, self._rejection_lines())
         self._logs_saved = True
+        self._emit_log(
+            "OK", f"Saved all production files ({len(self.output_rows)} output row(s)) -> {target_dir}"
+        )
         QMessageBox.information(self, "Save All", f"All files saved to:\n{target_dir}")
 
     def auto_save_all(self, folder: str, base_name: str) -> None:
@@ -590,6 +621,10 @@ class LogsPage(QWidget):
                 os.path.join(target_dir, f"{safe_base}_reject.in"), reject_lines
             )
         self._logs_saved = True
+        self._emit_log(
+            "OK",
+            f"Auto-saved production files ({len(self.output_rows)} output row(s)) -> {target_dir}",
+        )
 
     def clear_output(self) -> None:
         """Clear only the live output table (counter total kept)."""
@@ -597,7 +632,11 @@ class LogsPage(QWidget):
         self._update_counter()
 
     def clear_all(self) -> None:
-        """Clear both exchange logs and the output table (counter total kept)."""
+        """Clear exchange logs, device logs and the output table (total kept)."""
         self._plc_log.clear()
+        self._contact_logs.clear()
+        self._nfc_logs.clear()
+        self._laser_logs.clear()
         self._laser_log.clear()
         self.clear_output()
+        self._emit_log("INFO", "Cleared production logs and live output.")

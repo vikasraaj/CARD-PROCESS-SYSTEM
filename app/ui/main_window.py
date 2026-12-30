@@ -7,6 +7,7 @@ pages and widgets stay unaware of each other.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
@@ -27,18 +28,21 @@ from PyQt6.QtWidgets import (
 )
 
 from ..devices import (
+    STATUS_CONNECTED,
     STATUS_ERROR,
+    STATUS_WAITING,
     ContactReader,
     LaserController,
     NfcReader,
     PlcController,
 )
 from ..auto_connect import AutoConnector
+from ..debug_log import format_production_line, format_state_snapshot
 from ..initialize import PlcInitializeController
 from ..mode_lamps import ModeLampController
 from ..plc_errors import PlcErrorPoller
-from ..plc_trace import CardTraceability
-from ..plc_transport import EMPTY_MACHINE_DEVICE
+from ..plc_trace import CardTraceability, STATION_STEP_MM
+from ..plc_transport import EMPTY_MACHINE_DEVICE, active_device_names
 from ..production import ProductionEngine
 from ..rejection import build_rejection_lines, compute_rejected_cards
 from ..run_control import PlcRunController
@@ -227,6 +231,12 @@ class MainWindow(QMainWindow):
         # BAD for, and every card that entered production.
         self._bad_card_reasons: dict[int, str] = {}
         self._attempted_cards: set[int] = set()
+        # State-sync caches for verbose main-log transitions.
+        self._last_machine_state: str | None = None
+        self._last_mode: str = self._state.mode
+        self._device_status_cache: dict[str, str] = {}
+        self._last_measured_speed: int = 0
+        self._last_tab_index: int = 0
         self._plc = PlcController(self)
         self._laser = LaserController(self)
         self._nfc = NfcReader(self)
@@ -338,6 +348,7 @@ class MainWindow(QMainWindow):
     def _wire(self) -> None:
         self._tab_bar.tab_changed.connect(self._stack.setCurrentIndex)
         self._tab_bar.tab_changed.connect(lambda _: self._err_btn.raise_())
+        self._tab_bar.tab_changed.connect(self._on_tab_changed)
 
         self._toolbar.initialize_requested.connect(self._on_initialize)
         self._toolbar.start_requested.connect(self._on_start)
@@ -351,29 +362,26 @@ class MainWindow(QMainWindow):
         self._auto_log.connect(self._logs.add)
 
         self._state.machine_state_changed.connect(self._on_machine_state)
-        self._state.mode_changed.connect(
-            lambda mode: self._logs.add("INFO", f"Working mode: {mode}")
-        )
+        self._state.mode_changed.connect(self._on_mode_changed)
+        self._state.speed_changed.connect(self._on_speed_target_changed)
         self._mode_lamps.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
-        self._mode_lamps.mode_synced.connect(
-            lambda mode: self._logs.add(
-                "INFO", f"Working mode read from PLC: {mode}"
-            )
-        )
+        self._mode_lamps.mode_synced.connect(self._on_mode_synced)
         self._error_poller.error_raised.connect(self._on_plc_error_raised)
         self._error_poller.error_cleared.connect(self._on_plc_error_cleared)
         self._error_poller.read_failed.connect(
             lambda text: self._logs.add("ERROR", f"PLC error read failed: {text}")
         )
         self._initialize.state_changed.connect(self._toolbar.set_initialized)
+        self._initialize.state_changed.connect(self._on_initialized_changed)
         self._initialize.state_changed.connect(
             lambda on: self._logs_page.add_plc_exchange(
                 "INITIALIZED", "ON" if on else "OFF"
             )
         )
         self._initialize.initializing_changed.connect(self._toolbar.set_initializing)
+        self._initialize.initializing_changed.connect(self._on_initializing_changed)
         self._initialize.initializing_changed.connect(
             lambda on: self._logs_page.add_plc_exchange(
                 "INITIALIZING", "ON" if on else "OFF"
@@ -385,24 +393,28 @@ class MainWindow(QMainWindow):
         self._run_control.running_changed.connect(self._toolbar.set_running)
         self._run_control.pause_flag_changed.connect(self._toolbar.set_pause_flag)
         self._run_control.running_changed.connect(self._on_running_changed)
+        self._run_control.running_changed.connect(self._on_plc_running_changed)
         self._run_control.running_changed.connect(
             lambda on: self._logs_page.add_plc_exchange(
                 "RUNNING", "ON" if on else "OFF"
+            )
+        )
+        self._run_control.pause_flag_changed.connect(self._on_pause_flag_changed)
+        self._run_control.pause_flag_changed.connect(
+            lambda on: self._logs_page.add_plc_exchange(
+                "PAUSED", "ON" if on else "OFF"
             )
         )
         self._run_control.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
         self._speed_measure.speed_changed.connect(self._toolbar.set_speed_value)
+        self._speed_measure.speed_changed.connect(self._on_measured_speed_changed)
         self._speed_measure.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
-        self._production.cycle_done.connect(
-            lambda device, good: self._logs.add(
-                "OK", f"Production {device}: {'good' if good else 'bad'}"
-            )
-        )
         self._production.card_traced.connect(self._on_production_card_traced)
+        self._production.debug_event.connect(self._on_production_debug)
         self._production.failed.connect(
             lambda message: self._logs.add("ERROR", message)
         )
@@ -412,19 +424,22 @@ class MainWindow(QMainWindow):
         self._logs_page.set_output_folder_getter(
             lambda: self._controls_page.output_dir
         )
+        self._logs_page.log_message.connect(self._logs.add)
         self._devices_page.log_message.connect(self._logs.add)
         self._devices_page.nfc_auto_inventory_changed.connect(
             self._testing_page.append_nfc_log
         )
-        self._testing_page.log_message.connect(self._logs.add)
+        # Device-testing actions belong in the main debug log only; they must
+        # never pollute the production-only LOGS page.
+        self._testing_page.log_message.connect(
+            lambda level, message: self._logs.add(level, message, "TEST")
+        )
         self._plc_io_page.log_message.connect(self._logs.add)
         self._plc_manual_page.log_message.connect(self._logs.add)
         self._plc_control_page.log_message.connect(self._logs.add)
         self._controls_page.log_message.connect(self._logs.add)
         self._controls_page.data_file_changed.connect(self._logs_page.set_job_name)
-        self._controls_page.data_file_changed.connect(
-            lambda *_args: self._traceability.reset_tracking(1)
-        )
+        self._controls_page.data_file_changed.connect(self._on_data_file_tracking_reset)
         self._controls_page.last_card_set_manually.connect(
             self._on_manual_last_card_set
         )
@@ -438,23 +453,28 @@ class MainWindow(QMainWindow):
         self._traceability.card_completed.connect(
             lambda card_number, _good: self._controls_page.set_last_completed(card_number)
         )
-        self._traceability.card_entered.connect(
-            lambda card_number: self._attempted_cards.add(int(card_number))
-        )
+        self._traceability.card_entered.connect(self._on_card_entered)
+        self._traceability.belt_stepped.connect(self._on_belt_stepped)
+        self._traceability.card_completed.connect(self._on_card_exited)
         self._traceability.card_completed.connect(self._on_card_completed_rejection)
+        self._traceability.failed.connect(
+            lambda message: self._logs.add("WARN", message, "BELT")
+        )
         self._logs_page.set_rejection_lines_getter(self._rejection_lines)
-        self._traceability.last_card_at_feeder.connect(self._write_empty_machine)
+        self._traceability.last_card_at_feeder.connect(self._on_last_card_at_feeder)
         self._toolbar.empty_requested.connect(self._empty_machine)
-        self._testing_page._row.connect(self._on_exchange_row)
 
+        self._logs.set_state_snapshot_provider(self._state_snapshot_text)
         self._toolbar.apply_state(self._state.machine_state)
-        self._logs.add("INFO", f"{APP_NAME} v{APP_VERSION} ready.")
+        self._last_machine_state = self._state.machine_state
+        self._logs.add("OK", f"{APP_NAME} v{APP_VERSION} ready.", "SYSTEM")
+        self._logs.log_state_snapshot("startup")
         self._auto_connector.start()
 
     def _on_plc_error_raised(self, name: str, device: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
         self._plc_errors[name] = ("active", ts)
-        self._logs.add("ERROR", name)
+        self._logs.add("ERROR", f"PLC alarm ACTIVE: {name}.", "PLC")
         self._logs_page.add_plc_exchange(name, "ERROR")
         if hasattr(self, "_err_hide_timer") and self._err_hide_timer.isActive():
             self._err_hide_timer.stop()
@@ -466,7 +486,7 @@ class MainWindow(QMainWindow):
     def _on_plc_error_cleared(self, name: str, device: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
         self._plc_errors[name] = ("resolved", ts)
-        self._logs.add("OK", f"{name} cleared")
+        self._logs.add("OK", f"PLC alarm CLEARED: {name}.", "PLC")
         self._logs_page.add_plc_exchange(name, "OK")
         self._update_arrow_color()
         self._update_error_dialog()
@@ -477,6 +497,144 @@ class MainWindow(QMainWindow):
                 self._err_hide_timer.setSingleShot(True)
                 self._err_hide_timer.timeout.connect(self._hide_error_dialog)
             self._err_hide_timer.start(10_000)
+
+    # ── Verbose main-log state sync handlers ─────────────────────────────
+    def _on_tab_changed(self, index: int) -> None:
+        if index == self._last_tab_index:
+            return
+        self._last_tab_index = index
+        title = TAB_TITLES[index] if 0 <= index < len(TAB_TITLES) else f"tab {index}"
+        self._logs.add("INFO", f"Switched tab -> {title}.", "UI")
+
+    def _on_mode_changed(self, mode: str) -> None:
+        previous = self._last_mode
+        self._last_mode = mode
+        active = " + ".join(active_device_names(mode)) or "none (transport only)"
+        self._logs.add(
+            "STATE",
+            f"Working mode: {previous} -> {mode} · active devices: {active}.",
+            "MODE",
+        )
+
+    def _on_mode_synced(self, mode: str) -> None:
+        self._logs.add("STATE", f"Working mode updated from PLC: {mode}.", "MODE")
+
+    def _on_speed_target_changed(self, speed: int) -> None:
+        self._logs.add("INFO", f"Operator speed target set to {int(speed)} cards/hour.", "PLC")
+
+    def _on_measured_speed_changed(self, speed: int) -> None:
+        previous = self._last_measured_speed
+        self._last_measured_speed = int(speed)
+        # Only log meaningful transitions (start moving / stop) so 20 ms pulse
+        # updates do not flood the log.
+        if (previous == 0) != (speed == 0):
+            label = "started" if speed else "stopped"
+            self._logs.add("STATE", f"Measured machine speed {label}: {int(speed)} cards/hour.", "PLC")
+
+    def _on_initialized_changed(self, on: bool) -> None:
+        self._logs.add(
+            "STATE",
+            f"PLC initialized state: {'INITIALIZED (YES)' if on else 'NOT INITIALIZED (NO)'}.",
+            "PLC",
+        )
+
+    def _on_initializing_changed(self, on: bool) -> None:
+        self._logs.add(
+            "STATE",
+            f"PLC initialization handshake: {'IN PROGRESS' if on else 'IDLE'}.",
+            "PLC",
+        )
+
+    def _on_plc_running_changed(self, on: bool) -> None:
+        self._logs.add("STATE", f"PLC running state: {'RUNNING (ON)' if on else 'STOPPED (OFF)'}.", "PLC")
+
+    def _on_pause_flag_changed(self, on: bool) -> None:
+        self._logs.add("STATE", f"PLC pause flag: {'PAUSED (ON)' if on else 'CLEAR (OFF)'}.", "PLC")
+
+    def _on_production_debug(self, level: str, message: str) -> None:
+        self._logs.add(level, message, "PROD")
+
+    def _on_card_entered(self, card_number: int) -> None:
+        number = int(card_number)
+        self._attempted_cards.add(number)
+        total = self._controls_page.total_cards or self._logs_page._cards_total
+        progress = f" · job progress {number}/{total}" if total else ""
+        self._logs.add(
+            "STATE",
+            f"Card #{number} injected at station 02 (DOUBLE CARD){progress}.",
+            "BELT",
+        )
+
+    def _on_belt_stepped(self, steps: int, snapshot: str) -> None:
+        direction = f"{int(steps):+d}"
+        distance = abs(int(steps)) * int(STATION_STEP_MM)
+        self._logs.add(
+            "STATE",
+            f"Belt stepped {direction} ({distance} mm) · stations: {snapshot}.",
+            "BELT",
+        )
+
+    def _on_card_exited(self, card_number: int, good: bool) -> None:
+        number = int(card_number)
+        outcome = "GOOD" if good else "BAD"
+        self._logs.add(
+            "OK" if good else "WARN",
+            f"Card #{number} exited station 10 (OUTFEEDER) -> {outcome} · last completed=#{number}.",
+            "BELT",
+        )
+
+    def _on_last_card_at_feeder(self, card_number: int) -> None:
+        number = int(card_number)
+        self._logs.add(
+            "STATE",
+            f"Final job card #{number} injected at feeder — automatic machine empty requested.",
+            "PROD",
+        )
+        self._write_empty_machine(f"auto: last card #{number} injected")
+
+    def _on_data_file_tracking_reset(self, *_args) -> None:
+        self._traceability.reset_tracking(1)
+        self._logs.add(
+            "STATE",
+            "Card traceability reset for new data file — next card number is #1.",
+            "BELT",
+        )
+
+    def _state_snapshot_text(self) -> str:
+        """One-line summary of the live software state for the log viewer banner."""
+        try:
+            data_file = self._controls_page.data_file
+            job_name = os.path.basename(data_file) if data_file else ""
+            total = self._controls_page.total_cards or self._logs_page._cards_total
+            speed = getattr(self._state, "speed", 0)
+            last_completed = self._controls_page.last_completed
+            belt = self._traceability.station_snapshot()
+            alarms = sum(
+                1 for status, _ in self._plc_errors.values() if status == "active"
+            )
+            rejected = len(self._rejected_cards())
+            return format_state_snapshot(
+                machine_state=self._state.machine_state,
+                mode=self._state.mode,
+                active_devices=active_device_names(self._state.mode),
+                initialized=bool(self._initialize.initialized),
+                initializing=bool(self._initialize.initializing),
+                plc_running=bool(self._run_control.running),
+                paused=bool(self._run_control.pause_flag),
+                speed_cph=int(speed),
+                device_statuses={
+                    device.NAME: device.status for device in self._devices
+                },
+                job_name=job_name,
+                job_total=int(total),
+                output_done=self._logs_page._data_table.rowCount(),
+                rejected_count=rejected,
+                last_completed=int(last_completed),
+                belt_stations=belt,
+                active_alarms=alarms,
+            )
+        except Exception as exc:
+            return f"State snapshot unavailable: {exc}"
 
     def _hide_error_dialog(self) -> None:
         dlg = getattr(self, "_error_dlg", None)
@@ -500,30 +658,36 @@ class MainWindow(QMainWindow):
         self, device: str, card_number: int, good: bool, chip_no: str
     ) -> None:
         status = "GOOD" if good else "BAD"
-        self._attempted_cards.add(int(card_number))
+        number = int(card_number)
+        self._attempted_cards.add(number)
         if not good:
-            self._bad_card_reasons.setdefault(
-                int(card_number), f"{device.upper()} BAD"
-            )
+            self._bad_card_reasons.setdefault(number, f"{device.upper()} BAD")
+        detail = f" · {chip_no}" if chip_no else ""
         self._logs.add(
-            "OK" if good else "ERROR",
-            f"Production {device}: card #{card_number} {'good' if good else 'bad'}",
+            "OK" if good else "WARN",
+            f"Production result: {device.upper()} card #{number} -> {status}{detail}.",
+            "PROD",
         )
         mode = self._state.mode
         if device == "atr":
-            chip_part = f" · CHIP {chip_no}" if chip_no else ""
-            self._logs_page.add_contact_log(f"Card #{card_number}{chip_part} -> {status}")
+            self._logs_page.add_contact_log(
+                format_production_line("atr", number, good, chip_no)
+            )
             if mode in ("CONTACT MODE ONLY", "CONTACT + LASER MODE"):
-                self._record_output_row(card_number, chip_no)
+                self._record_output_row(number, chip_no)
         elif device == "nfc":
-            uid_part = f" · UID {chip_no}" if chip_no else ""
-            self._logs_page.add_nfc_log(f"Card #{card_number}{uid_part} -> {status}")
+            self._logs_page.add_nfc_log(
+                format_production_line("nfc", number, good, chip_no)
+            )
             if mode in ("NFC MODE ONLY", "NFC + LASER MODE"):
-                self._record_output_row(card_number, chip_no)
+                self._record_output_row(number, chip_no)
         elif device == "laser":
-            self._logs_page.add_laser_transaction("OUT", f"Card #{card_number} -> {status}")
+            pnumber = self._controls_page.pnumber_for(number)
+            self._logs_page.add_laser_transaction(
+                "OUT", format_production_line("laser", number, good, pnumber)
+            )
             if mode == "LASER MODE ONLY":
-                self._record_laser_output_row(card_number)
+                self._record_laser_output_row(number)
 
     def _on_card_completed_rejection(self, card_number: int, good: bool) -> None:
         """Track outfeeder completion for the rejection file."""
@@ -563,10 +727,21 @@ class MainWindow(QMainWindow):
         ChipNo.  A card number is never added twice for one job.
         """
         if card_number in self._output_cards_seen:
+            self._logs.add(
+                "WARN",
+                f"Live output row for card #{card_number} skipped — already recorded.",
+                "PROD",
+            )
             return
         card_sino = self._controls_page.card_no_for(card_number)
-        self._logs_page.add_output_row(card_number, card_sino, chip_no or "")
+        row_no = self._logs_page.add_output_row(card_number, card_sino, chip_no or "")
         self._output_cards_seen.add(card_number)
+        self._logs.add(
+            "OK",
+            f"Live output row #{row_no} recorded: SINo={card_number}, "
+            f"CardSINo={card_sino or '-'}, ChipNo={chip_no or '-'}.",
+            "PROD",
+        )
 
     def _record_laser_output_row(self, card_number: int) -> None:
         """Add one LIVE OUTPUT DATA row for a laser-marked card (LASER MODE ONLY).
@@ -576,24 +751,22 @@ class MainWindow(QMainWindow):
         file's CARDNO as ChipNo.  A card number is never added twice.
         """
         if card_number in self._output_cards_seen:
+            self._logs.add(
+                "WARN",
+                f"Live output row for card #{card_number} skipped — already recorded.",
+                "PROD",
+            )
             return
         pnumber = self._controls_page.pnumber_for(card_number)
         card_no = self._controls_page.card_no_for(card_number)
-        self._logs_page.add_output_row(card_number, pnumber, card_no)
+        row_no = self._logs_page.add_output_row(card_number, pnumber, card_no)
         self._output_cards_seen.add(card_number)
-
-    def _on_exchange_row(self, ts, device, command, response, status) -> None:
-        """Mirror device-testing exchanges into the LOGS page panels."""
-        if device == "PLC CONTROLLER":
-            self._logs_page.add_plc_exchange(command, response, ts)
-        elif device == "LASER CONTROLLER":
-            self._logs_page.add_laser_transaction(
-                "OUT", f"{command} {response}".strip(), ts
-            )
-        elif device == "CONTACT READER":
-            self._logs_page.add_contact_log(f"{command} -> {response} ({status})", ts)
-        elif device == "NFC READER":
-            self._logs_page.add_nfc_log(f"{command} -> {response} ({status})", ts)
+        self._logs.add(
+            "OK",
+            f"Live output row #{row_no} recorded: SINo={card_number}, "
+            f"CardSINo={pnumber or '-'}, ChipNo={card_no or '-'} (laser mode).",
+            "PROD",
+        )
 
     def _on_manual_last_card_set(self, last_completed: int) -> None:
         """Manual LAST CARD COMPLETED #N: feeder numbering starts at #(N+1)."""
@@ -612,7 +785,10 @@ class MainWindow(QMainWindow):
         }
         self._traceability.reset_tracking(next_card)
         self._logs.add(
-            "INFO", f"Card numbering reset - feeder starts from card #{next_card}."
+            "STATE",
+            f"Manual LAST CARD COMPLETED set to #{int(last_completed)} — "
+            f"feeder numbering reset to card #{next_card}.",
+            "BELT",
         )
 
     def _on_data_file_loaded(self) -> None:
@@ -629,21 +805,28 @@ class MainWindow(QMainWindow):
         self._attempted_cards.clear()
         self._bad_card_reasons.clear()
         self._logs.add(
-            "INFO", f"Data file loaded: {count} card(s) total."
+            "STATE",
+            f"New data file loaded: {os.path.basename(path)} — {count} card(s) total, "
+            "live output and rejection tracking cleared.",
+            "JOB",
         )
 
     def _empty_machine(self) -> None:
-        """Operator pressed EMPTY button — turn on R415 to eject all cards from belt."""
-        self._logs.add("INFO", "EMPTY button pressed — turning on R415 to empty machine.")
-        self._write_empty_machine()
+        """Operator pressed EMPTY button — turn on EMPTY MACHINE to eject cards."""
+        self._logs.add("INFO", "EMPTY button pressed — turning on EMPTY MACHINE.", "PLC")
+        self._write_empty_machine("operator EMPTY button")
 
-    def _write_empty_machine(self) -> None:
-        """Write R415 ON to the PLC to empty the machine."""
+    def _write_empty_machine(self, reason: str = "") -> None:
+        """Turn on the PLC EMPTY MACHINE bit to eject all remaining cards."""
+        suffix = f" ({reason})" if reason else ""
         try:
             self._plc.write_device(EMPTY_MACHINE_DEVICE, True)
-            self._logs.add("OK", f"R415 (EMPTY MACHINE) turned ON.")
+            self._logs.add("OK", f"EMPTY MACHINE turned ON{suffix}.", "PLC")
+            self._logs_page.add_plc_exchange("EMPTY MACHINE", "ON")
         except Exception as exc:
-            self._logs.add("ERROR", f"Failed to turn on R415 (EMPTY MACHINE): {exc}")
+            self._logs.add(
+                "ERROR", f"Failed to turn on EMPTY MACHINE{suffix}: {exc}", "PLC"
+            )
 
     def _on_admin_login(self) -> None:
         if self._admin_logged_in:
@@ -660,8 +843,10 @@ class MainWindow(QMainWindow):
                 btn_row.addWidget(reset_btn)
             logout_btn = QPushButton("Logout")
             def _logout() -> None:
+                role = "Developer" if self._dev_logged_in else "Admin"
                 self._admin_logged_in = False
                 self._dev_logged_in = False
+                self._logs.add("STATE", f"Admin session ended ({role} logged out).", "AUTH")
                 dlg.accept()
             logout_btn.clicked.connect(_logout)
             btn_row.addWidget(logout_btn)
@@ -696,14 +881,17 @@ class MainWindow(QMainWindow):
             if entered == "Super@8040":
                 self._admin_logged_in = True
                 self._dev_logged_in = True
+                self._logs.add("STATE", "Admin login succeeded: Developer mode unlocked.", "AUTH")
                 QMessageBox.information(dlg, "Admin Login", "Logged in as Developer.")
                 dlg.accept()
             elif entered == self._admin_password:
                 self._admin_logged_in = True
                 self._dev_logged_in = False
+                self._logs.add("STATE", "Admin login succeeded: Admin mode unlocked.", "AUTH")
                 QMessageBox.information(dlg, "Admin Login", "Logged in as Admin.")
                 dlg.accept()
             else:
+                self._logs.add("WARN", "Admin login failed: invalid password.", "AUTH")
                 QMessageBox.warning(dlg, "Admin Login", "Invalid password.")
 
         login_btn.clicked.connect(_try_login)
@@ -742,12 +930,15 @@ class MainWindow(QMainWindow):
         def _try_update() -> None:
             p1, p2 = new_pass.text(), confirm_pass.text()
             if not p1:
+                self._logs.add("WARN", "Password reset rejected: password cannot be empty.", "AUTH")
                 QMessageBox.warning(dlg, "Reset Password", "Password cannot be empty.")
                 return
             if p1 != p2:
+                self._logs.add("WARN", "Password reset rejected: passwords do not match.", "AUTH")
                 QMessageBox.warning(dlg, "Reset Password", "Passwords do not match.")
                 return
             self._admin_password = p1
+            self._logs.add("OK", "Admin password updated.", "AUTH")
             QMessageBox.information(dlg, "Reset Password", "Password updated.")
             dlg.accept()
 
@@ -785,6 +976,23 @@ class MainWindow(QMainWindow):
         threading.Thread(target=_worker, daemon=True).start()
 
     def _on_device_status(self, name: str, status: str, detail: str) -> None:
+        previous = self._device_status_cache.get(name)
+        if previous != status:
+            self._device_status_cache[name] = status
+            if status == STATUS_ERROR:
+                level = "ERROR"
+            elif status == STATUS_CONNECTED:
+                level = "OK"
+            elif status == STATUS_WAITING:
+                level = "INFO"
+            else:
+                level = "WARN" if previous == STATUS_CONNECTED else "INFO"
+            suffix = f" — {detail}" if detail else ""
+            self._logs.add(
+                level,
+                f"Device state: {name} {previous or 'unknown'} -> {status}{suffix}.",
+                "DEVICE",
+            )
         if status == STATUS_ERROR and detail:
             self._record_error(f"{name}: {detail}")
 
@@ -967,8 +1175,19 @@ class MainWindow(QMainWindow):
         self._state.set_machine_state(MACHINE_IDLE)
 
     def _on_machine_state(self, machine_state: str) -> None:
+        previous = self._last_machine_state
+        self._last_machine_state = machine_state
         self._toolbar.apply_state(machine_state)
-        self._logs.add("INFO", f"Machine state: {machine_state}")
+        active = "+".join(active_device_names(self._state.mode)) or "NONE"
+        self._logs.add(
+            "STATE",
+            f"Machine state: {previous or 'UNKNOWN'} -> {machine_state} "
+            f"(mode={self._state.mode} [{active}], "
+            f"init={'YES' if self._initialize.initialized else 'NO'}, "
+            f"run={'ON' if self._run_control.running else 'OFF'}, "
+            f"pause={'ON' if self._run_control.pause_flag else 'OFF'}).",
+            "STATE",
+        )
 
     # ── Lifecycle ─────────────────────────────────────────────────────────
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
