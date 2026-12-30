@@ -22,6 +22,12 @@ from .base import (
 PLC_DEFAULT_IP = "192.168.1.1"
 PLC_DEFAULT_PORT = 8501  # Keyence KV Host Link TCP port
 
+# Optional HOST LINK bridge (C++ EXE, see hostlink_bridge/): when enabled
+# via CPS_PLC_VIA_BRIDGE=1 / --plc-bridge, CPS connects to the bridge at
+# 127.0.0.1:2000 and the bridge relays to the PLC at PLC_DEFAULT_IP:8501.
+PLC_BRIDGE_DEFAULT_IP = "127.0.0.1"
+PLC_BRIDGE_DEFAULT_PORT = 2000
+
 
 class PlcController(Device):
     """Connects OUT to the Keyence KV PLC and keeps the client for later use."""
@@ -48,15 +54,26 @@ class PlcController(Device):
             self._set_status(STATUS_ERROR, "IP address is empty")
             self._log("ERROR", "Enter the PLC IP address first.")
             return
+        # Requested PLC address is kept for reconnects; the actual socket
+        # target is the HOST LINK bridge when that routing is enabled.
         self._address = (ip, port)
+        from ..plc.bridge import PLC_BRIDGE_NAME, plc_endpoint
+
+        host, target_port, via_bridge = plc_endpoint(ip, port)
         self.set_desired(True)
         with self._lock:
             self._generation += 1
             generation = self._generation
-        self._set_status(STATUS_WAITING, f"Connecting to {ip}:{port} …")
-        self._log("INFO", f"Connecting to {ip}:{port} …")
+        if via_bridge:
+            self._set_status(STATUS_WAITING, f"Connecting via {PLC_BRIDGE_NAME} …")
+            self._log("INFO", f"Connecting to PLC via {PLC_BRIDGE_NAME} …")
+        else:
+            self._set_status(STATUS_WAITING, f"Connecting to {host}:{target_port} …")
+            self._log("INFO", f"Connecting to {host}:{target_port} …")
         threading.Thread(
-            target=self._run_connect, args=(generation, ip, port), daemon=True
+            target=self._run_connect,
+            args=(generation, host, target_port, via_bridge),
+            daemon=True,
         ).start()
 
     def reconnect(self) -> None:
@@ -64,7 +81,9 @@ class PlcController(Device):
         if self._address is not None:
             self.connect(*self._address)
 
-    def _run_connect(self, generation: int, ip: str, port: int) -> None:
+    def _run_connect(
+        self, generation: int, ip: str, port: int, via_bridge: bool = False
+    ) -> None:
         client = None
         try:
             from ..plc import KVClient
@@ -104,8 +123,14 @@ class PlcController(Device):
         if old_client is not None:
             old_client.close()
         self._last_error = ""
-        self._set_status(STATUS_CONNECTED, f"{model} · {ip}:{port}")
-        self._log("OK", f"Connected to {model} at {ip}:{port}.")
+        if via_bridge:
+            from ..plc.bridge import PLC_BRIDGE_NAME
+
+            self._set_status(STATUS_CONNECTED, f"{model} · via {PLC_BRIDGE_NAME}")
+            self._log("OK", f"Connected to {model} via {PLC_BRIDGE_NAME}.")
+        else:
+            self._set_status(STATUS_CONNECTED, f"{model} · {ip}:{port}")
+            self._log("OK", f"Connected to {model} at {ip}:{port}.")
 
     def handle_connection_lost(self) -> None:
         """Drop a dead client but keep the operator's wish to be connected."""

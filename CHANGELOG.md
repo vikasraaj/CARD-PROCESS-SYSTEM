@@ -11,6 +11,34 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.079] - 2026-12-31
+
+### Added (TEST branch experiment)
+
+- **HOST LINK C++ bridge (`hostlink_bridge/`, branch `TEST`):** optional
+  topology `CPS --TCP 127.0.0.1:2000--> HostLinkBridge.exe --TCP
+  192.168.1.1:8501--> KV X310 PLC`. The C++ EXE is a transparent,
+  serialised Host Link passthrough (CR-terminated commands, CRLF replies,
+  one PLC transaction at a time, auto-reconnect to the PLC, `E7` reply on
+  upstream failure, local `PING`/`STATUS` health commands). Build with
+  `hostlink_bridge/build.bat`; `HostLinkBridge.exe --self-test` verifies
+  loopback forwarding against a fake PLC with no hardware.
+- **CPS bridge routing (`app/plc/bridge.py`, `--plc-bridge`):** with
+  `--plc-bridge` or `CPS_PLC_VIA_BRIDGE=1`, `PlcController` connects to
+  the bridge at `127.0.0.1:2000` (overridable via
+  `CPS_PLC_BRIDGE_IP`/`CPS_PLC_BRIDGE_PORT`) instead of the PLC directly
+  and reports the model as `· via HOST LINK bridge`. Default (flag unset)
+  is unchanged direct CPS -> PLC.
+- Unit coverage for bridge endpoint resolution and a live integration
+  test against the compiled EXE (skipped when the EXE is not built).
+
+### Fixed
+
+- Flaky combined-mode BAD wait-time test: its 120 ms deadline could
+  legitimately expire before the laser cycle traced; the test now uses a
+  generous wait time and asserts the ATR bit is still OFF right after the
+  ATR result.
+
 ## [0.9.078] - 2026-12-30
 
 ### Fixed

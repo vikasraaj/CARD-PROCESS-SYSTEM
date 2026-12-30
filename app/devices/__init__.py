@@ -16,7 +16,13 @@ from .base import (
 from .contact import ContactReader
 from .laser import LASER_DEFAULT_PORT, LaserController
 from .nfc import NFC_DEFAULT_IP, NFC_DEFAULT_PORT, NfcReader
-from .plc import PLC_DEFAULT_IP, PLC_DEFAULT_PORT, PlcController
+from .plc import (
+    PLC_BRIDGE_DEFAULT_IP,
+    PLC_BRIDGE_DEFAULT_PORT,
+    PLC_DEFAULT_IP,
+    PLC_DEFAULT_PORT,
+    PlcController,
+)
 
 __all__ = [
     "Device",
@@ -27,6 +33,8 @@ __all__ = [
     "PlcController",
     "PLC_DEFAULT_IP",
     "PLC_DEFAULT_PORT",
+    "PLC_BRIDGE_DEFAULT_IP",
+    "PLC_BRIDGE_DEFAULT_PORT",
     "LaserController",
     "LASER_DEFAULT_PORT",
     "NfcReader",

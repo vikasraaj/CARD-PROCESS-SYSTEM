@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.078 · Platform: Windows · Status: first window implemented
+Version: 0.9.079 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -44,6 +44,18 @@ window drives the machine's devices and shows their state:
 
 The laser's IP field is reference-only: it shows the address the laser
 software must dial. Only the port matters.
+
+**Optional HOST LINK bridge (TEST branch, v0.9.079):** CPS may route PLC
+traffic through the C++ `HostLinkBridge.exe` (`hostlink_bridge/`):
+`CPS --TCP 127.0.0.1:2000--> bridge --TCP 192.168.1.1:8501--> PLC`. The
+bridge is a transparent serialised Host Link passthrough (CR-terminated
+commands, CRLF replies, one PLC transaction at a time, PLC auto-reconnect,
+`E7` answer on upstream failure, local `PING`/`STATUS` health commands not
+forwarded). Enable with `CardProcessSystem.exe --plc-bridge` or
+`CPS_PLC_VIA_BRIDGE=1` (`CPS_PLC_BRIDGE_IP`/`CPS_PLC_BRIDGE_PORT` override
+the endpoint); CPS then reports the model as `· via HOST LINK bridge`.
+Unset (default) keeps the direct CPS -> PLC connection. Verify without
+hardware via `HostLinkBridge.exe --self-test` (fake PLC loopback).
 
 ### 3.2 PLC memory map
 

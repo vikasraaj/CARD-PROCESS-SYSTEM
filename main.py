@@ -117,6 +117,12 @@ def main() -> int:
     if "--watch" in sys.argv:
         return _run_watch(sys.argv[1:])
 
+    # Route PLC traffic CPS -> HOST LINK C++ bridge (127.0.0.1:2000) -> PLC
+    # instead of CPS -> PLC directly.  Read by PlcController at connect
+    # time (app/plc/bridge.py); CPS_PLC_BRIDGE_IP/PORT override the endpoint.
+    if "--plc-bridge" in sys.argv:
+        os.environ["CPS_PLC_VIA_BRIDGE"] = "1"
+
     app = QApplication(sys.argv)
     app.setFont(QFont("Segoe UI", 10))
     app.setApplicationName("Card Process System")

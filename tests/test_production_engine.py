@@ -416,11 +416,14 @@ class ResultBitLatchTests(EngineTestCase):
             laser=laser,
             card=1,
         )
-        engine._wait_time_ms = lambda _device: 120
+        # Generous wait time: ATR deadline is measured from the ATR ready
+        # edge, so 120 ms expired before the laser cycle even traced.
+        engine._wait_time_ms = lambda _device: 1500
         engine._on_poll_done(_ready(atr=True))
         self.assertTrue(
             self.wait_until(lambda: any(t[0] == "atr" for t in traced))
         )
+        self.assertNotIn(("R1508", True), plc.writes)
         engine._on_poll_done(_ready(laser=True, trigger=True))
         self.assertTrue(
             self.wait_until(lambda: any(t[0] == "laser" for t in traced))
@@ -431,7 +434,7 @@ class ResultBitLatchTests(EngineTestCase):
             self.wait_until(
                 lambda: ("R1508", True) in plc.writes
                 and ("R1512", True) in plc.writes,
-                timeout=2.0,
+                timeout=5.0,
             )
         )
         self.trace.belt_stepped.emit(1, "st04=#1")

@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.078** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.079** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -36,7 +36,7 @@ Output: `dist\CardProcessSystem.exe` - one file containing Python, PyQt6,
 pyscard, the extended ATR (SCR3310 V2) library, the Keyence KV client and
 all assets. The build also writes a versioned copy
 `dist\CardProcessSystem_v<APP_VERSION>.exe` (for example
-`CardProcessSystem_v0.9.078.exe`). Copy that single file to the target PC
+`CardProcessSystem_v0.9.079.exe`). Copy that single file to the target PC
 and run it; no Python installation is needed there. Always launch the newly
 built file - older `CardProcessSystem_v*.exe` files in `dist` are previous
 releases and do not contain later fixes.
@@ -123,7 +123,8 @@ app/
     laser.py                LASER CONTROLLER (TCP server the laser dials into)
     nfc.py                  NFC READER      (RapidRadio RRHFOEM04 over TCP)
     contact.py              CONTACT READER  (PC/SC via pyscard)
-  plc/                      Keyence KV Host Link client library
+  plc/                      Keyence KV Host Link client library (+ optional bridge routing)
+hostlink_bridge/            TEST-branch C++ HOST LINK bridge EXE (CPS 127.0.0.1:2000 -> PLC 8501)
   ui/
     main_window.py          window assembly (composition root)
     splash.py               splash screen + staged startup flow
@@ -142,7 +143,7 @@ app/
 
 | Device | Address | Notes |
 |---|---|---|
-| PLC CONTROLLER | `192.168.1.1:8501` | This PC connects out (Host Link TCP) |
+| PLC CONTROLLER | `192.168.1.1:8501` | This PC connects out (Host Link TCP); with `--plc-bridge`, via `127.0.0.1:2000` HOST LINK C++ bridge instead |
 | LASER CONTROLLER | `127.0.0.1`, port `1000` | Laser software connects to this PC |
 | NFC READER | `192.168.1.200:9090` | This PC connects out |
 | CONTACT READER | any PC/SC reader | Selected from the dropdown |
