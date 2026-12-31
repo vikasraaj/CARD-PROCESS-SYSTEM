@@ -131,6 +131,9 @@ class Toolbar(QFrame):
         """Show the measured machine speed (also updates application state)."""
         self._speed_input.setValue(max(0, min(9999, int(value))))
 
+    def set_login_label(self, text: str) -> None:
+        self._admin_btn.setText(text)
+
     def apply_state(self, machine_state: str) -> None:
         self._machine_state = machine_state
         if machine_state != "RUNNING":

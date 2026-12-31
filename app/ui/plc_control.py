@@ -308,6 +308,9 @@ class PlcControlPage(QWidget):
 
         # Enable toggles: COLOR SENSE (LR100) and FLIPPER (LR101).
         enable_panel = Card("Panel")
+        enable_panel.setStyleSheet(
+            "Card { border-radius: 14px; } Card QPushButton { border-radius: 10px; }"
+        )
         enable_layout = QVBoxLayout(enable_panel)
         enable_layout.setContentsMargins(12, 10, 12, 10)
         enable_layout.setSpacing(8)
@@ -334,6 +337,9 @@ class PlcControlPage(QWidget):
         # Wait times: ATR, NFC, Laser (1 ms unit, strictly above the 3 s
         # NFC bad-result blocking window, max 10 s = 10000).
         wait_panel = Card("Panel")
+        wait_panel.setStyleSheet(
+            "Card { border-radius: 14px; } Card QSpinBox { border-radius: 10px; }"
+        )
         wait_layout = QVBoxLayout(wait_panel)
         wait_layout.setContentsMargins(12, 10, 12, 10)
         wait_layout.setSpacing(8)

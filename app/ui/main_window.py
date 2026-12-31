@@ -229,9 +229,16 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME}  ·  v{APP_VERSION}")
 
         self._state = AppState(self)
+        from PyQt6.QtCore import QSettings
+
+        settings = QSettings("Techware", "CardProcessSystem")
         self._admin_password = "Admin@12345"
+        self._maintenance_password = str(
+            settings.value("auth/maintenance_password", "maintenance@9876") or "maintenance@9876"
+        )
         self._admin_logged_in = False
         self._dev_logged_in = False
+        self._maintenance_logged_in = False
         self._output_cards_seen: set[int] = set()
         # Rejection tracking (see app/rejection.py): cards a device reported
         # BAD for, and every card that entered production.
@@ -628,6 +635,9 @@ class MainWindow(QMainWindow):
         self._write_empty_machine(f"auto: last card #{number} injected")
 
     def _on_data_file_tracking_reset(self, *_args) -> None:
+        self._traceability.set_card_sequence(
+            getattr(self._controls_page, "_row_serials", None)
+        )
         self._traceability.reset_tracking(1)
         self._logs.add(
             "STATE",
@@ -961,21 +971,44 @@ class MainWindow(QMainWindow):
     def _on_admin_login(self) -> None:
         if self._admin_logged_in:
             dlg = QDialog(self)
-            dlg.setWindowTitle("Developer" if self._dev_logged_in else "Admin")
+            role_title = (
+                "Developer"
+                if self._dev_logged_in
+                else ("Maintenance" if self._maintenance_logged_in else "Admin")
+            )
+            dlg.setWindowTitle(role_title)
             dlg.setFixedSize(280, 110)
             layout = QVBoxLayout(dlg)
             layout.setContentsMargins(16, 14, 16, 14)
             layout.setSpacing(10)
             btn_row = QHBoxLayout()
-            if not self._dev_logged_in:
+            if self._dev_logged_in:
+                dlg.setFixedSize(420, 120)
+                reset_admin_btn = QPushButton("Reset Admin Password")
+                reset_admin_btn.clicked.connect(
+                    lambda: (dlg.accept(), self._on_reset_password("admin"))
+                )
+                btn_row.addWidget(reset_admin_btn)
+                reset_maint_btn = QPushButton("Reset Maintenance Password")
+                reset_maint_btn.clicked.connect(
+                    lambda: (dlg.accept(), self._on_reset_password("maintenance"))
+                )
+                btn_row.addWidget(reset_maint_btn)
+            else:
                 reset_btn = QPushButton("Reset Password")
                 reset_btn.clicked.connect(lambda: (dlg.accept(), self._on_reset_password()))
                 btn_row.addWidget(reset_btn)
             logout_btn = QPushButton("Logout")
             def _logout() -> None:
-                role = "Developer" if self._dev_logged_in else "Admin"
+                role = (
+                    "Developer"
+                    if self._dev_logged_in
+                    else ("Maintenance" if self._maintenance_logged_in else "Admin")
+                )
                 self._admin_logged_in = False
                 self._dev_logged_in = False
+                self._maintenance_logged_in = False
+                self._toolbar.set_login_label("LOGIN")
                 self._logs.add("STATE", f"Admin session ended ({role} logged out).", "AUTH")
                 dlg.accept()
             logout_btn.clicked.connect(_logout)
@@ -985,7 +1018,7 @@ class MainWindow(QMainWindow):
             return
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("Admin Login")
+        dlg.setWindowTitle("Login")
         dlg.setFixedSize(320, 130)
 
         layout = QVBoxLayout(dlg)
@@ -1011,14 +1044,26 @@ class MainWindow(QMainWindow):
             if entered == "Super@8040":
                 self._admin_logged_in = True
                 self._dev_logged_in = True
+                self._maintenance_logged_in = False
+                self._toolbar.set_login_label("DEVELOPER LOGIN")
                 self._logs.add("STATE", "Admin login succeeded: Developer mode unlocked.", "AUTH")
-                QMessageBox.information(dlg, "Admin Login", "Logged in as Developer.")
+                QMessageBox.information(dlg, "Login", "Logged in as Developer.")
                 dlg.accept()
             elif entered == self._admin_password:
                 self._admin_logged_in = True
                 self._dev_logged_in = False
+                self._maintenance_logged_in = False
+                self._toolbar.set_login_label("ADMIN LOGIN")
                 self._logs.add("STATE", "Admin login succeeded: Admin mode unlocked.", "AUTH")
-                QMessageBox.information(dlg, "Admin Login", "Logged in as Admin.")
+                QMessageBox.information(dlg, "Login", "Logged in as Admin.")
+                dlg.accept()
+            elif entered == self._maintenance_password:
+                self._admin_logged_in = True
+                self._dev_logged_in = False
+                self._maintenance_logged_in = True
+                self._toolbar.set_login_label("MAINTENANCE LOGIN")
+                self._logs.add("STATE", "Admin login succeeded: Maintenance mode unlocked.", "AUTH")
+                QMessageBox.information(dlg, "Login", "Logged in as Maintenance.")
                 dlg.accept()
             else:
                 self._logs.add("WARN", "Admin login failed: invalid password.", "AUTH")
@@ -1029,9 +1074,15 @@ class MainWindow(QMainWindow):
         layout.addLayout(btn_row)
         dlg.exec()
 
-    def _on_reset_password(self) -> None:
+    def _on_reset_password(self, target: str | None = None) -> None:
+        if target is None:
+            target = "maintenance" if self._maintenance_logged_in else "admin"
         dlg = QDialog(self)
-        dlg.setWindowTitle("Reset Password")
+        dlg.setWindowTitle(
+            "Reset Maintenance Password"
+            if target == "maintenance"
+            else "Reset Admin Password"
+        )
         dlg.setFixedSize(320, 170)
 
         layout = QVBoxLayout(dlg)
@@ -1067,7 +1118,15 @@ class MainWindow(QMainWindow):
                 self._logs.add("WARN", "Password reset rejected: passwords do not match.", "AUTH")
                 QMessageBox.warning(dlg, "Reset Password", "Passwords do not match.")
                 return
-            self._admin_password = p1
+            if target == "maintenance":
+                from PyQt6.QtCore import QSettings
+
+                self._maintenance_password = p1
+                settings = QSettings("Techware", "CardProcessSystem")
+                settings.setValue("auth/maintenance_password", p1)
+                settings.sync()
+            else:
+                self._admin_password = p1
             self._logs.add("OK", "Admin password updated.", "AUTH")
             QMessageBox.information(dlg, "Reset Password", "Password updated.")
             dlg.accept()

@@ -117,6 +117,7 @@ class CardTraceability(QObject):
         self._card_numbers: dict[int, int] = {}
         #: last assigned card number; the next card becomes this + 1
         self._next_card_number = 0
+        self._card_sequence: list[int] | None = None
         #: total number of cards in the loaded data file (0 = unknown)
         self._total_cards = 0
         #: belt position reference at the last complete 80 mm step
@@ -185,6 +186,11 @@ class CardTraceability(QObject):
         """
         with self._lock:
             self._next_card_number = max(0, int(number) - 1)
+
+    def set_card_sequence(self, serials: list[int] | None) -> None:
+        """Set explicit card serial numbers for each 1-based feeder position."""
+        with self._lock:
+            self._card_sequence = list(serials) if serials is not None else None
 
     def reset_tracking(self, starting_number: int = 1) -> None:
         """Start a fresh numbering sequence at *starting_number*.
@@ -296,7 +302,11 @@ class CardTraceability(QObject):
             if self._card_numbers.get(STATION_DOUBLE_CARD) is not None:
                 return
             self._next_card_number += 1
-            entered = self._next_card_number
+            idx = self._next_card_number - 1
+            if self._card_sequence is not None and 0 <= idx < len(self._card_sequence):
+                entered = self._card_sequence[idx]
+            else:
+                entered = self._next_card_number
             self._card_numbers[STATION_DOUBLE_CARD] = entered
             total = self._total_cards
         self.card_entered.emit(entered)

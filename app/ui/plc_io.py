@@ -114,12 +114,31 @@ POLL_INTERVAL_MS = 400
 COLUMNS = 8
 
 
+_TILE_BORDERS = (
+    "#3b82f6",  # blue
+    "#06b6d4",  # cyan
+    "#10b981",  # emerald
+    "#f59e0b",  # amber
+    "#8b5cf6",  # violet
+    "#ec4899",  # pink
+    "#0ea5e9",  # sky
+    "#6366f1",  # indigo
+)
+
+
 class IoTile(QFrame):
     """One IO point: indicator lamp, index, signal name and state."""
 
-    def __init__(self, label: str, name: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        label: str,
+        name: str,
+        parent: QWidget | None = None,
+        color_idx: int = 0,
+    ) -> None:
         super().__init__(parent)
         set_class(self, "IoTile")
+        self._border_color = _TILE_BORDERS[color_idx % len(_TILE_BORDERS)]
         self.setToolTip(f"{label} · {name}")
 
         layout = QHBoxLayout(self)
@@ -141,6 +160,8 @@ class IoTile(QFrame):
 
         self._index = QLabel(label)
         set_class(self._index, "IoIndex")
+        self._index.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        first_line.addStretch(1)
         first_line.addWidget(self._index)
         first_line.addStretch(1)
 
@@ -152,6 +173,7 @@ class IoTile(QFrame):
         self._name = QLabel(name)
         set_class(self._name, "IoName")
         self._name.setWordWrap(True)
+        self._name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         text_layout.addWidget(self._name)
 
         layout.addLayout(text_layout, stretch=1)
@@ -162,6 +184,11 @@ class IoTile(QFrame):
         set_flag(self, "active", on)
         set_flag(self._lamp, "active", on)
         self._state.setText("ON" if on else ("OFF" if active is False else "--"))
+        bg = "#dcfce7" if on else "#ffffff"
+        self.setStyleSheet(
+            f"IoTile {{ border: 2px solid {self._border_color}; "
+            f"border-radius: 8px; background-color: {bg}; }}"
+        )
 
 
 class IoBank(QWidget):
@@ -178,7 +205,7 @@ class IoBank(QWidget):
 
         self._tiles: list[IoTile] = []
         for index in range(IO_COUNT):
-            tile = IoTile(f"{prefix} {index + 1:02d}", names[index])
+            tile = IoTile(f"{prefix} {index + 1:02d}", names[index], color_idx=index)
             self._tiles.append(tile)
             grid.addWidget(tile, index // COLUMNS, index % COLUMNS)
 
@@ -254,6 +281,11 @@ class PlcIoPage(QWidget):
             btn.setCheckable(True)
             btn.setChecked(index == 0)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(
+                "QPushButton { border-radius: 14px; padding: 6px 18px; font-weight: bold; "
+                "border: 1px solid #94a3b8; background-color: #ffffff; color: #334155; } "
+                "QPushButton:checked { background-color: #0ea5e9; border-color: #0284c7; color: #ffffff; }"
+            )
             btn.clicked.connect(lambda checked, i=index: self._show_bank(i))
             group.addButton(btn)
             switch.addWidget(btn)

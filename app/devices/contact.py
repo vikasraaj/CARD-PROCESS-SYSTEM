@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 from PyQt6.QtCore import QObject
 
@@ -223,7 +224,15 @@ class ContactReader(Device):
         with self._card_lock:
             # Always refresh the card connection (ATR) so a stale handle
             # from the previous card is not reused in production.
-            if self.get_atr() is None:
+            # Retry briefly in case the contact pins are still settling.
+            atr = None
+            for attempt in range(3):
+                atr = self.get_atr()
+                if atr is not None:
+                    break
+                if attempt < 2:
+                    time.sleep(0.05)
+            if atr is None:
                 return ScriptOutcome(ok=False, error="no card in the contact reader")
             connection = self.connection
             if connection is None:

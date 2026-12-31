@@ -186,7 +186,10 @@ class ControlsPage(QWidget):
 
     def _data_line_index(self, card_number: int) -> int | None:
         """Index into ``_data_lines`` for 1-based *card_number*, or None."""
-        ordinal = self._data_row_ordinal(card_number)
+        if self._row_serials and card_number in self._row_serials:
+            ordinal = self._row_serials.index(card_number) + 1
+        else:
+            ordinal = self._data_row_ordinal(card_number)
         if ordinal is None:
             return None
         index = self._header_rows + ordinal - 1
@@ -388,6 +391,8 @@ class ControlsPage(QWidget):
 
     def is_last_card(self, card_number: int) -> bool:
         """Return True if *card_number* is the last card in the active pattern."""
+        if self._row_serials:
+            return card_number == self._row_serials[-1]
         return self._total_cards > 0 and card_number == self._total_cards
 
     # ── Build ─────────────────────────────────────────────────────────────
@@ -398,6 +403,10 @@ class ControlsPage(QWidget):
         root.addWidget(SectionLabel("CONTROLS"))
 
         panel = Card("Panel")
+        panel.setStyleSheet(
+            "Card { border-radius: 14px; } "
+            "Card QPushButton, Card QLineEdit { border-radius: 10px; }"
+        )
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(10)
@@ -1235,15 +1244,10 @@ class ControlsPage(QWidget):
         except OSError as exc:
             QMessageBox.warning(self, "Rejection File Preview", f"Cannot read file:\n{exc}")
             return
-        rows = [_split_row(line) for line in lines]
-        columns: list[str] = []
-        if self._format_path:
-            try:
-                fmt_lines = [l for l in _read_lines(self._format_path) if l.strip()]
-                if fmt_lines:
-                    columns = _split_row(fmt_lines[0])
-            except OSError:
-                pass
+        parsed = [_split_row(line) for line in lines[1:]]
+        row_labels = [r[0] if r else "" for r in parsed]
+        rows = [r[1:] for r in parsed]
+        columns = _split_row(lines[0])[1:] if lines else []
         if not columns:
             width = max((len(r) for r in rows), default=1)
             columns = [f"Col {i + 1}" for i in range(width)]
@@ -1251,6 +1255,7 @@ class ControlsPage(QWidget):
             f"Rejection File — {os.path.basename(self._rerun_path)} ({len(rows)} row(s))",
             columns,
             rows,
+            row_labels=row_labels,
         )
 
     def _preview_data(self) -> None:
@@ -1308,7 +1313,14 @@ class ControlsPage(QWidget):
         lay.addLayout(bottom)
         dlg.exec()
 
-    def _show_table_preview(self, title: str, columns: list[str], rows: list[list[str]]) -> None:
+    def _show_table_preview(
+        self,
+        title: str,
+        columns: list[str],
+        rows: list[list[str]],
+        *,
+        row_labels: list[str] | None = None,
+    ) -> None:
         dlg = QDialog(self)
         dlg.setWindowTitle(title)
         dlg.resize(720, 420)
@@ -1316,6 +1328,8 @@ class ControlsPage(QWidget):
         table = QTableWidget(len(rows), max(1, len(columns)))
         set_class(table, "DataTable")
         table.setHorizontalHeaderLabels(columns or ["(empty)"])
+        if row_labels is not None:
+            table.setVerticalHeaderLabels(row_labels)
         for r, row in enumerate(rows):
             for c, value in enumerate(row[: table.columnCount()]):
                 table.setItem(r, c, QTableWidgetItem(value))

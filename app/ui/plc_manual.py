@@ -111,6 +111,18 @@ def _friendly_device_name(device: str) -> str:
     return _DEVICE_LABELS.get(device, "PLC device")
 
 
+_MANUAL_BORDERS = (
+    "#3b82f6",  # blue
+    "#06b6d4",  # cyan
+    "#10b981",  # emerald
+    "#f59e0b",  # amber
+    "#8b5cf6",  # violet
+    "#ec4899",  # pink
+    "#0ea5e9",  # sky
+    "#6366f1",  # indigo
+)
+
+
 class ManualOutput(QWidget):
     """Signal name over a checkable ON/OFF button for one output."""
 
@@ -126,10 +138,16 @@ class ManualOutput(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
+        border = _MANUAL_BORDERS[bit % len(_MANUAL_BORDERS)]
         self._button = QPushButton()
         set_class(self._button, "ManualButton")
         self._button.setMinimumHeight(44)
-        self._button.setStyleSheet("color: #000000;")
+        self._button.setStyleSheet(
+            f"QPushButton {{ border: 2px solid {border}; border-radius: 12px; "
+            "background-color: #ffffff; color: #000000; padding: 6px; font-weight: bold; } "
+            "QPushButton:checked { background-color: #dcfce7; } "
+            "QPushButton:disabled { color: #94a3b8; background-color: #f8fafc; }"
+        )
         self._button.setCheckable(True)
         self._button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._button.toggled.connect(self._on_toggled)
@@ -224,6 +242,7 @@ class PlcManualPage(QWidget):
             btn = button(label, "IoBankButton")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet("border-radius: 12px; padding: 4px 14px;")
             btn.clicked.connect(
                 lambda checked, name=label: self._on_mode_clicked(name)
             )
@@ -233,6 +252,7 @@ class PlcManualPage(QWidget):
 
         self._all_off = button("ALL OFF", "ToolButton")
         self._all_off.setProperty("tone", "danger")
+        self._all_off.setStyleSheet("border-radius: 12px; padding: 4px 14px;")
         self._all_off.clicked.connect(self._all_off_clicked)
         header.addWidget(self._all_off)
         root.addLayout(header)
@@ -267,6 +287,10 @@ class PlcManualPage(QWidget):
     # ── Transport panel ─────────────────────────────────────────────────
     def _build_transport_panel(self) -> QWidget:
         panel = Card("TransportPanel")
+        panel.setStyleSheet(
+            "Card { border-radius: 14px; } "
+            "Card QPushButton, Card QLineEdit, Card QLabel { border-radius: 10px; }"
+        )
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(12, 10, 12, 12)
         layout.setSpacing(10)
@@ -292,6 +316,7 @@ class PlcManualPage(QWidget):
         set_class(self._position, "PositionValue")
         self._position.setAlignment(Qt.AlignmentFlag.AlignCenter)
         readout_layout.addWidget(self._position)
+        readout.setStyleSheet("border-radius: 10px;")
         pos_col = FieldColumn("ACTUAL POSITION", readout)
         pos_col.setStyleSheet("QWidget { background: transparent; } QLabel { color: #0052a5; }")
         body.addWidget(pos_col, stretch=1)

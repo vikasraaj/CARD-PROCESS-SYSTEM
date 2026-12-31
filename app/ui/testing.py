@@ -121,13 +121,13 @@ class TestingPage(QWidget):
     def _build(self) -> None:
         self.setStyleSheet(
             "QWidget, QScrollArea { background: #eef6ff; }"
-            "QFrame[class=\"Card\"] { background: #e0f2fe; border: 2px solid #38bdf8; border-radius: 10px; }"
+            "Card { background: #e0f2fe; border: 2px solid #38bdf8; border-radius: 14px; }"
             "QLabel { color: #000000; font-weight: bold; background: transparent; }"
             "QLabel[class=\"SectionLabel\"], QLabel[class=\"PanelTitle\"] { color: #000000; font-weight: 800; background: transparent; }"
             "QCheckBox { color: #000000; font-weight: bold; background: transparent; }"
-            "QLineEdit { background: #ffffff; color: #000000; border: 1.5px solid #3b82f6; border-radius: 6px; padding: 4px 8px; font-weight: 600; }"
-            "QTextEdit { background: #fef9c3; color: #000000; border: 2px solid #eab308; border-radius: 8px; padding: 6px; font-family: Consolas, monospace; font-size: 14px; font-weight: 600; }"
-            "QPushButton { background: #bae6fd; color: #0c4a6e; border: 1.5px solid #0284c7; border-radius: 6px; font-weight: bold; padding: 5px 12px; }"
+            "QLineEdit { background: #ffffff; color: #000000; border: 1.5px solid #3b82f6; border-radius: 10px; padding: 4px 8px; font-weight: 600; }"
+            "QTextEdit, QPlainTextEdit { background: #fef9c3; color: #000000; border: 2px solid #eab308; border-radius: 12px; padding: 6px; font-family: Consolas, monospace; font-size: 14px; font-weight: 600; }"
+            "QPushButton { background: #bae6fd; color: #0c4a6e; border: 1.5px solid #0284c7; border-radius: 10px; font-weight: bold; padding: 5px 12px; }"
             "QPushButton[class=\"LogIconBtn\"] { background: #ffffff; color: #0c4a6e; border: 1.5px solid #0284c7; border-radius: 5px; padding: 0px; }"
             "QPushButton:hover { background: #7dd3fc; }"
             "QPushButton:disabled { background: #e9d5ff; color: #6b21a8; border-color: #c084fc; }"
@@ -380,7 +380,9 @@ class TestingPage(QWidget):
 
     def _make_log_box(self, placeholder: str, default_filename: str) -> tuple[QFrame, QTextEdit]:
         frame = QFrame()
-        frame.setStyleSheet("QFrame { background: #ffffff; border: 1.5px solid #1d2939; }")
+        frame.setStyleSheet(
+            "QFrame { background: #ffffff; border: 1.5px solid #1d2939; border-radius: 12px; }"
+        )
         grid = QGridLayout(frame)
         grid.setContentsMargins(2, 2, 2, 2)
         grid.setSpacing(0)
@@ -389,7 +391,7 @@ class TestingPage(QWidget):
         text_edit.setReadOnly(True)
         text_edit.setPlaceholderText(placeholder)
         text_edit.setStyleSheet(
-            "QTextEdit { font-family: Consolas; font-size: 12px; background: #ffffff; border: none; }"
+            "QTextEdit { font-family: Consolas; font-size: 12px; background: #ffffff; border: none; border-radius: 10px; }"
         )
         grid.addWidget(text_edit, 0, 0)
 
