@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, List, Optional, Sequence, Union
 
-from .devices import (
+from .kv_devices import (
     INTEGER_FORMATS,
     WIDE_FORMATS,
     Device,
@@ -28,7 +28,7 @@ from .devices import (
     parse_number,
     validate_count,
 )
-from .errors import (
+from .kv_errors import (
     KVConnectionError,
     KVPLCError,
     KVProtocolError,
@@ -36,7 +36,7 @@ from .errors import (
     PLC_ERRORS,
     cpu_error_description,
 )
-from .transport import SocketTransport
+from .kv_transport import SocketTransport
 
 __all__ = [
     "KVClient",

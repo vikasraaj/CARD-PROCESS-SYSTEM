@@ -31,8 +31,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..debug_log import CATEGORIES, LEVELS, LogEntry, make_entry, matches_filter
-from ..theme import PALETTE, set_class
+from .debug_log import CATEGORIES, LEVELS, LogEntry, make_entry, matches_filter
+from .theme import PALETTE, set_class
 from .widgets import Card, SectionLabel
 
 # Theme-aligned level colours: blue = active/info/state, green = OK,

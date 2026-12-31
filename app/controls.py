@@ -38,9 +38,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..apdu import APDUScript
-from ..rejection import split_row as _split_row, strip_serial_column
-from ..theme import set_class
+from .apdu import APDUScript
+from .rejection import split_row as _split_row, strip_serial_column
+from .theme import set_class
 from .widgets import Card, SectionLabel, button
 
 

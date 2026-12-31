@@ -4,7 +4,7 @@ from qt_support import app
 
 from app.live_output import ROW_FINISHED, ROW_PROCESSING, ROW_REJECTED
 from app.theme import PALETTE
-from app.ui.logs_page import LogsPage
+from app.logs_page import LogsPage
 
 
 class OutputRowTests(unittest.TestCase):

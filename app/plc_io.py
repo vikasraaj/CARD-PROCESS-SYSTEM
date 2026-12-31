@@ -29,8 +29,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..devices import STATUS_CONNECTED, PlcController
-from ..theme import set_class, set_flag, set_status
+from .devices import STATUS_CONNECTED, PlcController
+from .theme import set_class, set_flag, set_status
 from .widgets import SectionLabel
 
 #: PLC memory map: two groups of 16 consecutive bits per bank.

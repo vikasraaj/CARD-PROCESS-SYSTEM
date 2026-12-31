@@ -67,7 +67,7 @@ class PlcController(Device):
     def _run_connect(self, generation: int, ip: str, port: int) -> None:
         client = None
         try:
-            from ..plc import KVClient
+            from .kv_client import KVClient
 
             client = KVClient(ip, port, timeout=SOCKET_TIMEOUT, retries=0)
             client.connect()

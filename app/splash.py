@@ -19,9 +19,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..resources import resource_path
-from ..state import APP_VERSION
-from ..theme import set_class
+from .resources import resource_path
+from .state import APP_VERSION
+from .theme import set_class
 
 LOGO_FILE = ("assets", "techware_logo.jpg")
 LOGO_WIDTH = 380

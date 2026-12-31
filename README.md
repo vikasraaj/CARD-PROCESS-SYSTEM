@@ -10,7 +10,7 @@ NFC reader.
 - **[CHANGELOG.md](CHANGELOG.md)** — version history, updated with every upgrade
 - This README — quick start, build and repository layout
 
-Current version: **0.9.078** (`VX.X.XXX`, shown in the window title and the startup log).
+Current version: **0.9.079** (`VX.X.XXX`, shown in the window title and the startup log).
 
 ## Requirements
 
@@ -36,7 +36,7 @@ Output: `dist\CardProcessSystem.exe` - one file containing Python, PyQt6,
 pyscard, the extended ATR (SCR3310 V2) library, the Keyence KV client and
 all assets. The build also writes a versioned copy
 `dist\CardProcessSystem_v<APP_VERSION>.exe` (for example
-`CardProcessSystem_v0.9.078.exe`). Copy that single file to the target PC
+`CardProcessSystem_v0.9.079.exe`). Copy that single file to the target PC
 and run it; no Python installation is needed there. Always launch the newly
 built file - older `CardProcessSystem_v*.exe` files in `dist` are previous
 releases and do not contain later fixes.
@@ -117,25 +117,24 @@ app/
   theme.py                  single palette + QSS stylesheet
   resources.py              resolves bundled assets in source and EXE runs
   apdu.py                   APDU manager, script parser and runner
-  devices/                  hardware layer, one module per device
-    base.py                 Device abstraction (status/log signals)
-    plc.py                  PLC CONTROLLER  (Keyence KV Host Link, port 8501)
-    laser.py                LASER CONTROLLER (TCP server the laser dials into)
-    nfc.py                  NFC READER      (RapidRadio RRHFOEM04 over TCP)
-    contact.py              CONTACT READER  (PC/SC via pyscard)
-  plc/                      Keyence KV Host Link client library
-  ui/
-    main_window.py          window assembly (composition root)
-    splash.py               splash screen + staged startup flow
-    tab_bar.py              segmented page tabs
-    toolbar.py              INITIALIZE / START / PAUSE / FINAL / RESET + speed
-    devices_modes.py        first page: device cards + working modes
-    testing.py              devices testing console
-    log_panel.py            main software debug log panel + live View dialog
-    logs_page.py            production-only logs + live output data
-    placeholder.py          pages not implemented yet
-    widgets.py              shared small widgets
-  extended_atr/             Identiv SCR3310 V2 library (vendored, for future ATR work)
+  devices.py                hardware layer aggregator (flat modules below)
+  base.py                   Device abstraction (status/log signals)
+  plc.py                    PLC CONTROLLER  (Keyence KV Host Link, port 8501)
+  laser.py                  LASER CONTROLLER (TCP server the laser dials into)
+  nfc.py                    NFC READER      (RapidRadio RRHFOEM04 over TCP)
+  contact.py                CONTACT READER  (PC/SC via pyscard)
+  kv_*.py                   Keyence KV Host Link client library (flattened)
+  main_window.py            window assembly (composition root)
+  splash.py                 splash screen + staged startup flow
+  tab_bar.py                segmented page tabs
+  toolbar.py                INITIALIZE / START / PAUSE / FINAL / RESET + speed
+  devices_modes.py          first page: device cards + working modes
+  testing.py                devices testing console
+  log_panel.py              main software debug log panel + live View dialog
+  logs_page.py              production-only logs + live output data
+  placeholder.py            pages not implemented yet
+  widgets.py                shared small widgets
+  extended_atr*.py          Identiv SCR3310 V2 library (vendored flat, for future ATR work)
 ```
 
 ## Hardware defaults
@@ -173,10 +172,10 @@ single responsibility (hardware, state, styling, layout).
 
 Extending it:
 
-- **New hardware** → a new `Device` subclass in `app/devices/` (connect on a
+- **New hardware** → a new `Device` subclass in `app/` as `app/<device>.py` (connect on a
   worker thread, report through `status_changed` / `logged`), then add it to
-  `app/devices/__init__.py` and to the page that shows it.
-- **New page** → a new widget in `app/ui/`, registered in `TAB_TITLES` and the
+  `app/devices.py` and to the page that shows it.
+- **New page** → a new widget in `app/` as a flat `app/<page>.py`, registered in `TAB_TITLES` and the
   page stack in `main_window.py`.
 - **New styling** → palette/stylesheet only, in `app/theme.py`.
 

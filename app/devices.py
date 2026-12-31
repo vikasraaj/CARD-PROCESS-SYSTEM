@@ -3,7 +3,7 @@
 Every device implements the :class:`Device` abstraction (status + log
 signals), so the UI depends only on that interface and never on a concrete
 driver.  New hardware is added by writing another subclass and registering
-it in ``app/ui/devices_modes.py``.
+it in ``app/devices_modes.py``.
 """
 
 from .base import (

@@ -14,8 +14,8 @@ from PyQt6.QtWidgets import QApplication
 
 from app.resources import resource_path
 from app.theme import STYLESHEET
-from app.ui.main_window import MainWindow
-from app.ui.splash import SplashScreen, StartupFlow
+from app.main_window import MainWindow
+from app.splash import SplashScreen, StartupFlow
 
 ICON_FILE = ("assets", "app_icon.ico")
 

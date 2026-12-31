@@ -30,12 +30,12 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..atr_parameters import DEFAULT_SETTINGS, load_kept_settings, save_kept_settings
-from ..nfc_parameters import apply_nfc_settings as _apply_nfc_settings
-from ..nfc_parameters import read_nfc_parameters as _fetch_nfc_parameters
-from ..atr_parameters import apply_atr_settings as _apply_atr_settings
-from ..atr_parameters import read_atr_settings as _fetch_atr_settings
-from ..devices import (
+from .atr_parameters import DEFAULT_SETTINGS, load_kept_settings, save_kept_settings
+from .nfc_parameters import apply_nfc_settings as _apply_nfc_settings
+from .nfc_parameters import read_nfc_parameters as _fetch_nfc_parameters
+from .atr_parameters import apply_atr_settings as _apply_atr_settings
+from .atr_parameters import read_atr_settings as _fetch_atr_settings
+from .devices import (
     STATUS_CONNECTED,
     STATUS_ERROR,
     STATUS_WAITING,
@@ -46,9 +46,9 @@ from ..devices import (
     PLC_DEFAULT_IP,
     PlcController,
 )
-from ..resources import resource_path
-from ..state import MODES, AppState
-from ..theme import set_class, set_flag
+from .resources import resource_path
+from .state import MODES, AppState
+from .theme import set_class, set_flag
 from .widgets import (
     Card,
     DetailLabel,

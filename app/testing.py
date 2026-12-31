@@ -44,9 +44,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .. import ezcad
-from ..apdu import APDUScript, APDUScriptRunner
-from ..devices import (
+from . import ezcad
+from .apdu import APDUScript, APDUScriptRunner
+from .devices import (
     STATUS_CONNECTED,
     ContactReader,
     Device,
@@ -54,7 +54,7 @@ from ..devices import (
     NfcReader,
     PlcController,
 )
-from ..theme import PALETTE, set_class, set_status
+from .theme import PALETTE, set_class, set_status
 from .widgets import Card, SectionLabel, button
 
 DEFAULT_PLC_DEVICE = "DM100"

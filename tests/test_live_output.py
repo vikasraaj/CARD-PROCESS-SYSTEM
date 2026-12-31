@@ -11,8 +11,8 @@ from app.live_output import (
     required_devices,
 )
 from app.state import MODES
-from app.ui.logs_page import LogsPage
-from app.ui.main_window import MainWindow
+from app.logs_page import LogsPage
+from app.main_window import MainWindow
 
 
 class _FakeState:

@@ -28,7 +28,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from .devices.contact import ContactReader
+from .contact import ContactReader
 
 
 class _ExistingConnectionReader:
@@ -49,7 +49,7 @@ class _ExistingConnectionReader:
 
         import smartcard.scard as scard
 
-        from .extended_atr.constants import (
+        from .extended_atr_constants import (
             IOCTL_CCID_ESCAPE_CODE_PCSC_LITE,
             IOCTL_CCID_ESCAPE_CODE_WINDOWS,
         )
@@ -69,19 +69,19 @@ class _ExistingConnectionReader:
 
     # Escapes (mirroring app.extended_atr.SCR3310V2Reader) -------------------
     def get_mode(self):
-        from .extended_atr.constants import EscapeCommand, ReaderMode
+        from .extended_atr_constants import EscapeCommand, ReaderMode
 
         resp = self._escape(bytes([int(EscapeCommand.CONTACT_GETMODE)]))
         return ReaderMode(resp[0])
 
     def set_mode(self, mode) -> None:
-        from .extended_atr.constants import EscapeCommand
+        from .extended_atr_constants import EscapeCommand
 
         self._escape(bytes([int(EscapeCommand.CONTACT_SETMODE), int(mode)]))
 
     def get_power_up_settings(self):
-        from .extended_atr.constants import EscapeCommand, PowerUpSubCommand
-        from .extended_atr.models import PowerUpSettings
+        from .extended_atr_constants import EscapeCommand, PowerUpSubCommand
+        from .extended_atr_models import PowerUpSettings
 
         resp = self._escape(
             bytes([int(EscapeCommand.CONTACT_GET_SET_POWERUPSEQUENCE), int(PowerUpSubCommand.GET_ALL)])
@@ -89,7 +89,7 @@ class _ExistingConnectionReader:
         return PowerUpSettings.from_bytes(resp)
 
     def set_voltage_classes(self, classes) -> None:
-        from .extended_atr.constants import EscapeCommand, PowerUpSubCommand
+        from .extended_atr_constants import EscapeCommand, PowerUpSubCommand
 
         mask = int(classes)
         if mask == 0:
@@ -100,7 +100,7 @@ class _ExistingConnectionReader:
         )
 
     def get_clock_divisor(self):
-        from .extended_atr.constants import ClockDivisor, EscapeCommand
+        from .extended_atr_constants import ClockDivisor, EscapeCommand
 
         resp = self._escape(bytes([int(EscapeCommand.CONTACT_GET_SET_CLK_FREQUENCY), 0xFF]))
         try:
@@ -116,14 +116,14 @@ class _ExistingConnectionReader:
         return round(48.0 / value, 2) if not hasattr(div, "frequency_mhz") else float(div.frequency_mhz)
 
     def set_clock_divisor(self, divisor) -> None:
-        from .extended_atr.constants import ClockDivisor, EscapeCommand
+        from .extended_atr_constants import ClockDivisor, EscapeCommand
 
         self._escape(bytes([int(EscapeCommand.CONTACT_GET_SET_CLK_FREQUENCY), int(ClockDivisor(int(divisor)))]))
 
     def get_etu(self) -> int:
         import struct
 
-        from .extended_atr.constants import EscapeCommand
+        from .extended_atr_constants import EscapeCommand
 
         resp = self._escape(bytes([int(EscapeCommand.CONTACT_GET_SET_ETU), 0x00]))
         return struct.unpack(">I", bytes(resp[:4]))[0]
@@ -131,7 +131,7 @@ class _ExistingConnectionReader:
     def set_etu(self, etu) -> int:
         import struct
 
-        from .extended_atr.constants import EscapeCommand
+        from .extended_atr_constants import EscapeCommand
 
         resp = self._escape(
             bytes([int(EscapeCommand.CONTACT_GET_SET_ETU), 0x01]) + struct.pack(">I", int(etu))

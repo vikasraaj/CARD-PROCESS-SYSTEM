@@ -41,14 +41,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..devices import STATUS_CONNECTED, PlcController
-from ..plc.floats import (
+from .devices import STATUS_CONNECTED, PlcController
+from .kv_floats import (
     FLOAT64_LONGS,
     decode_float64,
     encode_float64,
     format_float64,
 )
-from ..theme import set_class, set_status
+from .theme import set_class, set_status
 from .plc_io import OUTPUT_NAMES
 from .widgets import Card, FieldColumn, SectionLabel, button
 

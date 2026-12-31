@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .constants import STATUS_WORDS
+from .extended_atr_constants import STATUS_WORDS
 
 
 class SCR3310Error(Exception):

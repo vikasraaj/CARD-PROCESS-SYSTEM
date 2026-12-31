@@ -16,13 +16,13 @@ import platform
 import threading
 from typing import Any, Iterable, List, Optional, Protocol, Tuple
 
-from .constants import (
+from .extended_atr_constants import (
     IOCTL_CCID_ESCAPE_CODE_PCSC_LITE,
     IOCTL_CCID_ESCAPE_CODE_WINDOWS,
     USB_PID,
     USB_VID,
 )
-from .exceptions import (
+from .extended_atr_exceptions import (
     DependencyError,
     EscapeCommandError,
     EscapeDisabledError,

@@ -17,14 +17,14 @@ from PyQt6.QtWidgets import (
     QSpinBox,
 )
 
-from ..state import (
+from .state import (
     MACHINE_FINISHED,
     MACHINE_IDLE,
     MACHINE_PAUSED,
     MACHINE_READY,
     MACHINE_RUNNING,
 )
-from ..theme import set_class, set_flag
+from .theme import set_class, set_flag
 from .widgets import button
 
 #: Which toolbar buttons are enabled in each machine state.

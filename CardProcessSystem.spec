@@ -35,7 +35,7 @@ a = Analysis(
         "smartcard.Exceptions",
         "smartcard.scard",
         # Imported lazily when the PLC connects.
-        "app.plc",
+        "app.kv_client",
         # PLC busy/ready/result bit definitions (future use; not polled yet).
         "app.plc_busy",
         "app.plc_ready",
@@ -44,12 +44,12 @@ a = Analysis(
         # (future ATR work); imported lazily, so it must be named for
         # the single-file EXE to include it.
         "app.extended_atr",
-        "app.extended_atr.reader",
-        "app.extended_atr.transport",
-        "app.extended_atr.models",
-        "app.extended_atr.constants",
-        "app.extended_atr.exceptions",
-        "app.extended_atr.cli",
+        "app.extended_atr_reader",
+        "app.extended_atr_transport",
+        "app.extended_atr_models",
+        "app.extended_atr_constants",
+        "app.extended_atr_exceptions",
+        "app.extended_atr_cli",
     ],
     hookspath=[],
     hooksconfig={},

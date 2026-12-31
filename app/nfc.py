@@ -15,18 +15,18 @@ import threading
 
 from PyQt6.QtCore import QObject
 
-from ..rrhfoem04 import (
+from .rrhfoem04 import (
     CRCMismatchError,
     ConnectionLostError,
     ProtocolError,
     ReaderCommandError,
     RRHFOEM04Client,
 )
-from ..rrhfoem04 import (
+from .rrhfoem04 import (
     TimeoutError as _LibTimeout,
 )
-from ..rrhfoem04 import build_frame as _lib_build_frame
-from ..rrhfoem04 import calc_crc16
+from .rrhfoem04 import build_frame as _lib_build_frame
+from .rrhfoem04 import calc_crc16
 from .base import (
     SOCKET_TIMEOUT,
     STATUS_CONNECTED,

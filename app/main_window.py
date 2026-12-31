@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..devices import (
+from .devices import (
     STATUS_CONNECTED,
     STATUS_ERROR,
     STATUS_WAITING,
@@ -36,24 +36,24 @@ from ..devices import (
     NfcReader,
     PlcController,
 )
-from ..auto_connect import AutoConnector
-from ..debug_log import format_production_line, format_state_snapshot
-from ..initialize import PlcInitializeController
-from ..live_output import (
+from .auto_connect import AutoConnector
+from .debug_log import format_production_line, format_state_snapshot
+from .initialize import PlcInitializeController
+from .live_output import (
     ROW_FINISHED,
     ROW_PROCESSING,
     ROW_REJECTED,
     output_row_state,
 )
-from ..mode_lamps import ModeLampController
-from ..plc_errors import PlcErrorPoller
-from ..plc_trace import CardTraceability, STATION_STEP_MM
-from ..plc_transport import EMPTY_MACHINE_DEVICE, active_device_names
-from ..production import ProductionEngine
-from ..rejection import build_rejection_lines, compute_rejected_cards
-from ..run_control import PlcRunController
-from ..speed_measure import PlcSpeedMeasure
-from ..state import (
+from .mode_lamps import ModeLampController
+from .plc_errors import PlcErrorPoller
+from .plc_trace import CardTraceability, STATION_STEP_MM
+from .plc_transport import EMPTY_MACHINE_DEVICE, active_device_names
+from .production import ProductionEngine
+from .rejection import build_rejection_lines, compute_rejected_cards
+from .run_control import PlcRunController
+from .speed_measure import PlcSpeedMeasure
+from .state import (
     APP_NAME,
     APP_VERSION,
     MACHINE_FINISHED,

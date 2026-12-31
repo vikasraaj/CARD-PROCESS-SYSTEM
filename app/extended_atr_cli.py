@@ -7,8 +7,8 @@ import json
 import sys
 import time
 
-from .exceptions import SCR3310Error
-from .reader import SCR3310V2Reader
+from .extended_atr_exceptions import SCR3310Error
+from .extended_atr_reader import SCR3310V2Reader
 
 
 def build_parser() -> argparse.ArgumentParser:

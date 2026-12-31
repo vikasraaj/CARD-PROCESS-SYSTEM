@@ -6,7 +6,7 @@ import struct
 from contextlib import contextmanager
 from typing import Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
-from .constants import (
+from .extended_atr_constants import (
     DEFAULT_READER_PREFIXES,
     USB_PID,
     ClockDivisor,
@@ -18,13 +18,13 @@ from .constants import (
     VoltageClass,
     WaitTimeType,
 )
-from .exceptions import (
+from .extended_atr_exceptions import (
     ReaderNotFoundError,
     ResponseParseError,
     ValidationError,
 )
-from .models import APDUResponse, PowerUpSettings, ReaderInfoExtended
-from .transport import PCSCTransport, TransportProtocol
+from .extended_atr_models import APDUResponse, PowerUpSettings, ReaderInfoExtended
+from .extended_atr_transport import PCSCTransport, TransportProtocol
 
 
 def _validate_uint8(value: int, name: str) -> int:

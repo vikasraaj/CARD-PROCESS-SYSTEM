@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..theme import set_class, set_status as apply_status
+from .theme import set_class, set_status as apply_status
 
 
 class SectionLabel(QLabel):

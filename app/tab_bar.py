@@ -5,7 +5,7 @@ from __future__ import annotations
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QPushButton
 
-from ..theme import set_class, set_flag
+from .theme import set_class, set_flag
 
 
 class TabBar(QFrame):

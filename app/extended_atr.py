@@ -1,6 +1,6 @@
 """scr3310v2 — Full Python library for the Identiv SCR3310 V2 smart card reader."""
 
-from .constants import (
+from .extended_atr_constants import (
     PART_NUMBER,
     STATUS_WORDS,
     SUPPORTED_MEMORY_CARDS,
@@ -17,7 +17,7 @@ from .constants import (
     VoltageClass,
     WaitTimeType,
 )
-from .exceptions import (
+from .extended_atr_exceptions import (
     CardStatusError,
     DependencyError,
     EscapeCommandError,
@@ -29,9 +29,9 @@ from .exceptions import (
     SCR3310Error,
     ValidationError,
 )
-from .models import APDUResponse, PowerUpSettings, ReaderInfoExtended
-from .reader import SCR3310V2Reader
-from .transport import PCSCTransport, get_escape_disabled_hint
+from .extended_atr_models import APDUResponse, PowerUpSettings, ReaderInfoExtended
+from .extended_atr_reader import SCR3310V2Reader
+from .extended_atr_transport import PCSCTransport, get_escape_disabled_hint
 
 __version__ = "1.0.0"
 

@@ -38,12 +38,12 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..live_output import (
+from .live_output import (
     ROW_FINISHED,
     ROW_PROCESSING,
     ROW_REJECTED,
 )
-from ..theme import PALETTE, set_class
+from .theme import PALETTE, set_class
 from .widgets import SectionLabel, button
 
 #: Live output table column headers (after the leading "#" column).

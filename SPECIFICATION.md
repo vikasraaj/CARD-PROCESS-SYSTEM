@@ -1,6 +1,6 @@
 # CARD PROCESS SYSTEM — Software Specification
 
-Version: 0.9.078 · Platform: Windows · Status: first window implemented
+Version: 0.9.079 · Platform: Windows · Status: first window implemented
 
 This document defines what the software is and how it behaves, for
 operators, integrators and developers. Update it (and `CHANGELOG.md`)
@@ -79,7 +79,7 @@ every 400 ms so changes made on the PLC side update the UI and state.
 
 ### 3.3 IO point names
 
-Defined in `app/ui/plc_io.py` (`INPUT_NAMES`, `OUTPUT_NAMES`) and shown on
+Defined in `app/plc_io.py` (`INPUT_NAMES`, `OUTPUT_NAMES`) and shown on
 each indicator tile.
 
 #### Inputs
@@ -329,7 +329,7 @@ checkboxes (bit0 = ISO 15693, bit1 = ISO 14443A; raw hex in tooltip).
 
 Each field fails independently ("Unavailable (…)" / clean no-card text)
 instead of failing the whole popup. PC/SC reader enumeration is
-serialized through one lock (`app/devices/contact.py`) so concurrent
+serialized through one lock (`app/contact.py`) so concurrent
 native calls from refresh/auto-connect/ATR workers cannot race. The
 software always keeps the current settings and factory defaults
 (`DEFAULT_SETTINGS` in `app/atr_parameters.py`, persisted to
@@ -433,7 +433,7 @@ Transport position, offset and speed are IEEE-754 **64-bit doubles**
 occupying four consecutive 16-bit DM words each (low word first). Host Link
 transfers each double as two consecutive `.L` (signed 32-bit) values in one
 `RDS`/`WRS` request (`RDS DM10.L 2`, `WRS DM20.L 2 <low32> <high32>`),
-encoded / decoded in `app/plc/floats.py` (and exposed by the client as
+encoded / decoded in `app/kv_floats.py` (and exposed by the client as
 `.DF`). The panel accepts decimal input and shows all three values with
 double precision; non-finite values are rejected with a LOGS error.
 
@@ -554,7 +554,7 @@ result bit for the device is turned ON: ATR uses `DM50.D`, NFC/ATS uses
 ### 5.6 CONTROLS
 
 Job/file settings copied from the Card Perso System CONTROL window
-(red-box panel), implemented in `app/ui/controls.py`: LOAD FORMAT FILE
+(red-box panel), implemented in `app/controls.py`: LOAD FORMAT FILE
 and LOAD DATA FILE (with table previews), RE-RUN REJECTED CARDS
 (the checkbox arms the rejection-file chooser; choosing a rejection file
 loads it as the data file – numbering restarts at card #1 for its rows in
@@ -595,7 +595,7 @@ selection OFF, the full data file order and row count apply.
 
 ### 5.7 PRODUCTION LOGS
 
-Production-only record page (`app/ui/logs_page.py`), separated from the
+Production-only record page (`app/logs_page.py`), separated from the
 verbose main debug log (§4.5) so production history stays concise and
 auditable. It shows:
 
@@ -763,7 +763,7 @@ that are still ON. A failed read logs once per distinct message. If a
 read overruns the 20 ms tick, further ticks are skipped until it
 finishes, so polls never pile up behind a slow link.
 
-### PLC client library (`app/plc/`)
+### PLC client library (flattened `app/kv_*.py`)
 
 Host Link has no native floating-point format, but the client accepts
 pseudo-suffixes on ordinary word devices (DM, EM, FM, ...):
@@ -784,12 +784,13 @@ pseudo-suffixes on ordinary word devices (DM, EM, FM, ...):
 - `.F` / `.DF` are rejected on bit, timer/counter and unit-buffer paths,
   and on values that are non-numeric, non-finite or out of range.
 
-### Extended ATR library — SCR3310 V2 (`app/extended_atr/`)
+### Extended ATR library — SCR3310 V2 (flattened `app/extended_atr_*.py`)
 
 The Identiv SCR3310 V2 contact-reader library (v1.0.0, built on pyscard)
-is vendored in `app/extended_atr/` for future ATR work: `reader.py`
-(`SCR3310V2Reader`), `transport.py`, `models.py`, `constants.py`,
-`exceptions.py`, `cli.py`. Typical ATR-facing API:
+is vendored flattened in `app/` for future ATR work: `extended_atr_reader.py`
+(`SCR3310V2Reader`), `extended_atr_transport.py`, `extended_atr_models.py`,
+`extended_atr_constants.py`, `extended_atr_exceptions.py`,
+`extended_atr_cli.py`. Typical ATR-facing API:
 
 ```python
 from app.extended_atr import SCR3310V2Reader
@@ -803,9 +804,9 @@ reader.close()
 ```
 
 Notes: its CCID escape commands need `EscapeCommandEnable=1` in the
-Windows registry for `VID_04E6&PID_5116` (see `app/extended_atr/README.md`);
+Windows registry for `VID_04E6&PID_5116` (see the extended ATR notes in this section);
 standard ATR/APDU paths do not. It is **not yet wired into the live
-CONTACT READER path** (`app/devices/contact.py` still uses pyscard
+CONTACT READER path** (`app/contact.py` still uses pyscard
 directly) — integration is future work. It is bundled into the EXE via
 PyInstaller hidden imports. (Its upstream tests folder was removed at the
 operator's request in v0.9.009.)
@@ -856,10 +857,10 @@ All defaults live in the source (no config file yet):
 
 | Value | Location |
 |---|---|
-| PLC IP / port | `app/devices/plc.py` (`PLC_DEFAULT_IP`, `PLC_DEFAULT_PORT`) |
-| NFC IP / port | `app/devices/nfc.py` |
-| Laser port | `app/devices/laser.py` |
-| PLC IO map, poll rate | `app/ui/plc_io.py` |
+| PLC IP / port | `app/plc.py` (`PLC_DEFAULT_IP`, `PLC_DEFAULT_PORT`) |
+| NFC IP / port | `app/nfc.py` |
+| Laser port | `app/laser.py` |
+| PLC IO map, poll rate | `app/plc_io.py` |
 | Mode → LR lamp map, mode poll rate | `app/mode_lamps.py` |
 | Colours, fonts, borders | `app/theme.py` |
 
@@ -906,10 +907,10 @@ app/
   initialize.py     INITIALIZE handshake: send B02, poll R300 every 400 ms
   run_control.py    START/PAUSE handshake: send B03, poll R400 every 400 ms
   speed_measure.py  machine speed while running: R1000 edges -> cards/hour average
-  devices/          hardware layer: Device abstraction + one module per device
-  extended_atr/     vendored Identiv SCR3310 V2 library (future ATR work; see §6)
-  plc/              Keyence KV Host Link client library (`.F` / `.DF` float formats)
-  ui/               window, pages and widgets
+  devices.py        hardware layer aggregator (base/contact/laser/nfc/plc modules flat in app/)
+  extended_atr*.py  vendored Identiv SCR3310 V2 library, flattened (future ATR work; see §6)
+  kv_*.py           Keyence KV Host Link client library, flattened (`.F` / `.DF` float formats)
+  (ui pages)        window, pages and widgets — flat modules in app/ (main_window.py, controls.py, ...)
 ```
 
 Design rules (SOLID):
@@ -925,9 +926,9 @@ Design rules (SOLID):
 
 ## 11. Extending
 
-- **New hardware:** subclass `Device` in `app/devices/`, export it from
-  `app/devices/__init__.py`, add it to the page(s) that use it.
-- **New page:** a widget in `app/ui/`, registered in `TAB_TITLES` and the
+- **New hardware:** subclass `Device` in `app/`, export it from
+  `app/devices.py`, add it to the page(s) that use it.
+- **New page:** a widget in `app/`, registered in `TAB_TITLES` and the
   stack in `main_window.py`.
 - **New PLC signals:** update the memory map here (section 3.2) and the
   constants in `plc_io.py` / `mode_lamps.py`.
@@ -952,7 +953,7 @@ leading `v` in the window title and startup log (for example `v0.9.001`).
 - `APP_VERSION` in `app/state.py` is the single source of truth (no `v`
   prefix in the constant). `README.md`, `SPECIFICATION.md` and
   `CHANGELOG.md` must show the same version.
-- `app/plc/__init__.py` (`__version__`) is the vendored PLC client
+- `app/kv_client.py` is the flattened vendored PLC client; its module has no separate version constant
   library's own API version, not the application version.
 
 ### 12.2 Before starting any change (all programmers)

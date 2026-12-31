@@ -11,6 +11,23 @@ form (`0.8.0`, `0.9.0`).
 
 ## [Unreleased]
 
+## [0.9.079] - 2027-01-01
+
+### Changed
+
+- **App package flattened (plc_dev only, not merged):** every subfolder
+  under `app/` is removed and its files spread flat into `app/`:
+  `app/devices/` → `app/base.py`, `app/contact.py`, `app/laser.py`,
+  `app/nfc.py`, `app/plc.py` plus `app/devices.py` (the former package
+  aggregator, so `app.devices` imports keep working); `app/ui/` → flat
+  `app/main_window.py`, `app/controls.py`, `app/logs_page.py`, etc.;
+  `app/plc/` → `app/kv_client.py`, `app/kv_devices.py`, `app/kv_errors.py`,
+  `app/kv_floats.py`, `app/kv_transport.py`; `app/extended_atr/` →
+  `app/extended_atr.py` plus `app/extended_atr_*.py`. The two subpackage
+  `__init__.py` files that only re-exported (`app/plc`, `app/ui`) are
+  dropped; imports, test patch targets and PyInstaller hidden imports
+  updated accordingly. No behaviour change: all 118 tests pass.
+
 ## [0.9.078] - 2026-12-30
 
 ### Fixed

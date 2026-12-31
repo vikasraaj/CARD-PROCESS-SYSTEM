@@ -6,7 +6,7 @@ import struct
 from dataclasses import dataclass
 from typing import Iterable, Tuple
 
-from .constants import (
+from .extended_atr_constants import (
     READER_INFO_EXTENDED_SIZE,
     STATUS_WORDS,
     InputDeviceType,
@@ -14,7 +14,7 @@ from .constants import (
     SupportedProtocol,
     VoltageClass,
 )
-from .exceptions import CardStatusError, ResponseParseError
+from .extended_atr_exceptions import CardStatusError, ResponseParseError
 
 
 def _decode_bcd(value: int) -> int:

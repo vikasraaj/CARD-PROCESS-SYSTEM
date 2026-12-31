@@ -10,9 +10,9 @@ from app.rejection import (
     compute_rejected_cards,
     strip_serial_column,
 )
-from app.ui import controls as controls_module
-from app.ui.controls import ControlsPage
-from app.ui.logs_page import LogsPage
+from app import controls as controls_module
+from app.controls import ControlsPage
+from app.logs_page import LogsPage
 
 
 class ComputeRejectedTests(unittest.TestCase):
@@ -205,7 +205,7 @@ class LogsPageRejectSaveTests(unittest.TestCase):
         self.page.set_rejection_lines_getter(lambda: lines)
         target = os.path.join(self.tmp, "job_reject.in")
         with mock.patch.object(
-            LogsPage.__module__ and __import__("app.ui.logs_page", fromlist=["QFileDialog"]).QFileDialog,
+            LogsPage.__module__ and __import__("app.logs_page", fromlist=["QFileDialog"]).QFileDialog,
             "getSaveFileName",
             return_value=(target, ""),
         ):
@@ -217,7 +217,7 @@ class LogsPageRejectSaveTests(unittest.TestCase):
 
     def test_save_reject_with_none_tells_operator_and_writes_nothing(self) -> None:
         self.page.set_rejection_lines_getter(lambda: [])
-        with mock.patch("app.ui.logs_page.QMessageBox.information") as info:
+        with mock.patch("app.logs_page.QMessageBox.information") as info:
             self.page._save_reject()
         info.assert_called_once()
         self.assertEqual(os.listdir(self.tmp), [])

@@ -41,16 +41,16 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..devices import STATUS_CONNECTED, PlcController
-from ..plc_trace import CardTraceability, STATION_POSITION_COUNT
-from ..plc_transport import (
+from .devices import STATUS_CONNECTED, PlcController
+from .plc_trace import CardTraceability, STATION_POSITION_COUNT
+from .plc_transport import (
     WAIT_DEVICE,
     WAIT_DEFAULT_MS,
     WAIT_MAX_MS,
     WAIT_MIN_MS,
     active_devices,
 )
-from ..theme import set_class, set_flag
+from .theme import set_class, set_flag
 from .widgets import Card, SectionLabel, button
 
 #: Transport stations in machine flow order: infeed first, rejection last.

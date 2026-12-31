@@ -24,8 +24,8 @@ from app.state import (
     MACHINE_RUNNING,
     AppState,
 )
-from app.ui.log_panel import LogPanel
-from app.ui.logs_page import LogsPage
+from app.log_panel import LogPanel
+from app.logs_page import LogsPage
 
 from test_production_engine import (
     FakeContact,
@@ -290,7 +290,7 @@ class LogPanelTests(unittest.TestCase):
         app()
         self.tmp = tempfile.mkdtemp()
         self._home_patch = mock.patch(
-            "app.ui.log_panel.os.path.expanduser", return_value=self.tmp
+            "app.log_panel.os.path.expanduser", return_value=self.tmp
         )
         self._home_patch.start()
         self.panel = LogPanel()
@@ -381,7 +381,7 @@ class LogsPageProductionTests(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
 
     def test_device_logs_are_bounded(self) -> None:
-        with mock.patch("app.ui.logs_page._MAX_DEVICE_LINES", 3):
+        with mock.patch("app.logs_page._MAX_DEVICE_LINES", 3):
             for i in range(5):
                 self.page.add_contact_log(f"Card #{i} -> GOOD")
         self.assertEqual(len(self.page._contact_logs), 3)
@@ -392,11 +392,11 @@ class LogsPageProductionTests(unittest.TestCase):
         log_target = os.path.join(self.tmp, "job_logs.txt")
         out_target = os.path.join(self.tmp, "job_output.csv")
         with mock.patch(
-            "app.ui.logs_page.QFileDialog.getSaveFileName", return_value=(log_target, "")
+            "app.logs_page.QFileDialog.getSaveFileName", return_value=(log_target, "")
         ):
             self.page._save_logs()
         with mock.patch(
-            "app.ui.logs_page.QFileDialog.getSaveFileName", return_value=(out_target, "")
+            "app.logs_page.QFileDialog.getSaveFileName", return_value=(out_target, "")
         ):
             self.page._save_output()
         self.assertTrue(os.path.exists(log_target))
@@ -428,7 +428,7 @@ class LogsPageProductionTests(unittest.TestCase):
     def test_testing_exchanges_no_longer_feed_production_logs(self) -> None:
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(
-            os.path.join(root, "app", "ui", "main_window.py"), encoding="utf-8"
+            os.path.join(root, "app", "main_window.py"), encoding="utf-8"
         ) as fh:
             source = fh.read()
         self.assertNotIn("_on_exchange_row", source)

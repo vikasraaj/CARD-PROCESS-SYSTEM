@@ -6,7 +6,7 @@ import threading
 
 from PyQt6.QtCore import QObject
 
-from ..apdu import APDUScript, APDUScriptRunner, ScriptOutcome
+from .apdu import APDUScript, APDUScriptRunner, ScriptOutcome
 from .base import (
     STATUS_CONNECTED,
     STATUS_DISCONNECTED,
