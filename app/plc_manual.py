@@ -42,7 +42,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .devices import STATUS_CONNECTED, PlcController
-from .kv_floats import (
+from .p_floats import (
     FLOAT64_LONGS,
     decode_float64,
     encode_float64,

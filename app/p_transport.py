@@ -8,7 +8,7 @@ import sys
 import time
 from typing import Optional
 
-from .kv_errors import KVConnectionError, KVProtocolError, KVTimeoutError
+from .p_errors import KVConnectionError, KVProtocolError, KVTimeoutError
 
 CRLF = b"\r\n"
 

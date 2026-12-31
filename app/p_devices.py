@@ -20,8 +20,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional, Sequence, Union
 
-from .kv_errors import KVProtocolError, KVValidationError
-from .kv_floats import (
+from .p_errors import KVProtocolError, KVValidationError
+from .p_floats import (
     FLOAT32_LONGS,
     FLOAT64_LONGS,
     decode_float32,

@@ -433,7 +433,7 @@ Transport position, offset and speed are IEEE-754 **64-bit doubles**
 occupying four consecutive 16-bit DM words each (low word first). Host Link
 transfers each double as two consecutive `.L` (signed 32-bit) values in one
 `RDS`/`WRS` request (`RDS DM10.L 2`, `WRS DM20.L 2 <low32> <high32>`),
-encoded / decoded in `app/kv_floats.py` (and exposed by the client as
+encoded / decoded in `app/p_floats.py` (and exposed by the client as
 `.DF`). The panel accepts decimal input and shows all three values with
 double precision; non-finite values are rejected with a LOGS error.
 
@@ -763,7 +763,7 @@ that are still ON. A failed read logs once per distinct message. If a
 read overruns the 20 ms tick, further ticks are skipped until it
 finishes, so polls never pile up behind a slow link.
 
-### PLC client library (flattened `app/kv_*.py`)
+### PLC client library (flattened `app/p_*.py`)
 
 Host Link has no native floating-point format, but the client accepts
 pseudo-suffixes on ordinary word devices (DM, EM, FM, ...):
@@ -909,7 +909,7 @@ app/
   speed_measure.py  machine speed while running: R1000 edges -> cards/hour average
   devices.py        hardware layer aggregator (base/contact/laser/nfc/plc modules flat in app/)
   extended_atr*.py  vendored Identiv SCR3310 V2 library, flattened (future ATR work; see §6)
-  kv_*.py           Keyence KV Host Link client library, flattened (`.F` / `.DF` float formats)
+  p_*.py           Keyence KV Host Link client library, flattened (`.F` / `.DF` float formats)
   (ui pages)        window, pages and widgets — flat modules in app/ (main_window.py, controls.py, ...)
 ```
 
@@ -953,7 +953,7 @@ leading `v` in the window title and startup log (for example `v0.9.001`).
 - `APP_VERSION` in `app/state.py` is the single source of truth (no `v`
   prefix in the constant). `README.md`, `SPECIFICATION.md` and
   `CHANGELOG.md` must show the same version.
-- `app/kv_client.py` is the flattened vendored PLC client; its module has no separate version constant
+- `app/p_client.py` is the flattened vendored PLC client; its module has no separate version constant
   library's own API version, not the application version.
 
 ### 12.2 Before starting any change (all programmers)

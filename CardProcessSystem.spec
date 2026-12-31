@@ -35,7 +35,7 @@ a = Analysis(
         "smartcard.Exceptions",
         "smartcard.scard",
         # Imported lazily when the PLC connects.
-        "app.kv_client",
+        "app.p_client",
         # PLC busy/ready/result bit definitions (future use; not polled yet).
         "app.plc_busy",
         "app.plc_ready",
